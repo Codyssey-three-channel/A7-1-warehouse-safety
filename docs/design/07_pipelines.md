@@ -1,6 +1,6 @@
 # 07. 파이프라인 설계 (Pipelines: P-1 ~ P-8)
 
-- **문서 버전:** v1.3 (`Q1`~`Q40` 반영)
+- **문서 버전:** v1.4 (`Q1`~`Q42` 반영)
 - **상위 문서:** [`./README.md`](./README.md) · [`./04_sub_architectures.md`](./04_sub_architectures.md)
 
 ---
@@ -79,6 +79,7 @@
   └─ [수동 보정 / 실패·타임아웃] → 직접 bbox/폴리곤 그리기 → F-15 결재 상신
 ```
 - 모델 추론이 실패하거나 기준 시간 초과 시 자동으로 수동 그리기 모드를 안내하며 흐름이 막히지 않게 한다.
+- **메모리 관리 (`Q41`):** `worker-cv` 동시성 `1`, `MobileSAM` **온디맨드 로드 → 유휴 `60s` 언로드**(`[임시 프리셋]`).
 
 ---
 
@@ -101,6 +102,20 @@
 ```
 - **오탐 피드백 루프:** `FALSE_POSITIVE` 확정 완료 건은 비식별 검토 후 별도 `retrain_pool`로 적재하고 차기 버전 학습에 반영한다.
 - **평가 산출물:** 클래스별 Precision/Recall/mAP, `AMBIGUOUS` 비율, 재확인 성공률, CPU/GPU 추론 지연(`ms/frame`). 검증 전 목표 KPI 보장 금지.
+
+### P-5.1 공개 데이터셋 후보 레지스트리 (`train`/`val` 전용, `Q42`)
+
+| 대상 클래스 (`Q37`) | 데이터셋 후보 · 출처 | 규모 · 라벨 | 라이선스 · 주의 |
+|---|---|---|---|
+| 창고 전반·대차·통로 사람·적재 불량 | **AI-Hub 「물류창고 내 작업 안전」** (`dataSetSn=510`) | 576,908장(14개+ 창고), `bbox`+`polygon` JSON | **이용 승인 필요** · 국내 실환경 최우선 후보 |
+| `fire_extinguisher` | Roboflow `FireExtinguisher` (`fireextinguisher-z5atr`) | 3,262장, 8클래스(`Fire_Exit` 등) | CC BY 4.0 (다운로드 시 재확인) |
+| `fire_extinguisher` | Roboflow `Projet 3A` (`fire-extinguisher-detection`) | 580장 | CC BY 4.0 |
+| `jerrycan` | Roboflow `Jerrycans` (`ansfer/jerrycans-uaog4`) | 36~86장 (소량) | CC BY 4.0 · **합성 보강 + 직접 촬영 필수** |
+| `hand_cart` | Roboflow `Cart Detection` (`smart-factory/cart-detection`) | 102장 (`Person`, `Cart`) | CC BY 4.0 · 대차 추가 촬영 권장 |
+| `cardboard_box` / `wood_crate` | Roboflow `Warehouse` / `wood pallet` 검색군 | 다수 (수백~수천 장) | 프로젝트별 CC BY 4.0 확인 후 사용 |
+
+- **3정5S/3정5행 시각 참고 기준 (`Q42`):** 황색 안전선/통로선(`10~15cm`), 이동 물품(대차·소화기·보관대) 정위치 코너선, 최소(황색)/최대(적색) 재고 표시; 대표 위반 사례는 대차 구획 이탈, 출입문 입구 적치, 공박스 대기장소 무질서.
+- **저작권·분리 원칙:** 웹 검색 참고 이미지(예: `image-search/`)는 **Git 커밋 및 학습/평가 사용 금지**. 평가셋(`test`)은 반드시 **`Q40` 연구소 겸 소형 창고** 직접 촬영본만 사용.
 
 ---
 
@@ -126,7 +141,7 @@
 ```text
 [자연어 입력]
   │ 1) 스키마 메타데이터 + 사용자 역할/site_id 컨텍스트 구성 (이미지/원본행 미포함)
-  │ 2) **`Ollama` + `Gemma` 소형 모델** 호출 (외부 Egress 차단, Q39 · Mock 병행)
+  │ 2) **`Ollama` + `Gemma` 소형 모델** 호출 (`gemma3:4b` GPU / `gemma3:1b` CPU, `num_ctx=4096`, `KEEP_ALIVE=2m`, 외부 Egress 차단, Q39·Q41 · Mock 병행)
   │ 3) JSON Schema 엄격 검증 (실패 시 오류 피드백 포함 최대 2회 재시도)
   ├─ [F-12a 조회 (P1)]
   │     4) allowlist 검증 (허용 테이블·컬럼·연산자·집계만)
@@ -146,4 +161,4 @@
   2. MinIO 객체 존재 확인 후 삭제(MinIO ILM 90일 규칙과 이중 안전장치) → `deleted_at = now()` 갱신. (공식 승인 보고서 인용 증빙 `is_pinned=true`는 파기 제외!)
   3. 통계/이벤트 메타·`approval_snapshots`·`audit_logs`는 삭제하지 않음.
   4. 정리 결과 건수·실패 건수를 `audit_logs`(`RETENTION_RUN`)에 기록.
-- **백업 (`[검증 필요]` 보관 위치·주기 확정):** `pg_dump` 일일 스냅샷 + MinIO `ref`/`custom_sample` 버킷 백업.
+- **백업 & 디스크 예산 (`Q41`, `[검증 필요]` 보관 위치·주기 확정):** `pg_dump` 일일 스냅샷 + MinIO `ref`/`custom_sample`/`reports-pdf` 버킷 백업. 90일 스냅샷 저장량은 카메라 4대 기준 수~수십 GB 수준(NVMe `256GB+` 권장 `[임시 프리셋]`, 상시 녹화는 별도 NVR 책임).

@@ -1,6 +1,6 @@
 # 03. 전체 시스템 아키텍처 (System Architecture)
 
-- **문서 버전:** v1.3 (`Q1`~`Q40` 반영)
+- **문서 버전:** v1.4 (`Q1`~`Q42` 반영)
 - **상위 문서:** [`./README.md`](./README.md) · [`../mvp_spec_v1.md`](../mvp_spec_v1.md)
 
 ---
@@ -105,7 +105,46 @@ flowchart TB
 | `edge-agent` | 수집 + `YOLOv8n` 1차 탐지 + `edge_outbox`(2GB) | `edge` | — (아웃바운드) | `edge_buffer` |
 | `mock-rtsp` | `mediamtx`/FFmpeg 모의 RTSP 테스트 스트림 (`P0`) | `dev` | `8554` | 샘플 영상 |
 
-- **로컬 1대 시연 모드:** `docker compose --profile central --profile edge --profile dev up` (GPU 확보 시 `--profile llm` 추가, 미확보 시 `MockLLMAdapter`).
+- **로컬 1대 시연 / 현장 전용 서버 배치 (`Q41`):** `docker compose --profile central --profile edge --profile dev up` (GPU 확보 시 `--profile llm` 추가, 저사양/미확보 시 `MockLLMAdapter`).
+
+---
+
+## 7. 현장 전용 서버 배치 & 하드웨어·메모리 예산 (`Q41`)
+
+### 7.1 표준 물리 배치 원칙
+- **권장 운영 구성:** **현장 전용 온프레미스 서버(서버실/랙)**에 `central` + `local-llm`을 통합 배치하고, **현장 담당자 사무용 PC는 브라우저 클라이언트 전용**으로 운영한다.
+  - 소규모 1차(카메라 1~4대): 현장 전용 서버 1대에 `central` + `edge` 프로필 동시 구동 가능.
+  - 다중 카메라/원거리 구역 확장 시: 카메라 인접 미니PC(`edge` 프로필)만 현장 단위로 분리한다.
+- **상시 영상 녹화 책임 분리:** 연속 동영상 녹화·보관은 기존 **NVR**의 책임으로 두고, 본 서버의 MinIO 디스크는 **90일 스냅샷(`640px` + `AMBIGUOUS` 원본)** 전용으로 산정한다.
+
+### 7.2 컴포넌트별 메모리·연산 예산 (추정치 — `[검증 필요]` 실측 벤치마크 필수)
+
+| 구성 요소 | 상시 / 온디맨드 | RAM (시스템) | VRAM (GPU) | 비고 |
+|---|---|---:|---:|---|
+| OS + Docker/WSL2 + 런타임 | 상시 | `3.0 ~ 4.5 GB` | ~`0.5 GB` | 브라우저를 서버 PC에서 열 경우 VRAM 추가 점유 주의 |
+| PostgreSQL 16 + Redis + MinIO | 상시 | `0.8 ~ 1.5 GB` | — | 사업장 1곳 기준 (`shared_buffers` 제한 시 최소화) |
+| FastAPI + Celery(`default`/`beat`) + Proxy | 상시 | `0.5 ~ 1.0 GB` | — | 정적 React 빌드는 수 MB 수준 |
+| **`YOLOv8n` (`640px`, ONNX 우선 검토)** | 상시(주기 추론) | `0.2 ~ 0.6 GB` | `0.2 ~ 0.5 GB` | `3.2M` params; CPU ONNX 공식 벤치마크 `~80.4ms`/장 |
+| **`MobileSAM` (클릭 등록 시)** | **온디맨드** | `0.1 ~ 1.0 GB` | `0.5 ~ 1.0 GB` | 인코더 피크 `~45~949MB` (ONNX Runtime 기준) |
+| **`Ollama` + `gemma3:1b` (`Q4_K_M`)** | **온디맨드** | `1.5 ~ 2.0 GB` | `~2.0 GB` | 가중치 `~0.6~0.7GB` + KV/런타임 여유 `~1GB` |
+| **`Ollama` + `gemma3:4b` (`Q4_K_M`)** | **온디맨드** | `3.5 ~ 5.0 GB` | `3.5 ~ 4.0 GB` | 다운로드 `~3.3GB`, `8K` 컨텍스트 실사용 `~3.6GB` |
+| **합계 (`gemma3:1b` 온디맨드 기준)** | — | **`~6.1 ~ 10.6 GB`** | **`~3.2 ~ 4.0 GB`** | |
+| **합계 (`gemma3:4b` 동시 기준)** | — | **`~8.1 ~ 13.6 GB`** | **`~4.7 ~ 6.0 GB`** | |
+
+### 7.3 사양별 3티어 운용 프로필
+
+| 티어 / 사양 | 용도 | 모델 · 런타임 프로필 |
+|---|---|---|
+| **Tier 1 — 권장 현장 전용 서버** (`32GB RAM`, RTX `3060 12GB` / `4060 8GB+`, NVMe SSD) | **표준 운영(온프레미스)** | 전 서비스 + `YOLOv8n` + `MobileSAM` + **`gemma3:4b` Q4_K_M** (`num_ctx=4096`) 안정 구동 |
+| **Tier 2 — 소형 CPU 서버 / 개발 PC** (`16GB RAM`, GPU 없음) | **개발·시연·초소형** | `YOLOv8n` **ONNX Runtime** 우선 + `MobileSAM` 온디맨드 언로드 + **`worker-cv concurrency=1`** + LLM 기본 `Mock` 또는 **`gemma3:1b` Q4_K_M** (`num_ctx=2048~4096`, `OLLAMA_KEEP_ALIVE=2m`) |
+| **Tier 3 — 일반/구형 사무 PC** (`8GB RAM`, GPU 없음) | **담당자 클라이언트 전용** | **브라우저 접속만 수행** (DB/CV/LLM 미구동) |
+
+### 7.4 메모리 보호 운영 규칙 (`[임시 프리셋]`)
+1. **`worker-cv` 동시성 `1` 고정:** 무거운 재확인·세그멘테이션이 겹쳐 OOM을 유발하는 것을 차단.
+2. **`MobileSAM` 온디맨드 로드 / 유휴 `60s` 언로드:** 물체 등록 클릭 시에만 적재하고 미사용 시 해제.
+3. **`Ollama` 메모리 상한 제어:** `OLLAMA_KEEP_ALIVE=2m`, `num_ctx=4096` 기본 제한(저사양은 `2048`).
+4. **배포 경량화 우선 검토:** `YOLOv8n`은 학습만 PyTorch, **운영 추론은 `ONNX Runtime` 우선** 검토(`Torch` 컨테이너 용량·RAM 절감).
+5. **디스크 예산:** 카메라 4대 기준 90일 스냅샷(`640px` `~100KB` + `AMBIGUOUS` 원본 일부)은 대략 **수~수십 GB** 수준(여유 확보를 위해 NVMe `256GB+` 권장 `[임시 프리셋]`).
 
 ---
 

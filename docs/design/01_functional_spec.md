@@ -1,6 +1,6 @@
 # 01. 기능 명세서 (Functional Specification)
 
-- **문서 버전:** v1.3 (`Q1`~`Q40` 반영)
+- **문서 버전:** v1.4 (`Q1`~`Q42` 반영)
 - **상위 문서:** [`./README.md`](./README.md) · [`../mvp_spec_v1.md`](../mvp_spec_v1.md)
 
 ---

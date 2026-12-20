@@ -1,6 +1,6 @@
 # 05. 네트워크 아키텍처 (Network Architecture)
 
-- **문서 버전:** v1.3 (`Q1`~`Q40` 반영)
+- **문서 버전:** v1.4 (`Q1`~`Q42` 반영)
 - **상위 문서:** [`./README.md`](./README.md) · [`./03_system_architecture.md`](./03_system_architecture.md)
 
 ---
@@ -17,8 +17,9 @@
   edge_outbox 로컬 버퍼 (단절 시 자율 운영)
         │  HTTPS / TLS 1.3 (443/TCP) · mTLS 또는 Edge API Key
         ▼
-[Zone C: DMZ / Reverse Proxy]
+[Zone C: DMZ / Reverse Proxy — 현장 전용 온프레미스 서버 (Q41)]
   Nginx / Caddy (TLS 종단, Rate Limit, SSE 무버퍼링 프록시)
+  * 현장 담당자 사무용 PC는 브라우저 클라이언트(HTTPS/443)로만 접속
         │  내부망 HTTP (8000/TCP)
         ▼
 [Zone D: 중앙 애플리케이션망]

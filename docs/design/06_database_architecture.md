@@ -1,6 +1,6 @@
 # 06. DB 아키텍처 및 스키마 구조 (Database Architecture & Schema)
 
-- **문서 버전:** v1.3 (`Q1`~`Q40` 반영)
+- **문서 버전:** v1.4 (`Q1`~`Q42` 반영)
 - **상위 문서:** [`./README.md`](./README.md) · [`../mvp_spec_v1.md`](../mvp_spec_v1.md)
 - **DBMS 기준:** **PostgreSQL 16+** (`[확정]` Q14, Q38) + Edge 로컬 버퍼 **SQLite 3** (`edge_outbox`, 최대 `2GB / 10,000건`, `Q13`·`Q36`)
 

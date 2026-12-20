@@ -1,6 +1,6 @@
 # 02. 화면 명세서 (Screen Specification)
 
-- **문서 버전:** v1.3 (`Q1`~`Q40` 반영)
+- **문서 버전:** v1.4 (`Q1`~`Q42` 반영)
 - **상위 문서:** [`./README.md`](./README.md) · [`./01_functional_spec.md`](./01_functional_spec.md)
 - **프론트엔드 기준:** **React 19 + Vite + TypeScript + Tailwind CSS** (`Q38`, Canvas/SVG 오버레이, 브라우저→백엔드 **상대 URL `/api/v1`** 호출)
 
