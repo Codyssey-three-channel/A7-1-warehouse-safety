@@ -368,6 +368,122 @@ class DatasetPipelineTest(unittest.TestCase):
                     errors=[],
                 )
 
+    def test_aihub_510_ua_uc_preset_empty_negative_and_so22_candidates(self) -> None:
+        manifest = json.loads(
+            (Path(__file__).resolve().parent / "manifest.json").read_text(encoding="utf-8")
+        )
+        ref = manifest["aihub_reference_codes"]
+        self.assertEqual(
+            ref["default_recommended_situations"],
+            ["UA-02", "UA-04", "UC-18", "UC-19", "UC-20"],
+        )
+        self.assertIn("UA-02", ref["recommended_situation_filters"])
+        self.assertIn("UA-04", ref["recommended_situation_filters"])
+        self.assertIn("UC-02", ref["recommended_situation_filters"])
+        self.assertNotIn("UC-04", ref["recommended_situation_filters"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            raw = t / "raw"
+            ah = raw / "aihub_warehouse_510"
+            out = t / "processed"
+
+            # 1) UC-18: 매핑 객체 0개(소화기 미비치 배경) -> --keep-empty-for-situations UC-18 시 보존
+            _write_fake_image(ah / "neg_uc18.jpg", b"NEG_UC18")
+            (ah / "neg_uc18.json").write_text(
+                json.dumps(
+                    _aihub_510_json(
+                        location_id="G01",
+                        situation_id="UC-18",
+                        annotations=[{"class_id": "SO-16", "type": "box", "coord": [0, 0, 100, 100]}],
+                    )
+                ),
+                encoding="utf-8",
+            )
+            # 2) UA-02: SO-22(가연물·석유통) 단독 -> jerrycan 자동 매핑 금지 + review_candidates_so22.jsonl 기록
+            _write_fake_image(ah / "ua02_so22.jpg", b"UA02_SO22")
+            (ah / "ua02_so22.json").write_text(
+                json.dumps(
+                    _aihub_510_json(
+                        location_id="G02",
+                        situation_id="UA-02",
+                        annotations=[{"class_id": "SO-22", "type": "box", "coord": [10, 10, 200, 200]}],
+                    )
+                ),
+                encoding="utf-8",
+            )
+            # 3) UA-04: 작업자 + SO-22 혼합 -> 작업자만 매핑되고 SO-22는 수동 선별 목록 기록
+            _write_fake_image(ah / "ua04_mix.jpg", b"UA04_MIX")
+            (ah / "ua04_mix.json").write_text(
+                json.dumps(
+                    _aihub_510_json(
+                        location_id="G03",
+                        situation_id="UA-04",
+                        annotations=[
+                            {"class_id": "WO-01", "type": "box", "coord": [100, 100, 150, 350]},
+                            {"class_id": "SO-22", "type": "box", "coord": [400, 400, 200, 200]},
+                        ],
+                    )
+                ),
+                encoding="utf-8",
+            )
+            # 4) UC-19: 출입제한 구역 문 열림(매핑 객체 0개) -> UC-19는 빈 라벨 보존 목록 밖이므로 제외
+            _write_fake_image(ah / "uc19_empty.jpg", b"UC19_EMPTY")
+            (ah / "uc19_empty.json").write_text(
+                json.dumps(
+                    _aihub_510_json(
+                        location_id="G04",
+                        situation_id="UC-19",
+                        annotations=[{"class_id": "SO-07", "type": "box", "coord": [0, 0, 500, 500]}],
+                    )
+                ),
+                encoding="utf-8",
+            )
+
+            rc = remap_and_merge.main(
+                [
+                    "--raw-dir", str(raw),
+                    "--out-dir", str(out),
+                    "--aihub-situations", "UA-02,UA-04,UC-18,UC-19,UC-20",
+                    "--keep-empty-for-situations", "UC-18",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            rep = json.loads((out / "remap_report.json").read_text(encoding="utf-8"))
+            self.assertEqual(rep["total_images"], 2)  # neg_uc18(empty kept) + ua04_mix
+            self.assertEqual(rep["negative_background_count"], 1)
+            self.assertEqual(rep["aihub_situation_counts"], {"UC-18": 1, "UA-04": 1})
+            self.assertEqual(rep["review_candidates"]["SO-22_count"], 2)
+            # jerrycan 자동 매핑 절대 금지 확인
+            all_box_cls = {k for sp in rep["class_box_counts"].values() for k in sp}
+            self.assertNotIn("jerrycan", all_box_cls)
+            self.assertIn("SO-22", rep["dropped_classes"])
+
+            so22_lines = (out / "review_candidates_so22.jsonl").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(so22_lines), 2)
+            stems = {json.loads(line)["stem"] for line in so22_lines}
+            self.assertEqual(stems, {"ua02_so22", "ua04_mix"})
+
+            val_res = validate_splits.run_validation(out, num_classes=6)
+            self.assertTrue(val_res["passed"], val_res["violations"])
+
+    def test_run_aihub_510_wrapper_uses_valid_cli_flags(self) -> None:
+        script_path = Path(__file__).resolve().parent / "run_aihub_510_pipeline.sh"
+        script_txt = script_path.read_text(encoding="utf-8")
+        # 잘못된 구버전 플래그 제거 및 실제 argparse 플래그 사용 검증
+        for stale in ("--dataset ", "--raw-root ", "--processed-dir "):
+            self.assertNotIn(stale, script_txt)
+        for required in (
+            "--source aihub_warehouse_510",
+            "--raw-dir data/raw",
+            "--dataset-dir data/processed",
+            "--aihub-situations",
+            "--keep-empty-for-situations",
+            "UA-02,UA-04,UC-18,UC-19,UC-20",
+            "--report-out data/processed/validation_report.json",
+        ):
+            self.assertIn(required, script_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

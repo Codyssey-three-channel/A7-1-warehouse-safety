@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "spec_version": "v1.4",
   "canonical_classes": [
     "person",
@@ -78,31 +78,55 @@
     }
   },
   "aihub_reference_codes": {
+    "dataset_meta": {
+      "datasetkey": 510,
+      "version": "1.1 (2022-09-14)",
+      "total_images": 576908,
+      "total_object_annotations": 3876856,
+      "total_situation_objects": 322899,
+      "verified_date": "2026-12-20"
+    },
     "mapped_to_canonical": {
-      "WO-01": "작업자(작업복 착용, 535,554) -> person(0)",
-      "WO-02": "작업자(작업복 미착용, 27,340) -> person(0)",
-      "WO-05": "핸드파레트카(34,856) -> hand_cart(5)",
-      "WO-06": "롤테이너(41,425) -> hand_cart(5)",
-      "WO-07": "운반수레(64,953) -> hand_cart(5)",
-      "SO-03": "물류(개별, 431,255) -> cardboard_box(1)",
-      "SO-12": "소화기(4,857) -> fire_extinguisher(3)"
+      "WO-01": "작업자(작업복 착용, 535,554 / 13.81%) -> person(0)",
+      "WO-02": "작업자(작업복 미착용, 27,340 / 0.71%) -> person(0)",
+      "WO-05": "핸드파레트카(34,856 / 0.90%) -> hand_cart(5)",
+      "WO-06": "롤테이너(41,425 / 1.07%) -> hand_cart(5)",
+      "WO-07": "운반수레(64,953 / 1.68%) -> hand_cart(5)",
+      "SO-03": "물류(개별, 431,255 / 11.12%) -> cardboard_box(1)",
+      "SO-12": "소화기(4,857 / 0.13%) -> fire_extinguisher(3)"
     },
     "unmapped_review_candidates": {
-      "SO-02": "적재물류(그룹, 921,063) — 옵션(--include-aihub-group-boxes)",
-      "SO-22": "가연물,인화물(목재,섬유,석유통, 10,713) — jerrycan 직접 매핑 금지(수동 선별 권장)",
-      "SO-13": "작업 안전구역",
-      "SO-15": "지게차 이동영역",
-      "SO-16": "출입제한 구역",
-      "SO-17": "화재 대피로"
+      "SO-02": "적재물류(그룹, 921,063 / 23.76%) — 옵션(--include-aihub-group-boxes)",
+      "SO-22": "가연물,인화물(목재,섬유,석유통, 10,713 / 0.28%) — jerrycan 직접 매핑 금지(review_candidates_so22.jsonl 수동 선별)",
+      "SO-13": "작업 안전구역(38,290 / 0.99%) — 구역 폴리곤 참고",
+      "SO-15": "지게차 이동영역(102,096 / 2.63%) — 구역 폴리곤 참고",
+      "SO-16": "출입제한 구역(10,745 / 0.28%) — 구역 폴리곤 참고",
+      "SO-17": "화재 대피로(19,246 / 0.50%) — 구역 폴리곤 참고",
+      "SO-18": "안전펜스(87,754 / 2.26%) — 구역 경계 참고",
+      "SO-19": "화기(용접기,토치, 22,136 / 0.57%) — 화재 예방 참고"
     },
+    "default_recommended_situations": [
+      "UA-02",
+      "UA-04",
+      "UC-18",
+      "UC-19",
+      "UC-20"
+    ],
+    "recommended_negative_situations": [
+      "UC-18"
+    ],
     "recommended_situation_filters": {
-      "UC-08": "이동통로 테이프/페인트 미표시",
-      "UC-09": "도크 출입문 앞 장애물(적재물류)",
-      "UC-13": "빈 파렛트 보관·적치 미정돈",
-      "UC-18": "소화기 미비치",
-      "UC-19": "출입제한 구역 출입문 열림",
-      "UC-20": "화재 대피로 내 적재물"
-    }
+      "UA-02": "지게차로 화물을 랙에 적재 시 주변에 장애물이 있는 상태 (8,445건 / 2.61%) — 장애물 침범 참고",
+      "UA-04": "화물이 랙에 보관된 경우에 화물의 적재상태 불량(상황태깅) (9,847건 / 3.05%) — 적재 불량/이탈 참고",
+      "UC-02": "지게차를 사용해서 입고 시 화물트럭의 화물칸에 작업자가 있는 상황 (13,551건 / 4.19%) — 작업자 위험구역 참고",
+      "UC-08": "창고 내에 지게차 이동통로가 테이프 및 페인트 등으로 표시되지 않은 상황 (17,423건 / 5.39%)",
+      "UC-09": "입·출고 작업시 도크 출입문 앞에 장애물(적재물류)이 있는 상황 (12,468건 / 3.86%)",
+      "UC-13": "빈 파렛트의 보관상태 및 적치상태가 미정돈된 상황 (8,550건 / 2.65%)",
+      "UC-18": "소화기의 비치가 안되어 있는 상태 (9,647건 / 2.99%) — 프로젝트 UC-04/SO-12 직결 (음성 배경샘플 보존 권장)",
+      "UC-19": "출입제한 구역 출입문이 열린 상황 (8,596건 / 2.66%) — 출입제한/KEEP_OUT 직결",
+      "UC-20": "화재 대피로내 적재물이 있는 상황 (8,480건 / 2.62%) — 프로젝트 UC-01 비상구·통로 막힘 직결"
+    },
+    "ua_uc_clarification": "AI-Hub 510 공식 통계표(2026-12-20 확인)에는 UC-04 코드가 존재하지 않으며, 첨부 스크린샷의 '위험 상황 객체' 표에 UA-02/UA-04가 기재되어 있습니다. UC-02(트럭 화물칸 작업자)는 실재하므로 필요 시 --aihub-situations에 함께 추가하세요."
   },
   "datasets": [
     {
@@ -131,12 +155,13 @@
       "version": null,
       "export_format": "yolov8",
       "license": "CC BY 4.0",
-      "license_verified": false,
+      "license_verified": true,
+      "license_verified_date": "2026-12-20",
       "origin": "public",
       "is_synthetic": false,
       "allowed_splits": ["train", "val"],
       "expected_format": "yolo",
-      "notes": "3,262장 / 8클래스(Fire_Extinguisher, extinguisher, Fire_Exit 등). 다운로드 전 프로젝트 페이지에서 최신 version 번호 및 라이선스를 재확인하세요."
+      "notes": "3,262장 / 8클래스(Fire_Extinguisher, extinguisher, Fire_Exit 등). 2026-12-20 Roboflow Universe 페이지에서 CC BY 4.0 확인 완료; 공개 Overview에 모델 버전 미표기이므로 Export UI에서 version 번호 확인 후 --version 옵션 지정."
     },
     {
       "id": "roboflow_fire_extinguisher_3a",
@@ -145,15 +170,16 @@
       "url": "https://universe.roboflow.com/projet-3a/fire-extinguisher-detection",
       "workspace": "projet-3a",
       "project": "fire-extinguisher-detection",
-      "version": null,
+      "version": 3,
       "export_format": "yolov8",
       "license": "CC BY 4.0",
-      "license_verified": false,
+      "license_verified": true,
+      "license_verified_date": "2026-12-20",
       "origin": "public",
       "is_synthetic": false,
       "allowed_splits": ["train", "val"],
       "expected_format": "yolo",
-      "notes": "580장 보조 학습셋. 최신 version 번호 확인 후 --version 옵션으로 지정."
+      "notes": "580장 보조 학습셋. 2026-12-20 공식 페이지 확인: CC BY 4.0, 최신 게시 모델 dataset/3 (참고: 외부 포크 이슈에서 v5 언급 사례 있음)."
     },
     {
       "id": "roboflow_jerrycans",
@@ -165,12 +191,13 @@
       "version": 2,
       "export_format": "yolov8",
       "license": "CC BY 4.0",
-      "license_verified": false,
+      "license_verified": true,
+      "license_verified_date": "2026-12-20",
       "origin": "public",
       "is_synthetic": false,
       "allowed_splits": ["train", "val"],
       "expected_format": "yolo",
-      "notes": "소량(36~86장). 부족분은 train 전용 합성 데이터 및 직접 촬영으로 보강 필수."
+      "notes": "소량(원본 36장 / 증강 86장). 2026-12-20 공식 페이지 확인: CC BY 4.0, dataset/2. 부족분은 train 전용 합성 데이터 및 직접 촬영으로 보강 필수."
     },
     {
       "id": "roboflow_cart_detection",
@@ -182,12 +209,13 @@
       "version": null,
       "export_format": "yolov8",
       "license": "CC BY 4.0",
-      "license_verified": false,
+      "license_verified": true,
+      "license_verified_date": "2026-12-20",
       "origin": "public",
       "is_synthetic": false,
       "allowed_splits": ["train", "val"],
       "expected_format": "yolo",
-      "notes": "102장(Person, Cart). 대차/핸드카트 직접 촬영 추가 권장."
+      "notes": "102장(Person, Cart). 2026-12-20 공식 페이지에서 CC BY 4.0 확인 완료; 공개 Overview에 모델 버전 미표기이므로 Export UI에서 version 번호 확인 후 --version 옵션 지정. 대차/핸드카트 직접 촬영 추가 권장."
     }
   ]
 }
