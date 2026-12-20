@@ -19,6 +19,7 @@
         <ol class="steps" id="steps">
           <li>'새 구역 그리기'를 누르고, 사진에서 구역의 모서리를 둘레를 따라 차례로 누릅니다.</li>
           <li>처음 찍은 점을 다시 누르거나 '선 닫기'를 누르면 구역이 닫힙니다. 점은 끌어서 옮길 수 있습니다.</li>
+          <li>좁은 칸은 '크게'로 사진을 키운 뒤 찍으면 정확합니다. 키운 사진은 스크롤로 옮겨 봅니다.</li>
           <li>오른쪽에 이름과 종류를 적고 '등록'을 누릅니다.</li>
         </ol>
         <div class="toolbar" style="margin-bottom: 0.5rem">
@@ -26,10 +27,16 @@
           <button type="button" id="draw-undo">되돌리기</button>
           <button type="button" id="draw-close">선 닫기</button>
           <button type="button" id="draw-clear">다시 그리기</button>
+          <span class="grow"></span>
+          <span class="toolbar" role="group" aria-label="사진 크기">
+            <button type="button" id="zoom-out" aria-label="사진 작게">작게</button>
+            <span id="zoom-level" class="num" aria-live="polite">1배</span>
+            <button type="button" id="zoom-in" aria-label="사진 크게">크게</button>
+          </span>
         </div>
         <!-- 안내 줄의 자리를 늘 잡아 둔다. 글이 생기며 사진이 밀리면 누르려던 자리가 어긋난다 -->
         <div id="draw-status" class="muted" aria-live="polite" style="min-height: 1.5em; margin-bottom: 0.4rem"></div>
-        <div id="photo"></div>
+        <div id="photo-scroll" class="photo-scroll"><div id="photo"></div></div>
         <div id="caption" class="photo-caption"></div>
       </section>
       <section class="panel" id="baseline">

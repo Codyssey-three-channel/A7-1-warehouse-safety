@@ -361,6 +361,8 @@ details > summary { cursor: pointer; font-weight: 700; }
 details[open] > summary { margin-bottom: 0.6rem; }
 
 /* ---- 구역 등록 ---- */
+/* 사진을 키우면 이 틀 안에서 스크롤한다 */
+.photo-scroll { overflow: auto; max-height: 75vh; border-radius: 6px; background: #10151b; }
 .steps { margin: 0 0 0.5rem; padding-left: 1.2rem; color: var(--muted); font-size: 0.92rem; }
 .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.8rem; }
 .thumb { border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem; background: #fff; }

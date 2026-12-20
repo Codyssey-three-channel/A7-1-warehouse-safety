@@ -141,6 +141,29 @@
     changed();
   });
 
+  // ---------------------------------------------------------------- 사진 크기
+
+  // 좁은 칸을 정확히 그리도록 사진을 키운다. 화면 1화소가 원본 몇 화소인지가 줄어든다
+  const ZOOMS = [1, 1.5, 2, 3, 4];
+  let zoom = 0;
+  function setZoom(index) {
+    const box = $("photo-scroll");
+    // 키우기 전에 보던 가운데를 키운 뒤에도 가운데에 둔다
+    const cx = (box.scrollLeft + box.clientWidth / 2) / Math.max(1, box.scrollWidth);
+    const cy = (box.scrollTop + box.clientHeight / 2) / Math.max(1, box.scrollHeight);
+    zoom = Math.max(0, Math.min(ZOOMS.length - 1, index));
+    $("photo").style.width = ZOOMS[zoom] * 100 + "%";
+    $("zoom-level").textContent = ZOOMS[zoom] + "배";
+    $("zoom-out").disabled = zoom === 0;
+    $("zoom-in").disabled = zoom === ZOOMS.length - 1;
+    box.scrollLeft = cx * box.scrollWidth - box.clientWidth / 2;
+    box.scrollTop = cy * box.scrollHeight - box.clientHeight / 2;
+    photo.redraw();
+  }
+  $("zoom-in").addEventListener("click", () => setZoom(zoom + 1));
+  $("zoom-out").addEventListener("click", () => setZoom(zoom - 1));
+  setZoom(0);
+
   // ---------------------------------------------------------------- 등록 양식
 
   function buildForm() {
