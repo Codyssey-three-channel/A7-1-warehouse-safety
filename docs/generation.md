@@ -1,6 +1,6 @@
 # 생성 이미지 지시문과 뽑은 기록
 
-마지막 갱신: 2026-12-20 20:01 · 상태: 첫 시험을 마쳤다('조금 다름'). 묶음 1의 지시문을 만들었고 아직 뽑지 않았다
+마지막 갱신: 2026-12-20 20:02 · 상태: 첫 시험을 마쳤다('조금 다름'). 묶음 1의 지시문을 만들었고 아직 뽑지 않았다
 
 이미지 생성 서비스로 같은 카메라의 전후 사진을 만들 때 쓰는 지시문과, 뽑은 결과의 기록을 둔다. 생성 이미지를 평가에 쓰려면 어떤 지시문으로 어떤 모델에서 뽑았는지 남아 있어야 한다([evaluation.md](evaluation.md)의 자료 종류 3). 사진마다의 기록은 [generation-log.csv](generation-log.csv)에 한 줄씩 적는다.
 
@@ -13,6 +13,8 @@
 | `ais-1` | Google AI Studio, Nano Banana 3(`gemini-nano-banana-3`) | Output format Images only, Aspect ratio 16:9, Resolution 2K, Background Opaque, Thinking level High, Grounding with Google Search 끔, Image search 끔, 시스템 지시문 비움 |
 | `ais-1t` | 같음 | `ais-1`에서 Background만 Transparent (물체 층을 받을 때) |
 | `web-1` | Gemini 웹, Nano Banana 3 | 16:9, 이미지(GIF 아님), 2K. 고를 수 있는 것은 이 셋뿐이다. 오른쪽 아래에 Gemini 표식이 붙어 앞으로는 쓰지 않는다 |
+
+저장소 주인이 AI Studio 화면에서 손으로 뽑는다(2026-12-20). 브라우저 자동화로 화면을 조작하는 안은 버렸다. AI Studio의 robots.txt가 작업 화면 경로(`/app`, `/prompts/`)를 일반 봇에 막아 두었고, Google 서비스 약관은 이를 어기는 자동화 접근을 금지한다. API 스크립트는 약관상 깔끔하지만 무료 등급이 Nano Banana 3를 지원하지 않아 쓰지 않았다.
 
 ### 순서
 
