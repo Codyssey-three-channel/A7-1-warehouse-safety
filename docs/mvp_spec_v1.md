@@ -367,7 +367,7 @@ class SegmenterAdapter(Protocol):
 | **UC-01** | 통로·비상구·소방설비 앞 막힘 | `KEEP_OUT` 우선 구역에 박스/자재 적치 (`captured_at`) | `VIOLATION_CANDIDATE` → **`우선 확인`** (잠정 즉시 알림) | 24h 상시 작동, SSE 푸시, 사후 처리+종결 결재 필수 |
 | **UC-02** | 안전 구역 사람 진입 | `KEEP_OUT` 안전 구역 내 `person` 탐지 | `VIOLATION_CANDIDATE` → **`우선 확인`** (잠정 즉시 알림) | 24h 상시, 잠정 vs 확정 통계 분리 |
 | **UC-03** | 지정 외 위험물 적치 | 금지 구역에 지정 위험물(예: 깻묵 등) 적치 | `VIOLATION_CANDIDATE` → **`우선 확인`** (잠정 즉시 알림) | 비표준 클래스(파인튜닝/수동 등록 연계) |
-| **UC-04** | 정위치 물품 이탈 · 장기 부재 | 일반 필수품(예: 핸드카트/소화기) 미탐지 지속 ≥ `30분` | `ABSENCE_CANDIDATE`(`FULL_ABSENCE`) → **`확인 필요`** 경고 유지 | 담당자 확인 전 유지, 작업 시간만 알림 |
+| **UC-04** | 정위치 물품 이탈 · 장기 부재 | 필수품 미탐지 지속 ≥ `30분` *(소방설비 구역 `is_priority_safety=true`: `소화기존-03`, 일반 필수품: 핸드카트 등)* | `ABSENCE_CANDIDATE`(`FULL_ABSENCE`) → 소방설비(우선 안전 구역): **`우선 확인`(`PRIORITY`)**, 일반 필수품: **`확인 필요`(`NEEDS_REVIEW`)** | `FULL_ABSENCE` 자동 종결 금지, 우선 안전 구역은 결재 종결 필수 (`seed.py` 일치 확정) |
 | **UC-05** | 필수 물품 수량 감소 | 말통 `expected_qty=3` → `2`개 → `0`개 | `2`개: `LOW_QUANTITY`→**`주의`**(보충) / `0`개: `FULL_ABSENCE`→**`우선 확인`** | 단계 전환, `주의`는 보충 시 자동 종결 |
 | **UC-06** | 일반 자재 경계 `'걸침'` | 바닥 Homography 기준 접지점이 마진 안쪽/경계 근처(박스 1/3 돌출 등) | `BOUNDARY` → **`주의`** | **위반 건수 제외**, 현장 해소 시 자동 종결 |
 | **UC-07** | 애매함 → 비동기 2단계 재확인 | `640px` 저해상도에서 `AMBIGUOUS` → Celery 원본 `1080p+` 재확인 | 명확 시 `DETECTED`/`NOT_DETECTED` 갱신 / 실패 시 `UNVERIFIABLE` | 정상 치환 금지, 타임아웃 처리 |

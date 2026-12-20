@@ -65,7 +65,12 @@
   - 일반 JSON API: **`2MB`**
   - 단일 이미지 업로드: **`20MB`**
   - 동영상·다각도 촬영 업로드(`/inspections/video`, `/custom-datasets/*`): **`200MB`**
-- **기본 보안 헤더:** `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`(또는 프리뷰 필요 시 정책 조정), `Content-Security-Policy`, `Referrer-Policy: same-origin`.
+- **기본 보안 헤더:** `Strict-Transport-Security`(TLS 443 적용 시), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`(또는 프리뷰 필요 시 정책 조정), `Content-Security-Policy`, `Referrer-Policy: same-origin`, `Permissions-Policy`.
+- **운영 Nginx 실제 적용 사항 (`infra/nginx/nginx.conf`):**
+  - `server_tokens off;`, `X-Request-ID` 생성/전파, `/healthz` · `/readyz` 프록시(개발 환경 `vite.config.ts`도 동일하게 `/api`·`/healthz`·`/readyz` 프록시)
+  - `/api/v1/auth/login` 속도 제한(`limit_req_zone login_rl:10m rate=10r/m`, `burst=5 nodelay`, 초과 시 `429`) — DB 5회 실패 잠금과 이중 방어
+  - SSE `/api/v1/events/stream` 무버퍼링(`proxy_buffering off`, `X-Accel-Buffering: no`, `proxy_read_timeout 3600s`)
+- **Docker 운영 분리 (`docker-compose.yml` + `docker-compose.prod.yml`):** `minio:RELEASE.2025-09-07T16-13-09Z`, `ollama:0.40.24`, `mediamtx:1.22.1` 고정 태그 사용 *(MinIO 저장소 2026-04-25 아카이브 주의: 보안 패치 `RELEASE.2025-10-15T17-29-55Z` 직접 빌드 또는 Garage/SeaweedFS 검토)*, `migrator` 원샷(`alembic upgrade head`) 완료 후 `api`/`worker-*` 기동.
 
 ---
 

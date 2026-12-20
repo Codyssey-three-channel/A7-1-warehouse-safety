@@ -53,7 +53,7 @@ Heartbeat / Error ───────► DetectorAdapter (1회 추론)        
 
 - **모듈 경계 규칙:**
   - `GeometryEngine`은 순수 함수/라이브러리로 구현해 DB·CV 의존성 없이 단위 테스트(내부/외부/걸침/오목 다각형/미보정 fallback)가 가능하게 한다.
-  - `ModelRegistry`는 `(model_id, model_version, weights_sha256, conf_threshold, ambiguous_low, ambiguous_high)`를 매 `inspections` 행에 기록해 재현성을 보장한다.
+  - `ModelRegistry`는 `(model_id, model_version, weights_sha256, conf_threshold, ambiguous_low, ambiguous_high)`를 매 `inspections` 행에 기록해 재현성을 보장한다. *(파인튜닝·추가 학습·섀도우 검증·`F-15` 승격/롤백 절차는 [`../fine_tuning_and_continual_learning_plan.md`](../fine_tuning_and_continual_learning_plan.md) 참고)*
   - **스냅샷 우선(`Q16`):** 트래커 인터페이스(`TrackerAdapter`)는 P2 확장 슬롯으로만 두고 MVP는 스냅샷 판정으로 고정한다.
   - **온디맨드 메모리 보호 (`Q41`):** `worker-cv` 동시성 `1` 고정, **`MobileSAM`은 클릭 요청 시 로드 → 유휴 `60s` 언로드**, `YOLOv8n` 운영 추론은 **`ONNX Runtime` 우선 최적화** 검토(PyTorch 대비 경량).
 
