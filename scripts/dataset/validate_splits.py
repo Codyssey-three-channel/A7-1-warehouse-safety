@@ -37,14 +37,17 @@ def sha256_file(path: Path) -> str:
 
 
 def try_dhash(image_path: Path) -> int | None:
-    """Pillow가 설치되어 있을 때만 64-bit difference hash 계산."""
+    """Pillow가 설치되어 있고 유효한 이미지일 때만 64-bit difference hash 계산."""
     try:
-        from PIL import Image  # type: ignore[import-not-found]
+        from PIL import Image, UnidentifiedImageError  # type: ignore[import-not-found]
     except ImportError:
         return None
-    with Image.open(image_path) as img:
-        gray = img.convert("L").resize((9, 8))
-        px = list(gray.getdata())
+    try:
+        with Image.open(image_path) as img:
+            gray = img.convert("L").resize((9, 8))
+            px = list(gray.getdata())
+    except (UnidentifiedImageError, OSError, ValueError):
+        return None
     bits = 0
     for row in range(8):
         for col in range(8):
