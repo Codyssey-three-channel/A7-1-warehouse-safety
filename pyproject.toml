@@ -1,0 +1,27 @@
+[project]
+name = "zonecheck"
+version = "0.1.0"
+description = "고정 카메라 사진에서 바닥 테이프 구역을 기준으로 비워 둘 곳과 지정석을 점검하는 서비스"
+requires-python = "==3.12.*"
+dependencies = [
+    "numpy==2.5.5",
+    "opencv-python-headless==4.14.0.94",
+    "fastapi==0.168.3",
+    "uvicorn==0.58.0",
+    "sqlalchemy==2.1.10",
+]
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "httpx==0.29.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.uv]
+package = false
+# 개발(Windows)과 시연 후보(Intel Mac) 두 곳에서 모두 설치되는 버전만 잠근다. ref: D-12, A-11
+environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'darwin' and platform_machine == 'x86_64'",
+]
