@@ -38,6 +38,7 @@ class _Frame:
     changed: np.ndarray | None = None  # 계산 크기의 달라진 화소
     valid: np.ndarray | None = None  # 맞춘 뒤에도 사진 안에 있는 화소
     mask: np.ndarray | None = None  # 사진 크기의 달라진 화소
+    aligned: np.ndarray | None = None  # 기준 사진에 맞춘 지금 사진(사진 크기)
 
 
 class AlignedFilter:
@@ -89,7 +90,7 @@ class AlignedFilter:
         if seen < self.params.min_zone_valid:
             return Change(False, False, 0.0, None, UnseenReason.MISALIGNED, detail)
         score = float(frame.changed[inside].sum()) / pixels
-        return Change(True, score >= self.params.area, score, frame.mask, None, detail)
+        return Change(True, score >= self.params.area, score, frame.mask, None, detail, frame.aligned)
 
     # ---- 사진 한 장에 한 번 하는 계산 ----
 
@@ -123,7 +124,11 @@ class AlignedFilter:
             size = (full_shape[1], full_shape[0])
             mask = cv2.resize(changed.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
         mask.setflags(write=False)  # 구역 여러 개가 같은 배열을 나눠 쓴다
-        return _Frame(True, None, detail, changed, valid, mask)
+        aligned = moved.view()  # 판정 자리가 지금 사진을 구역 좌표에서 볼 수 있게 넘긴다
+        if moved.shape != full_shape:
+            aligned = cv2.resize(moved, (full_shape[1], full_shape[0]), interpolation=cv2.INTER_LINEAR)
+        aligned.setflags(write=False)
+        return _Frame(True, None, detail, changed, valid, mask, aligned)
 
     def _shrink(self, image: np.ndarray) -> np.ndarray:
         h, w = image.shape[:2]

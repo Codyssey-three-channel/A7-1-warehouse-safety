@@ -22,7 +22,7 @@ from zonecheck.judge.aligned import AlignedFilter  # noqa: E402
 from zonecheck.judge.base import Change, Question  # noqa: E402
 from zonecheck.judge.floor import BottomEdgeJudge, ScreenJudge  # noqa: E402
 from zonecheck.judge.inspector import BasicInspector  # noqa: E402
-from zonecheck.judge.params import AlignedParams, FloorParams  # noqa: E402
+from zonecheck.judge.params import AlignedParams, FloorParams, SeatParams  # noqa: E402
 
 AT = datetime(2026, 12, 20, 9, 0)
 
@@ -460,3 +460,297 @@ def test_zone_outside_the_photo_is_unseen(world):
     away = zone_of(ZoneKind.KEEP_CLEAR, block(700, 400, 800, 500), id="away")
     seen = world.floor.inspect(world.photo("빈 장면"), AT, [away])[0]
     assert (seen.value, seen.reason) == (Value.UNSEEN, UnseenReason.UNDECIDED)
+
+
+# ---------------------------------------------------------------------------
+# 기준 사진에서 물건이 놓여 있던 지정석: 손으로 그린 사진
+# ---------------------------------------------------------------------------
+
+OCCUPIED_SEAT = replace(zone_of(ZoneKind.HOME, SEAT_BOX, id="seat"), baseline_occupied=True)
+ITEM = block(290, 120, 370, 210)  # 기준 사진에서 물건이 화면에 차지한 곳
+
+
+def plain_floor(seed: int, gain: float = 1.0) -> np.ndarray:
+    """줄눈과 테이프가 있는 회색 바닥. seed가 달라도 바닥은 같고 잡음만 다르다."""
+    base = np.full((*SHAPE, 3), (128.0, 132.0, 136.0))
+    base += cv2.GaussianBlur(np.random.default_rng(1).normal(0, 25, SHAPE), (0, 0), 6)[..., None]
+    base[::40] -= 25
+    base[:, ::40] -= 25
+    cv2.polylines(base, [np.array(SEAT_BOX, np.int32)], True, S.TAPE, 2)
+    base = base * gain + np.random.default_rng(seed + 10).normal(0, 3, base.shape)
+    return np.clip(base, 0, 255).astype(np.uint8)
+
+
+def with_block(photo: np.ndarray, polygon, color) -> np.ndarray:
+    out = photo.copy()
+    cv2.fillPoly(out, [np.array(polygon, np.int32)], color)
+    return out
+
+
+def seat_answers(now: np.ndarray, change: Change, judge=None, reference=None, aligned=True):
+    """지정석의 두 질문을 흐름대로 묻는다: 비었는가, 비지 않았으면 선을 넘었는가."""
+    judge = judge or BottomEdgeJudge()
+    reference = with_block(plain_floor(0), ITEM, BLUE) if reference is None else reference
+    if aligned:
+        change = replace(change, aligned=now)
+    empty = judge.judge(reference, now, OCCUPIED_SEAT, change, Question.SEAT_EMPTY)
+    if empty.value is not Value.NORMAL:
+        return empty, empty
+    return empty, judge.judge(reference, now, OCCUPIED_SEAT, change, Question.FLOOR_INSIDE)
+
+
+def test_occupied_seat_unchanged_means_the_item_is_still_there():
+    now = with_block(plain_floor(1), ITEM, BLUE)
+    quiet = Change(True, False, 0.001, np.zeros(SHAPE, bool))
+    for judge in (BottomEdgeJudge(), ScreenJudge()):
+        empty, final = seat_answers(now, quiet, judge)
+        assert empty.value is Value.NORMAL and empty.evidence["branch"] == "unchanged"
+        assert final.value is Value.NORMAL
+
+
+def test_occupied_seat_is_empty_when_the_item_spot_looks_like_the_floor_around():
+    for judge in (BottomEdgeJudge(), ScreenJudge()):
+        empty, _ = seat_answers(plain_floor(1), drawn(ITEM), judge)
+        assert empty.value is Value.EMPTY_HOME
+        assert empty.evidence["branch"] == "floor_like" and empty.evidence["basis"] == "reference_item"
+        assert empty.evidence["floor_similarity"] >= 0.9
+
+
+def test_occupied_seat_empty_under_another_light():
+    empty, _ = seat_answers(plain_floor(1, gain=0.6), drawn(ITEM))
+    assert empty.value is Value.EMPTY_HOME
+
+
+def test_occupied_seat_with_a_different_box_is_left_undecided():
+    """물건 자리에 색과 크기가 다른 상자: 비지 않았고 선을 넘지도 않았다. 억지로 답하지 않는다."""
+    other = block(300, 140, 360, 205)
+    now = with_block(plain_floor(1), other, RED)
+    empty, final = seat_answers(now, drawn(ITEM, other))
+    assert empty.value is Value.NORMAL and empty.evidence["branch"] == "not_floor"
+    assert empty.evidence["floor_similarity"] < 0.6
+    assert (final.value, final.reason) == (Value.UNSEEN, UnseenReason.UNDECIDED)
+    assert final.evidence["branch"] == "undecided"
+    # 화면 기준은 빈자리 판정까지는 같고, 그 뒤는 화면에서 구역 밖으로 나간 비율로 가른다.
+    # 키 큰 물건이 있던 곳은 먼 쪽 선 위로도 달라지므로 선 걸침으로 읽는다
+    empty, final = seat_answers(now, drawn(ITEM, other), ScreenJudge())
+    assert empty.evidence["branch"] == "not_floor" and final.value is Value.OVER_LINE
+    inside_only = drawn(block(290, 155, 370, 210))  # 달라진 곳이 구역 안에만 있다
+    _, final = seat_answers(now, inside_only, ScreenJudge())
+    assert (final.value, final.reason) == (Value.UNSEEN, UnseenReason.UNDECIDED)
+
+
+def test_occupied_seat_setting_can_read_a_reseated_item_as_normal():
+    other = block(300, 140, 360, 205)
+    now = with_block(plain_floor(1), other, RED)
+    lenient = replace(SeatParams(), reseated_is_normal=True)
+    _, final = seat_answers(now, drawn(ITEM, other), BottomEdgeJudge(seat=lenient))
+    assert final.value is Value.NORMAL and final.evidence["branch"] == "reseated"
+    _, final = seat_answers(now, drawn(block(290, 155, 370, 210)), ScreenJudge(seat=lenient))
+    assert final.value is Value.NORMAL and final.evidence["branch"] == "reseated"
+
+
+def test_occupied_seat_item_pushed_out_toward_the_camera_is_over_line():
+    pushed = block(290, 160, 370, 250)
+    now = with_block(plain_floor(1), pushed, BLUE)
+    for judge in (BottomEdgeJudge(), ScreenJudge()):
+        empty, final = seat_answers(now, drawn(ITEM, pushed), judge)
+        assert empty.value is Value.NORMAL and empty.evidence["branch"] == "not_floor"
+        assert final.value is Value.OVER_LINE and final.evidence["branch"] == "over_line"
+
+
+def test_occupied_seat_uses_the_aligned_photo_when_the_filter_gives_one():
+    """판정 자리는 거름망이 구역 좌표에 맞춘 사진을 본다. 흔들린 원래 사진은 구역과 어긋나 있다."""
+    aligned = plain_floor(1)
+    shaken = np.roll(with_block(aligned, block(0, 0, 639, 359), RED), 15, axis=1)  # 판정에 쓰이면 안 되는 사진
+    change = replace(drawn(ITEM), aligned=aligned)
+    empty, _ = seat_answers(shaken, change, aligned=False)
+    assert empty.value is Value.EMPTY_HOME
+
+
+def test_occupied_seat_without_a_visible_item_in_the_reference_falls_back_to_changed_pixels():
+    """기준 사진의 물건이 바닥과 같은 색이면 물건이 있던 자리를 기준 사진에서 얻지 못한다."""
+    reference = plain_floor(0)  # 물건이 바닥과 구분되지 않는다
+    empty, _ = seat_answers(plain_floor(1), drawn(ITEM), reference=reference)
+    assert empty.value is Value.EMPTY_HOME and empty.evidence["basis"] == "changed"
+    # 달라진 화소도 거의 없으면 답하지 않는다
+    speck = Change(True, True, 0.01, drawn(block(300, 160, 304, 164)).mask)
+    empty, _ = seat_answers(plain_floor(1), speck, reference=reference)
+    assert (empty.value, empty.reason) == (Value.UNSEEN, UnseenReason.UNDECIDED)
+    assert empty.evidence["branch"] == "no_floor_reference"
+
+
+def test_baseline_flag_does_not_change_other_zones():
+    """빈 채로 등록한 지정석과 비워 둘 곳은 전과 같이 읽는다."""
+    quiet = Change(True, False, 0.001, np.zeros(SHAPE, bool))
+    assert ask(quiet, ZoneKind.HOME, Question.SEAT_EMPTY, polygon=SEAT_BOX).value is Value.EMPTY_HOME
+    keep_clear = replace(zone_of(ZoneKind.KEEP_CLEAR), baseline_occupied=True)  # 지정석이 아니면 표시는 쓰이지 않는다
+    verdict = BottomEdgeJudge().judge(None, None, keep_clear, drawn(block(300, 120, 340, 200)), Question.FLOOR_INSIDE)
+    assert verdict.value is Value.OBJECT_PRESENT
+
+
+# ---------------------------------------------------------------------------
+# 기준 사진에서 물건이 놓여 있던 지정석: 합성 장면
+# ---------------------------------------------------------------------------
+
+CART_SEAT = S.rect(1.6, 2.6, 4.5, 5.5)  # 대차 자리
+BIN_SEAT = S.rect(-2.0, -1.4, 4.7, 5.3)  # 통 자리
+GRAY_SEAT = S.rect(-0.5, 0.5, 6.0, 7.0)  # 바닥과 비슷한 밝은 회색 물건의 자리
+LIGHT_GRAY = (200, 200, 200)
+STOCK = {
+    "cart": S.box(2.1, 5.0, 0.8, 0.8, 0.7, color=BLUE),
+    "bin": S.box(-1.7, 5.0, 0.4, 0.4, 0.5, color=GREEN),
+    "gray": S.box(0.0, 6.5, 0.7, 0.7, 1.0, color=LIGHT_GRAY),
+}
+STOCKED_ZONES = [
+    S.make_zone("cart", ZoneKind.HOME, CART_SEAT, baseline_occupied=True),
+    S.make_zone("bin", ZoneKind.HOME, BIN_SEAT, baseline_occupied=True),
+    S.make_zone("gray", ZoneKind.HOME, GRAY_SEAT, baseline_occupied=True),
+    S.make_zone("walk", ZoneKind.KEEP_CLEAR, S.rect(-0.6, 0.6, 3.4, 4.4)),  # 빈 채로 등록한 통로
+]
+
+
+def stocked(**changes) -> list:
+    """제자리에 놓인 물건들에서 일부를 바꾸거나(상자) 뺀(None) 장면."""
+    items = {**STOCK, **changes}
+    return [b for b in items.values() if b is not None]
+
+
+STOCKED_SCENES = {
+    "그대로": stocked(),
+    "통을 뺌": stocked(bin=None),
+    "대차를 뺌": stocked(cart=None),
+    "밝은 회색 물건을 뺌": stocked(gray=None),
+    "대차가 앞으로 밀려남": stocked(cart=S.box(2.1, 4.5, 0.8, 0.8, 0.7, color=BLUE)),
+    "대차가 옆으로 밀려남": stocked(cart=S.box(2.6, 5.0, 0.8, 0.8, 0.7, color=BLUE)),
+    "대차가 뒤로 밀려남": stocked(cart=S.box(2.1, 5.5, 0.8, 0.8, 0.7, color=BLUE)),
+    "대차 자리에 다른 상자": stocked(cart=S.box(2.1, 5.0, 0.6, 0.5, 0.4, turn=20, color=RED)),
+}
+
+
+class StockedWorld:
+    """물건이 제자리에 놓인 채로 등록한 장면."""
+
+    def __init__(self):
+        seats = [CART_SEAT, BIN_SEAT, GRAY_SEAT]
+        self.tex = S.floor(S.TEST_SEED, seats)
+        self.references = S.references(self.tex, S.TEST_SEED, boxes=stocked())
+        self.filter = AlignedFilter()
+        self.floor = BasicInspector(self.filter, BottomEdgeJudge())
+        self.screen = BasicInspector(self.filter, ScreenJudge())
+        self.floor.fit(self.references)
+        self.screen.fit(self.references)
+        self._photos: dict = {}
+
+    def see(self, name: str, light: str | None = None, shake=None, by: str = "floor") -> dict:
+        key = (name, light, shake)
+        if key not in self._photos:
+            index = zlib.crc32(repr(key).encode()) % 10_000
+            seed = S.TEST_SEED * 100_000 + 20_000 + index
+            self._photos[key] = S.shot(self.tex, seed, STOCKED_SCENES[name], LIGHTS.get(light), shake)
+        return {o.zone_id: o for o in getattr(self, by).inspect(self._photos[key], AT, STOCKED_ZONES)}
+
+
+@pytest.fixture(scope="module")
+def stock():
+    return StockedWorld()
+
+
+def values(seen: dict, *zone_ids) -> list:
+    return [seen[z].value for z in zone_ids]
+
+
+def test_stocked_seats_as_registered_are_normal(stock):
+    for by in ("floor", "screen"):
+        seen = stock.see("그대로", by=by)
+        assert values(seen, "cart", "bin", "gray", "walk") == [Value.NORMAL] * 4
+    assert stock.see("그대로")["cart"].evidence["judge"]["branch"] == "unchanged"
+
+
+@pytest.mark.parametrize("light", list(LIGHTS))
+def test_stocked_seats_under_another_light_are_normal(stock, light):
+    assert values(stock.see("그대로", light=light), "cart", "bin", "gray", "walk") == [Value.NORMAL] * 4
+
+
+def test_stocked_seats_in_a_slightly_shaken_photo_are_normal(stock):
+    assert values(stock.see("그대로", shake=(0.6, -0.4, 0.3)), "cart", "bin", "gray", "walk") == [Value.NORMAL] * 4
+
+
+@pytest.mark.parametrize("name, seat", [("통을 뺌", "bin"), ("대차를 뺌", "cart")])
+def test_stocked_seat_whose_item_was_taken_away_is_empty(stock, name, seat):
+    for by in ("floor", "screen"):
+        seen = stock.see(name, by=by)
+        assert seen[seat].value is Value.EMPTY_HOME
+        judged = seen[seat].evidence["judge"]
+        assert judged["branch"] == "floor_like" and judged["floor_similarity"] >= SeatParams().min_floor_ratio
+        others = [z for z in ("cart", "bin", "gray", "walk") if z != seat]
+        assert values(seen, *others) == [Value.NORMAL] * 3  # 다른 자리는 그대로다
+
+
+def test_stocked_seat_empty_is_seen_through_light_change_and_shake(stock):
+    assert stock.see("통을 뺌", light="어두워짐")["bin"].value is Value.EMPTY_HOME
+    assert stock.see("대차를 뺌", light="색온도")["cart"].value is Value.EMPTY_HOME
+    shaken = stock.see("통을 뺌", shake=(0.6, -0.4, 0.3))
+    assert shaken["bin"].value is Value.EMPTY_HOME and shaken["bin"].evidence["filter"]["aligned"] is True
+    assert values(shaken, "cart", "gray", "walk") == [Value.NORMAL] * 3
+
+
+@pytest.mark.parametrize("name", ["대차가 앞으로 밀려남", "대차가 옆으로 밀려남"])
+def test_stocked_item_pushed_over_the_line(stock, name):
+    seen = stock.see(name)["cart"]
+    assert seen.value is Value.OVER_LINE
+    assert seen.evidence["judge"]["branch"] == "over_line"
+    assert seen.evidence["seat"]["branch"] == "not_floor" and "floor_similarity" in seen.evidence["seat"]
+    assert values(stock.see(name), "bin", "gray") == [Value.NORMAL] * 2
+
+
+def test_stocked_item_pushed_over_the_far_line_is_left_undecided(stock):
+    """뒤쪽 선을 넘은 바닥은 물건에 가려 보이지 않는다. 선 걸침이라고 하지 못하고 판단을 미룬다."""
+    seen = stock.see("대차가 뒤로 밀려남")["cart"]
+    assert (seen.value, seen.reason) == (Value.UNSEEN, UnseenReason.UNDECIDED)
+
+
+def test_stocked_seat_with_a_different_box_is_left_undecided(stock):
+    seen = stock.see("대차 자리에 다른 상자")["cart"]
+    assert (seen.value, seen.reason) == (Value.UNSEEN, UnseenReason.UNDECIDED)
+    assert seen.evidence["judge"]["branch"] == "undecided"
+    assert seen.evidence["seat"]["floor_similarity"] < SeatParams().min_floor_ratio
+    json.dumps(seen.evidence, ensure_ascii=False)
+
+
+@pytest.mark.xfail(strict=True, reason="한계: 바닥과 비슷한 밝은 회색 물건은 기준 사진에서도 달라진 화소에서도 자리를 얻지 못해, 뺀 뒤에 '자리 비움' 대신 '볼 수 없음(판단 못 함)'이 나온다")
+def test_stocked_light_gray_item_taken_away_is_empty(stock):
+    assert stock.see("밝은 회색 물건을 뺌")["gray"].value is Value.EMPTY_HOME
+
+
+def test_stocked_light_gray_item_taken_away_is_at_least_not_called_normal(stock):
+    """위 한계에서도 이 장면은 '정상'으로 읽히지 않는다(거름망이 달라진 것은 본다)."""
+    seen = stock.see("밝은 회색 물건을 뺌")["gray"]
+    assert seen.value in (Value.EMPTY_HOME, Value.UNSEEN)
+
+
+def test_stocked_seat_stays_normal_when_only_a_neighbour_was_taken_away():
+    """옆자리의 물건이 치워져 이 구역의 화면 일부가 달라져도, 물건이 있던 자리와 그 가장자리가 그대로면 정상이다."""
+    from datetime import timedelta
+
+    from zonecheck.core.types import Importance, Zone, ZoneKind
+    from zonecheck.judge.base import Change, Question
+
+    rng = np.random.default_rng(3)
+    floor_img = np.clip(128 + rng.normal(0, 2, (360, 640, 3)), 0, 255).astype(np.uint8)
+    before = floor_img.copy()
+    before[230:290, 220:280] = (150, 60, 20)  # 이 자리의 물건
+    before[150:240, 310:350] = (30, 30, 170)  # 옆자리의 물건. 화면에서 이 구역의 위쪽을 조금 덮는다
+    now = floor_img.copy()
+    now[230:290, 220:280] = (150, 60, 20)
+    mask = np.zeros((360, 640), np.uint8)
+    mask[150:240, 310:350] = 255
+    zone = Zone(
+        "seat", "통 자리", ZoneKind.HOME, Importance.NORMAL, ((200, 200), (360, 200), (360, 300), (200, 300)),
+        timedelta(minutes=5), timedelta(minutes=30), None, True,
+    )
+    change = Change(True, True, 0.1, mask, None, {}, now)
+    for judge in (BottomEdgeJudge(), ScreenJudge()):
+        empty = judge.judge(before, now, zone, change, Question.SEAT_EMPTY)
+        assert empty.value is Value.NORMAL and empty.evidence["branch"] == "item_unchanged"
+        over = judge.judge(before, now, zone, change, Question.FLOOR_INSIDE)
+        assert over.value is Value.NORMAL and over.evidence["branch"] == "item_unchanged"

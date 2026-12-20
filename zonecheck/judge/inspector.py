@@ -18,6 +18,7 @@ class BasicInspector:
     - 거름망이 비교하지 못했으면 '볼 수 없음'(이유는 거름망의 것 그대로).
     - 비워 둘 곳: 달라지지 않았으면 정상, 달라졌으면 바닥이 구역 안인지 묻는다.
     - 지정석: 비었는지 먼저 묻고, 비지 않았으면 바닥이 선을 넘었는지 묻는다.
+      기준 사진에서 물건이 놓여 있던 자리(Zone.baseline_occupied)를 어떻게 읽는지는 판정 자리가 정한다.
     """
 
     def __init__(self, filter: ChangeFilter, judge: SeatJudge):
@@ -50,11 +51,14 @@ class BasicInspector:
                 confidence = round(1.0 - min(1.0, change.score), 3)
                 return Observation(zone.id, captured_at, Value.NORMAL, None, confidence, self.label, {"filter": seen})
             verdict = self._ask(image, zone, change, Question.FLOOR_INSIDE)
+            evidence = {"filter": seen, "judge": verdict.evidence}
         else:
             verdict = self._ask(image, zone, change, Question.SEAT_EMPTY)
+            evidence = {"filter": seen, "judge": verdict.evidence}
             if verdict.value is Value.NORMAL:  # 비지 않았다. 선을 넘었는지 본다
+                seat = verdict.evidence
                 verdict = self._ask(image, zone, change, Question.FLOOR_INSIDE)
-        evidence = {"filter": seen, "judge": verdict.evidence}
+                evidence = {"filter": seen, "seat": seat, "judge": verdict.evidence}  # 두 질문의 근거를 모두 남긴다
         return Observation(zone.id, captured_at, verdict.value, verdict.reason, verdict.confidence, self.label, evidence)
 
     def _ask(self, image: np.ndarray, zone: Zone, change: Change, question: Question) -> Verdict:

@@ -21,6 +21,9 @@ class Change:
     mask: np.ndarray | None = None  # 달라진 화소. 사진과 같은 크기의 bool 배열. 판정 자리가 쓴다
     reason: UnseenReason | None = None  # usable이 False일 때의 이유
     detail: dict = field(default_factory=dict)
+    # 기준 사진의 좌표에 맞춘 지금 사진(BGR, 사진과 같은 크기). 구역과 mask가 이 좌표에 있다.
+    # 판정 자리가 지금 사진을 직접 볼 때 쓴다. 거름망이 맞추지 않으면 None이고, 그때는 받은 사진을 그대로 본다
+    aligned: np.ndarray | None = None
 
 
 class ChangeFilter(Protocol):

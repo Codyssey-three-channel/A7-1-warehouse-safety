@@ -51,10 +51,14 @@ def rect(x0: float, x1: float, y0: float, y1: float) -> list[tuple[float, float]
     return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
 
-def make_zone(id: str, kind: ZoneKind, ground_polygon, importance: Importance = Importance.NORMAL) -> Zone:
-    """바닥의 다각형을 화면에 비춰 구역을 만든다."""
+def make_zone(
+    id: str, kind: ZoneKind, ground_polygon, importance: Importance = Importance.NORMAL, baseline_occupied: bool = False
+) -> Zone:
+    """바닥의 다각형을 화면에 비춰 구역을 만든다. baseline_occupied는 기준 사진에 물건이 놓여 있던 지정석이다."""
     polygon = tuple((float(x), float(y)) for x, y in project(ground(ground_polygon)))
-    return Zone(id, id, kind, importance, polygon, timedelta(minutes=5), timedelta(minutes=30))
+    return Zone(
+        id, id, kind, importance, polygon, timedelta(minutes=5), timedelta(minutes=30), baseline_occupied=baseline_occupied
+    )
 
 
 def floor(seed: int, tapes=()) -> np.ndarray:
@@ -151,13 +155,13 @@ def small_change(rng: np.random.Generator) -> tuple[dict, tuple]:
     return {"gain": float(rng.uniform(0.93, 1.07))}, tuple(float(v) for v in rng.normal(0, 0.03, 3))
 
 
-def references(tex: np.ndarray, seed: int, count: int = 3) -> list[np.ndarray]:
-    """빈 상태의 기준 사진들."""
+def references(tex: np.ndarray, seed: int, count: int = 3, boxes=()) -> list[np.ndarray]:
+    """기준 사진들. boxes를 주면 그 물건이 제자리에 놓인 채로 찍은 기준 사진이다."""
     rng = np.random.default_rng(seed)
     out = []
     for k in range(count):
         light, shake = small_change(rng)
-        out.append(render(tex, (), light, shake, seed=seed * 100 + k))
+        out.append(render(tex, boxes, light, shake, seed=seed * 100 + k))
     return out
 
 
