@@ -20,6 +20,10 @@ fliplr: 0.5
 flipud: 0.0
 mosaic: 0.8
 
+# 백본 동결 전략 (Stage 1 공개셋 대량 학습: freeze=0 / Stage 3 현장 소량 추가 학습: freeze=10 권장)
+# - CNN 소형 모델(YOLOv8n 등)은 별도 어댑터 대신 freeze 부분 파인튜닝 -> 단일 병합 .pt/.onnx 배포를 기본값으로 함
+freeze: 0
+
 # 데이터셋 & 분할 계약 (Q7: test는 Q40 직접 촬영본 동결 v1.0 전용)
 data_yaml: data/processed/dataset.yaml
 replay_buffer_ratio: 0.25  # Stage 3 추가 학습 시 기존 대표 학습셋 20~30% 혼합

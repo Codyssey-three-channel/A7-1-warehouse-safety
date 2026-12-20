@@ -28,5 +28,5 @@
 
 1. 촬영본을 `data/raw/q40_field_test/`에 저장 (`meta.json`에 `"origin": "field_capture"`, `"is_synthetic": false`, `"allowed_splits": ["test"]` 지정).
 2. `custom-datasets` API 업로드 시 반드시 `split="test", is_synthetic=false`로 등록.
-3. 병합 후 `python3 scripts/dataset/validate_splits.py --processed-dir data/processed` 실행 → 중복 해시/합성 혼입/그룹 누수 `0건` 확인.
+3. 병합 후 `python3 scripts/dataset/validate_splits.py --dataset-dir data/processed --require-test-non-empty` 실행 → 중복 해시/합성 혼입/그룹 누수 `0건` 확인.
 4. 검증 전 모델 정확도/mAP 수치를 외부 문서에 보장 수치로 기재하지 않습니다.

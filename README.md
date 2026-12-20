@@ -19,6 +19,7 @@
 ## 주요 문서
 
 - **TDD 테스트 계획·추적성 매트릭스:** [`docs/test_plan_tdd.md`](./docs/test_plan_tdd.md)
+- **외부 환경 단계별 실행 런북(데이터 → 파인튜닝 → 배포 → 추가 학습):** [`docs/external_execution_runbook.md`](./docs/external_execution_runbook.md)
 - **데모 실행 가이드:** [`docs/demo_runbook.md`](./docs/demo_runbook.md)
 - **참고 법령 및 `cm` 기준표 초안:** [`docs/legal_reference_table.md`](./docs/legal_reference_table.md)
 - **2026-12-22 팀 회의 준비 자료:** [`docs/meeting_2026-12-22_pack.md`](./docs/meeting_2026-12-22_pack.md)
