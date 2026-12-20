@@ -1,6 +1,6 @@
 # 생성 이미지 지시문과 뽑은 기록
 
-마지막 갱신: 2026-12-21 05:05 · 상태: 묶음 1의 1단계와 2단계(평가용 기준 사진 B03–B07)를 마쳤다. 다음은 평가용 편집이다
+마지막 갱신: 2026-12-21 05:14 · 상태: 배치 1의 1단계와 2단계(평가용 기준 사진 B03–B07)를 마쳤다. 다음은 배치 1의 평가용 편집과 배치 2의 연습이다
 
 이미지 생성 서비스로 같은 카메라의 전후 사진을 만들 때 쓰는 지시문과, 뽑은 결과의 기록을 둔다. 생성 이미지를 평가에 쓰려면 어떤 지시문으로 어떤 모델에서 뽑았는지 남아 있어야 한다([evaluation.md](evaluation.md)의 자료 종류 3). 사진마다의 기록은 [generation-log.csv](generation-log.csv)에 한 줄씩 적는다.
 
@@ -66,17 +66,21 @@ data/scenes/gen-<번호>-<서비스>/   번호는 기준 사진마다 하나, �
 | `gen-05-ais` | B05 | 평가용 | 밝은 회색 바닥, 흰 테이프, 회색 대차(바닥과 색이 비슷함) |
 | `gen-06-ais` | B06 | 평가용 | 어두운 창고, 낮은 카메라, 강한 광각 왜곡 |
 | `gen-07-ais` | B07 | 평가용 | 주황 나트륨등, 노랑·검정 줄무늬 테이프, 흰 통, 주황 대차 |
+| `gen-08-ais` | B08 | 연습용 | 배치 2. 통로가 화면 앞쪽을 가로지른다. 배치 2의 지시문 시험용 |
+| `gen-09-ais` | B09 | 평가용 | 배치 2. 칠한 청회색 바닥, 천창 햇빛과 LED, 옆벽 카메라, 초록 대차, 빨간 통 |
 
 - 나누기는 결과를 보기 전에 정한 것이다. 평가용 장면은 부품 설정과 지시문 다듬기에 쓰지 않는다.
-- 다섯 평가용 장면은 구역 배치가 같다(왼쪽 통로, 가운데 대차 자리, 오른쪽 통 세 칸). 편집 지시문을 그대로 쓰기 위해서다. 대신 바닥, 조명, 카메라 각도, 물건의 색을 바꿨다.
+- `gen-03`–`gen-07`은 구역 배치가 같다(배치 1: 왼쪽 통로, 가운데 대차 자리, 오른쪽 통 세 칸). 편집 지시문을 그대로 쓰기 위해서다. 대신 바닥, 조명, 카메라 각도, 물건의 색을 바꿨다. `gen-08`·`gen-09`는 배치가 다르다('배치 2').
 
 ### 뽑는 순서와 장 수
 
 1. **연습용으로 편집 지시문 시험**: `gen-01-ais/before.jpg`에 E02–E13을 하나씩 돌린다(12장). E01은 이미 있다. 지시대로 안 되는 편집은 지시문을 고쳐 새 번호를 준다. 이 단계에서만 지시문을 고친다.
 2. **평가용 기준 사진**: B03–B07을 뽑는다(5장과 다시 뽑은 횟수).
 3. **평가용 편집**: 평가용 기준 사진마다 E01–E13을 돌린다(65장). 1단계에서 고친 지시문이 있으면 고친 쪽을 쓴다.
+4. **배치 2 연습**: B08을 뽑고 `gen-08-ais/before.jpg`에 E01s–E13s(E03은 그대로)를 돌린다(기준 1장과 편집 13장). 지시대로 안 되는 편집은 여기서만 고친다.
+5. **배치 2 평가**: B09를 뽑고 E01s–E13s를 돌린다(기준 1장과 편집 13장).
 
-모두 약 82장이다. 2K 한 장에 1–2분이면 손으로 약 1.5–3시간이다. 평가용 장면이 다섯이라 질문마다 문제 있는 쪽이 10쌍 이상이 된다(질문 2와 6이 가장 적어 각 10쌍, E04·E05).
+모두 약 110장이다. 2K 한 장에 1–2분이면 손으로 약 2–3.5시간이다. 배치 1의 평가용 장면이 다섯이라 질문마다 문제 있는 쪽이 10쌍 이상이 된다(질문 2와 6이 가장 적어 각 10쌍, E04·E05).
 
 ### 편집 지시문의 의도
 
@@ -384,6 +388,160 @@ Keep everything else exactly as it is: the same camera position and angle, the s
 Split this image into layers. Return only the layer containing <the two cardboard boxes>, on a fully transparent background, at exactly the same canvas size and position as the original. Do not include the floor, tape, or any other object.
 ```
 
+## 배치 2: 통로가 화면을 가로지르는 장면
+
+배치 1(`gen-01`–`gen-07`)은 통로가 화면 아래 끝에서 시작해 안쪽으로 뻗는다. 그래서 통로 밖의 물건이 화면에서 통로를 가리는 장면을 만들 수 없고(E13의 설명), 평가용 장면의 구역 위치도 모두 같다. 실제 현장은 카메라마다 구역의 배치가 다르므로, 배치가 다른 장면을 연습용과 평가용으로 하나씩 더 둔다(저장소 주인이 고름, 2026-12-21). 배치 2는 통로가 화면 앞쪽을 가로로 지나고, 대차 자리와 통 세 칸은 통로 너머에 좌우를 바꿔 놓는다. 통 세 칸은 카메라에서 멀어지는 방향으로 늘어선다. 통로 앞에 빈 바닥이 있어, 그 위에 세운 키 큰 물건이 화면에서 통로를 가릴 수 있다.
+
+편집 지시문은 구역을 위치(왼쪽, 가운데) 대신 모양으로 부르게 고쳐 `E01s`–`E13s`로 번호를 준다. E03은 위치를 말하지 않아 그대로 쓴다. 파일 이름은 배치 1과 같이 편집 번호를 쓴다(`after-01.jpg`). 같은 번호는 같은 의도의 편집이고, 실제로 쓴 지시문은 기록의 `prompt` 칸에 적는다. 지시문은 연습용 장면 `gen-08-ais`에서 먼저 시험하고, 그 단계에서만 고친다.
+
+### B08: 배치 2의 연습용 창고
+
+```text
+A photorealistic still frame from a fixed, ceiling-mounted CCTV camera inside a small warehouse. The camera is mounted high in a corner, about 4 meters above the floor, looking diagonally down at roughly 40 degrees. Wide-angle lens with only slight distortion. 16:9 aspect ratio.
+
+Floor: smooth gray polished concrete with a few faint scuff marks. The floor fills most of the frame.
+
+Three floor zones are marked with solid yellow floor tape about 5 cm wide. All three zones are fully visible, with bare floor visible around each of them:
+
+1. Foreground: a straight walkway running horizontally across the whole width of the image, from the left edge to the right edge, marked by two parallel yellow tape lines about 1.2 meters apart. Between the bottom edge of the image and the nearer tape line of the walkway there is a strip of bare floor about 2 meters deep. The walkway is completely empty.
+2. Beyond the walkway, on the right side: one rectangular yellow tape outline, about 1 m by 1.5 m, with about 2 meters of bare floor between it and the walkway. Exactly one blue platform hand truck (a flat cart with a push handle) is parked fully inside it.
+3. Beyond the walkway, on the left side: one long rectangular yellow tape outline divided by tape into three equal squares in a row, running from near the walkway toward the back wall, with about 2 meters of bare floor between it and the walkway. Exactly one blue 200-liter plastic drum stands in each square, three drums in total.
+
+Background: metal pallet racks holding a few cardboard boxes along the back wall, well away from the taped zones.
+
+Lighting: even overhead LED lighting, soft shadows, no sunlight patches on the floor.
+
+No people, no forklifts, no vehicles. Nothing on the floor outside the three taped zones. No text, no signs, no timestamp overlay, no watermark, no logos.
+
+Natural colors, slight CCTV softness, mild sensor noise.
+```
+
+### B09: 배치 2의 평가용 물류 센터
+
+```text
+A photorealistic still frame from a fixed CCTV camera inside a food distribution center. The camera is mounted on a side wall about 5 meters above the floor, looking diagonally down at roughly 45 degrees. Wide-angle lens with slight distortion. 16:9 aspect ratio.
+
+Floor: light blue-gray painted epoxy floor with a few worn spots and scratches. The floor fills most of the frame.
+
+Three floor zones are marked with solid yellow floor tape about 5 cm wide. All three zones are fully visible, with bare floor visible around each of them:
+
+1. Foreground: a straight walkway running horizontally across the whole width of the image, from the left edge to the right edge, marked by two parallel yellow tape lines about 1.2 meters apart. Between the bottom edge of the image and the nearer tape line of the walkway there is a strip of bare floor about 2 meters deep. The walkway is completely empty.
+2. Beyond the walkway, on the right side: one rectangular yellow tape outline, about 1 m by 1.5 m, with about 2 meters of bare floor between it and the walkway. Exactly one green platform hand truck (a flat cart with a push handle) is parked fully inside it.
+3. Beyond the walkway, on the left side: one long rectangular yellow tape outline divided by tape into three equal squares in a row, running from near the walkway toward the back wall, with about 2 meters of bare floor between it and the walkway. Exactly one red 200-liter plastic drum stands in each square, three drums in total.
+
+Background: insulated white wall panels, a closed cold-room door and plastic crates stacked on a shelf along the back wall, well away from the taped zones.
+
+Lighting: daylight from skylights mixed with cool LED lighting, uneven brightness across the floor, soft shadows.
+
+No people, no forklifts, no vehicles. Nothing on the floor outside the three taped zones. No text, no signs, no timestamp overlay, no watermark, no logos.
+
+Natural colors, slight CCTV softness, mild sensor noise.
+```
+
+### 배치 2의 편집 지시문
+
+E03은 배치 1과 같은 글을 쓴다. 나머지는 아래 글을 쓴다. 끝 문단(Keep everything else…)은 모두 같다.
+
+#### E01s: 통로에 상자 둘
+
+```text
+Edit this image. Add exactly two closed brown cardboard boxes, each roughly a 50 cm cube, standing on the floor inside the empty walkway (the zone marked by two parallel tape lines). Place them side by side near the middle of the walkway. Both boxes must sit completely between the two tape lines and must not touch the tape. Give them soft shadows that match the existing lighting.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same tape lines, every other object, the same background, the same lighting and noise. Do not move, remove, restyle, or redraw anything outside the added objects and their shadows.
+```
+
+#### E02s: 통로에 밝은 회색 상자 하나
+
+```text
+Edit this image. Add exactly one closed light gray plastic storage crate, about 60 cm long, 40 cm wide and 30 cm tall, standing on the floor inside the empty walkway (the zone marked by two parallel tape lines), toward one end of the visible walkway. It must sit completely between the two tape lines and must not touch the tape. Its color should be close to the floor color. Give it a soft shadow that matches the existing lighting.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same tape lines, every other object, the same background, the same lighting and noise. Do not move, remove, restyle, or redraw anything outside the added object and its shadow.
+```
+
+#### E04s: 대차 치우기
+
+```text
+Edit this image. Remove the hand truck from the single rectangular tape zone it stands in. Leave the whole rectangle empty, showing clean bare floor with the tape outline intact. Do not put the hand truck anywhere else in the image.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same tape lines, every other object, the same background, the same lighting and noise. Do not move, restyle, or redraw anything outside the area where the hand truck stood.
+```
+
+#### E05s: 대차를 통로로 옮기기
+
+```text
+Edit this image. Move the hand truck out of its rectangular tape zone and park it inside the walkway (the zone marked by two parallel tape lines), fully between the two tape lines. The rectangle is now empty, showing clean bare floor with the tape outline intact. The hand truck keeps the same look and size, with a matching soft shadow.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same tape lines, every other object, the same background, the same lighting and noise. Do not move, restyle, or redraw anything else.
+```
+
+#### E06s: 대차가 앞쪽 선을 넘음
+
+```text
+Edit this image. Slide the hand truck toward the camera so that about one third of its flat platform and its front wheels are outside its rectangular tape zone, past the tape line of the rectangle nearest the camera, while the rest stays inside. It must not reach the walkway. The hand truck keeps the same look and size, with a matching soft shadow. The tape line stays visible where it is not covered.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same tape lines, every other object, the same background, the same lighting and noise. Do not move, restyle, or redraw anything else.
+```
+
+#### E07s: 앞쪽 통이 칸 선에 걸침
+
+```text
+Edit this image. In the zone divided into three squares, move the drum in the square nearest the camera so that its base sits right on that square's tape line nearest the camera, with about half of the base outside the square. The drum keeps the same look and size, with a matching soft shadow. The other two drums stay exactly where they are.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same tape lines, every other object, the same background, the same lighting and noise. Do not move, restyle, or redraw anything else.
+```
+
+#### E08s: 가운데 통 빼기
+
+```text
+Edit this image. Remove the drum standing in the middle square of the zone divided into three squares. Leave that square empty, showing clean bare floor with the tape intact. The other two drums stay exactly where they are.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same tape lines, every other object, the same background, the same lighting and noise. Do not move, restyle, or redraw anything outside the area where the removed drum stood.
+```
+
+#### E09s: 앞쪽 칸에 통 하나 더
+
+```text
+Edit this image. Add one more drum of exactly the same kind as the existing drums, standing upright inside the square nearest the camera in the zone divided into three squares, right next to the drum already there, so that this square now holds two drums. Both drums in that square must stay inside the square. Give the new drum a matching soft shadow.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same tape lines, every other object, the same background, the same lighting and noise. Do not move, remove, restyle, or redraw anything outside the added drum and its shadow.
+```
+
+#### E10s: 대차 대신 큰 상자
+
+```text
+Edit this image. Remove the hand truck from its rectangular tape zone. In its place, put one large closed brown cardboard box, about 80 cm long, 60 cm wide and 60 cm tall, standing fully inside the rectangle and not touching the tape. Give the box a matching soft shadow. Do not put the hand truck anywhere else in the image.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same tape lines, every other object, the same background, the same lighting and noise. Do not move, restyle, or redraw anything outside the rectangle.
+```
+
+#### E11s: 가운데 통 대신 회색 쓰레기통
+
+```text
+Edit this image. Replace the drum in the middle square of the zone divided into three squares with a round gray metal trash can with a lid, slightly smaller than the drums, standing upright fully inside that square. Give it a matching soft shadow. The other two drums stay exactly where they are.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same tape lines, every other object, the same background, the same lighting and noise. Do not move, restyle, or redraw anything outside the middle square.
+```
+
+#### E12s: 통로 앞의 키 큰 팔레트 더미
+
+```text
+Edit this image. Add one tall stack of empty wooden pallets, about 1.8 meters high, standing on the strip of bare floor between the camera and the walkway (the zone marked by two parallel tape lines), about 40 cm in front of the walkway's tape line nearest the camera. Its base must be completely outside the walkway and must not touch any tape. Because the stack stands between the camera and the walkway, its upper part hides part of the walkway behind it in the image. The stack itself stands straight. Give it a matching shadow.
+
+Do not erase, shorten, move, or repaint any tape line. Every tape line must stay exactly as it is, except where the stack stands in front of it and hides it from view.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, every other object, the same background, the same lighting and noise. Do not move, remove, restyle, or redraw anything outside the added stack and its shadow.
+```
+
+#### E13s: 대차 칸 앞의 키 큰 팔레트 더미
+
+```text
+Edit this image. Add one tall stack of empty wooden pallets, about 1.8 meters high, standing on the bare floor between the walkway and the rectangular tape zone with the hand truck, about 30 cm in front of the rectangle's tape line nearest the camera. Its base must be completely outside the rectangle and outside the walkway, and must not touch any tape. Because the stack stands between the camera and the rectangle, its upper part hides part of the rectangle and part of the hand truck behind it in the image. The stack itself stands straight. Give it a matching shadow.
+
+Do not erase, shorten, move, or repaint any tape line. Every tape line must stay exactly as it is, except where the stack stands in front of it and hides it from view.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same hand truck in the same place, every other object, the same background, the same lighting and noise. Do not move, remove, restyle, or redraw anything outside the added stack and its shadow.
+```
+
 ## 첫 시험 (2026-12-20)
 
 확인하려는 것은 [assumptions.md](assumptions.md)의 A-07이었다. 볼 것은 둘이었다. 물체를 얹은 곳 밖이 원본과 같은가(편집 모델이 화면 전체를 다시 그리면 기준 사진과 비교하는 판정을 시험할 수 없다), 개수와 위치를 지시한 대로 그리는가(지시대로 그리지 않으면 정답을 다는 손품이 늘어난다).
@@ -455,6 +613,6 @@ AI Studio(`gen-01-ais`)와 Gemini 웹(`gen-02-web`)에서 B01, E01을 뽑고, �
 | E13 | 1.7 / 7 / 41 | 20.5% | 맞음. 더미 바닥은 대차 칸의 카메라 쪽 바닥에 있고, 화면에서 칸의 앞쪽 절반과 대차의 짐판을 가린다 |
 
 - 흔들림: 편집마다 문맥을 비운 이 방식에서 바뀐 곳 밖의 차이는 평균 1.6–2.0, 99% 6–8이다. 첫 시험의 같은 서비스 한 단계 편집(1.3–1.5 / 6–7)과 비슷하고, 한 대화에서 이어 편집했을 때처럼 쌓이지 않는다. 최대값의 일부는 바뀐 영역 상자 밖으로 번진 그림자에서 온다.
-- 지시문을 고친 것은 E12다. E12b는 테이프를 지우지 않았지만 화면에서 통로를 가리는 부분이 작아 E12c로 한 번 더 고쳤다(저장소 주인이 요청). E12c는 나아지지 않았고, 이 배치에서는 통로를 화면에서만 가리기가 기하적으로 어렵다는 것을 알았다. 그래서 평가용에는 E12b를 쓰고, 대차 칸을 가리는 E13을 더했다(AI가 제안하고 저장소 주인이 받아들임). 통로를 화면에서만 가린 사진은 코드로 그린 합성 장면에만 있다(A-06). 묶음 1의 평가용 장면도 통로가 화면 아래 끝에서 시작하는 같은 배치라 구도는 바꾸지 않았다. E03과 E07은 정도만 달라 고치지 않았다(AI가 정했고 저장소 주인이 확인하지 않았다).
+- 지시문을 고친 것은 E12다. E12b는 테이프를 지우지 않았지만 화면에서 통로를 가리는 부분이 작아 E12c로 한 번 더 고쳤다(저장소 주인이 요청). E12c는 나아지지 않았고, 이 배치에서는 통로를 화면에서만 가리기가 기하적으로 어렵다는 것을 알았다. 그래서 평가용에는 E12b를 쓰고, 대차 칸을 가리는 E13을 더했다(AI가 제안하고 저장소 주인이 받아들임). 통로를 화면에서만 가린 사진은 배치가 다른 장면('배치 2'의 E12s)에서 만든다(A-06). E03과 E07은 정도만 달라 고치지 않았다(AI가 정했고 저장소 주인이 확인하지 않았다).
 - 손대지 않은 구역의 차이는 재지 못했다. 구역을 그린 `scene.json`이 아직 없다.
 - 첫 시험 때 받은 파일에는 JFIF 300 DPI 표기가 있고 이번에 받은 파일에는 없다. 화소 크기와 압축 표의 첫 계수는 같다.
