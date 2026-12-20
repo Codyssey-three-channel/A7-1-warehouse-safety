@@ -533,32 +533,34 @@ def test_occupied_seat_empty_under_another_light():
     assert empty.value is Value.EMPTY_HOME
 
 
-def test_occupied_seat_with_a_different_box_is_left_undecided():
-    """물건 자리에 색과 크기가 다른 상자: 비지 않았고 선을 넘지도 않았다. 억지로 답하지 않는다."""
+def test_occupied_seat_with_a_different_box_reads_as_reseated():
+    """물건 자리에 색과 크기가 다른 상자: 비지 않았고 선을 넘지도 않았다.
+    기본값은 자리 안에 다시 놓은 것으로 보아 정상이다(D-08의 결정 3번). 다른 물건이 놓인 것과 가르지 못하는 것은 알고 고른 약점이다."""
     other = block(300, 140, 360, 205)
     now = with_block(plain_floor(1), other, RED)
     empty, final = seat_answers(now, drawn(ITEM, other))
     assert empty.value is Value.NORMAL and empty.evidence["branch"] == "not_floor"
     assert empty.evidence["floor_similarity"] < 0.6
-    assert (final.value, final.reason) == (Value.UNSEEN, UnseenReason.UNDECIDED)
-    assert final.evidence["branch"] == "undecided"
+    assert final.value is Value.NORMAL and final.evidence["branch"] == "reseated"
     # 화면 기준은 빈자리 판정까지는 같고, 그 뒤는 화면에서 구역 밖으로 나간 비율로 가른다.
     # 키 큰 물건이 있던 곳은 먼 쪽 선 위로도 달라지므로 선 걸침으로 읽는다
     empty, final = seat_answers(now, drawn(ITEM, other), ScreenJudge())
     assert empty.evidence["branch"] == "not_floor" and final.value is Value.OVER_LINE
     inside_only = drawn(block(290, 155, 370, 210))  # 달라진 곳이 구역 안에만 있다
     _, final = seat_answers(now, inside_only, ScreenJudge())
-    assert (final.value, final.reason) == (Value.UNSEEN, UnseenReason.UNDECIDED)
+    assert final.value is Value.NORMAL and final.evidence["branch"] == "reseated"
 
 
-def test_occupied_seat_setting_can_read_a_reseated_item_as_normal():
+def test_occupied_seat_strict_setting_leaves_a_reseated_item_undecided():
+    """설정을 끄면 억지로 답하지 않고 '볼 수 없음(판단 못 함)'으로 두어 담당자가 정리한다."""
     other = block(300, 140, 360, 205)
     now = with_block(plain_floor(1), other, RED)
-    lenient = replace(SeatParams(), reseated_is_normal=True)
-    _, final = seat_answers(now, drawn(ITEM, other), BottomEdgeJudge(seat=lenient))
-    assert final.value is Value.NORMAL and final.evidence["branch"] == "reseated"
-    _, final = seat_answers(now, drawn(block(290, 155, 370, 210)), ScreenJudge(seat=lenient))
-    assert final.value is Value.NORMAL and final.evidence["branch"] == "reseated"
+    strict = replace(SeatParams(), reseated_is_normal=False)
+    _, final = seat_answers(now, drawn(ITEM, other), BottomEdgeJudge(seat=strict))
+    assert (final.value, final.reason) == (Value.UNSEEN, UnseenReason.UNDECIDED)
+    assert final.evidence["branch"] == "undecided"
+    _, final = seat_answers(now, drawn(block(290, 155, 370, 210)), ScreenJudge(seat=strict))
+    assert (final.value, final.reason) == (Value.UNSEEN, UnseenReason.UNDECIDED)
 
 
 def test_occupied_seat_item_pushed_out_toward_the_camera_is_over_line():
@@ -649,8 +651,10 @@ class StockedWorld:
         self.filter = AlignedFilter()
         self.floor = BasicInspector(self.filter, BottomEdgeJudge())
         self.screen = BasicInspector(self.filter, ScreenJudge())
-        self.floor.fit(self.references)
-        self.screen.fit(self.references)
+        # 다시 놓은 물건을 정상으로 보지 않는 설정(D-08의 결정 3번에서 고르지 않은 쪽)
+        self.strict = BasicInspector(self.filter, BottomEdgeJudge(seat=replace(SeatParams(), reseated_is_normal=False)))
+        for inspector in (self.floor, self.screen, self.strict):
+            inspector.fit(self.references)
         self._photos: dict = {}
 
     def see(self, name: str, light: str | None = None, shake=None, by: str = "floor") -> dict:
@@ -715,14 +719,20 @@ def test_stocked_item_pushed_over_the_line(stock, name):
     assert values(stock.see(name), "bin", "gray") == [Value.NORMAL] * 2
 
 
-def test_stocked_item_pushed_over_the_far_line_is_left_undecided(stock):
-    """뒤쪽 선을 넘은 바닥은 물건에 가려 보이지 않는다. 선 걸침이라고 하지 못하고 판단을 미룬다."""
+def test_stocked_item_pushed_over_the_far_line_is_missed(stock):
+    """뒤쪽 선을 넘은 바닥은 물건에 가려 보이지 않는다. 선 걸침이라고 하지 못한다.
+    기본값은 자리 안에 다시 놓은 것으로 읽어 정상이 된다(놓침). 다시 놓은 물건을 정상으로 보기로 한 대가다(D-08의 결정 3번)."""
     seen = stock.see("대차가 뒤로 밀려남")["cart"]
+    assert seen.value is Value.NORMAL and seen.evidence["judge"]["branch"] == "reseated"
+    seen = stock.see("대차가 뒤로 밀려남", by="strict")["cart"]
     assert (seen.value, seen.reason) == (Value.UNSEEN, UnseenReason.UNDECIDED)
 
 
-def test_stocked_seat_with_a_different_box_is_left_undecided(stock):
+def test_stocked_seat_with_a_different_box_reads_as_reseated(stock):
+    """다른 상자가 놓여도 다시 놓은 물건과 가르지 못해 정상이 된다. 설정을 끄면 판단을 미룬다."""
     seen = stock.see("대차 자리에 다른 상자")["cart"]
+    assert seen.value is Value.NORMAL and seen.evidence["judge"]["branch"] == "reseated"
+    seen = stock.see("대차 자리에 다른 상자", by="strict")["cart"]
     assert (seen.value, seen.reason) == (Value.UNSEEN, UnseenReason.UNDECIDED)
     assert seen.evidence["judge"]["branch"] == "undecided"
     assert seen.evidence["seat"]["floor_similarity"] < SeatParams().min_floor_ratio
