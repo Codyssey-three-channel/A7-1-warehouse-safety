@@ -1,6 +1,6 @@
 # 07. 파이프라인 설계 (Pipelines: P-1 ~ P-8)
 
-- **문서 버전:** v1.2 (`Q1`~`Q28` 반영)
+- **문서 버전:** v1.3 (`Q1`~`Q40` 반영)
 - **상위 문서:** [`./README.md`](./README.md) · [`./04_sub_architectures.md`](./04_sub_architectures.md)
 
 ---
@@ -11,7 +11,7 @@
 [UPLOAD / VIDEO / MOCK_RTSP / (P2) NVR]
   │ 1) 프레임 획득 + UTC captured_at 스탬프 + frame_sha256
   │ 2) 실패/타임아웃 → device_health(OFFLINE) + INSPECTION_UNAVAILABLE 기록
-  │ 3) 원본(1080p+) 단기 로컬 링 버퍼 저장 (Mock NVR 재확인용)
+  │ 3) AMBIGUOUS 판정 시에만 원본(1080p+) 동봉 플래그 세팅 (Q29, Edge 인바운드 0)
   │ 4) 1차 추론용 리사이즈(640px) + CLAHE 조도 보정 + [옵션] 얼굴 블러(기본 OFF)
   ▼
 [P-2 입력 큐]
@@ -26,19 +26,20 @@
 
 ```text
 [640px 프레임 (Edge)]
-  │ 1) DetectorAdapter.detect() — 카메라 프레임당 **1회 추론** (모델/conf 설정값)
+  │ 1) DetectorAdapter.detect() — 카메라 프레임당 **1회 추론** (기본 YOLOv8n conf 0.40, Q38)
   │ 2) 스냅샷 기반(Q16: 트래킹 미사용) 3상태 분류:
   │      - DETECTED / NOT_DETECTED / AMBIGUOUS
-  │      - 조건: ambiguous_low~high 구간, 최소 박스 면적, 블러/저조도, 급작 소실
-  │ 3) edge_outbox 저장 → POST /api/v1/edge/ingest (단절 시 버퍼·복구 재전송)
+  │      - 조건: 0.20~0.60 구간(Q35), 최소 박스 400px, 블러/저조도, 급작 소실
+  │ 3) edge_outbox(상한 2GB/10,000건, Q36) 저장 → POST /api/v1/edge/ingest
+  │      (AMBIGUOUS 시에만 원본 1080p+ 선업로드 · 단절 시 버퍼·복구 재전송, Q29)
   ▼
 [중앙 서버]
   ├─ 즉시 inspections(1차) + detections 저장 (quality_features_json 포함)
   ├─ 명확(DETECTED/NOT_DETECTED) → [P-3 구역 기하·수량 판정]
-  └─ 의심(AMBIGUOUS) → Redis/Celery 비동기 큐 `cv.recheck` 발행
+  └─ 의심(AMBIGUOUS) → 원본 MinIO 적재 + Redis/Celery 비동기 큐 `cv.recheck` 발행
           │
           ▼ (worker-cv)
-      NVRAdapter.fetch_original(camera_id, captured_at, channel)  [P0 Mock / P2 Real]
+      MinIO에서 선업로드된 원본(1080p+) 로드 (P2 실제 NVR 병행 검토)
           ├─ 성공 → 원본 1080p+ 재추론 → [P-3 판정] (is_rechecked=true)
           └─ 타임아웃/실패/모호 → UNVERIFIABLE 또는 NEEDS_REVIEW ('확인 필요')
 ```
@@ -69,7 +70,7 @@
 ```text
 [관리자 기준 이미지 클릭 (x, y)]
   │ 1) POST /api/v1/objects/segment-preview
-  │ 2) worker-cv: MobileSAM / SAM 2 경량 SegmenterAdapter.segment_from_point()
+  │ 2) worker-cv: **`MobileSAM`** SegmenterAdapter.segment_from_point() (Q39)
   │ 3) 폴리곤 단순화(Douglas-Peucker) + 면적/경계 유효성 체크
   ▼
 [프론트 오버레이] "이게 맞나요?"
@@ -84,11 +85,12 @@
 ## P-5. 데이터셋 구축 · 맞춤 다각도 촬영 · 파인튜닝 · 평가 파이프라인 (`F-13`, `Q7`)
 
 ```text
-[공개 데이터셋 (박스/소화기/파렛트 등)] + [부족분 합성 데이터 (배경합성/증강)]
+[공개 데이터셋 (5종: cardboard_box/wood_crate/fire_extinguisher/jerrycan/hand_cart, Q37)]
+  + [부족분 합성 데이터 (배경합성/증강)] (※ 수량 PoC: jerrycan 3개 · fire_extinguisher 2개)
                                 │ (is_synthetic 플래그 보존)
                                 ▼
                     train / val (튜닝·학습 전용)
-                                                      [팀 직접 촬영 실촬영 데이터]
+                                                      [팀 직접 촬영 실촬영 데이터 — Q40 연구소 겸 소형 창고]
                                                       (장소·시간 완전 분리, is_synthetic=false)
                                                                 │
                                                                 ▼
@@ -109,7 +111,7 @@
   ├─ 즉시: Redis Pub/Sub publish('site:{site_id}:events')
   │           └─ FastAPI SSE(/events/stream) → 브라우저 실시간 갱신
   ├─ 비동기(P1): Celery `notify.dispatch`
-  │     └─ notification_policies 조회 → NotifierAdapter (Slack/Discord/SMTP)
+  │     └─ notification_policies 조회 → NotifierAdapter (**`Slack` 웹훅 / `SMTP` 이메일**, Q39)
   │           └─ notification_deliveries 기록 (실패 시 3회 백오프 재시도)
   └─ 주기(Beat):
         ├─ 미확인 이벤트: remind_interval_sec 도달 시 재알림
@@ -124,7 +126,7 @@
 ```text
 [자연어 입력]
   │ 1) 스키마 메타데이터 + 사용자 역할/site_id 컨텍스트 구성 (이미지/원본행 미포함)
-  │ 2) 로컬 Gemma 소형 모델 호출 (외부 Egress 차단)
+  │ 2) **`Ollama` + `Gemma` 소형 모델** 호출 (외부 Egress 차단, Q39 · Mock 병행)
   │ 3) JSON Schema 엄격 검증 (실패 시 오류 피드백 포함 최대 2회 재시도)
   ├─ [F-12a 조회 (P1)]
   │     4) allowlist 검증 (허용 테이블·컬럼·연산자·집계만)
@@ -140,8 +142,8 @@
 ## P-8. 증거 90일 보존 · MinIO 정리 & 백업 파이프라인 (`F-14`, `Q11`, `Q14`)
 
 - **매일 1회 (Celery Beat, 새벽 `[임시 프리셋]`):**
-  1. `evidence_assets` 중 `kind IN ('RAW','OVERLAY','RECHECK')` AND `expires_at <= now()` AND `deleted_at IS NULL` 조회.
-  2. MinIO 객체 존재 확인 후 삭제(MinIO ILM 90일 규칙과 이중 안전장치) → `deleted_at = now()` 갱신.
+  1. `evidence_assets` 중 `kind IN ('RAW','OVERLAY','RECHECK')` AND **`is_pinned = false`**(`Q30`) AND `expires_at <= now()` AND `deleted_at IS NULL` 조회.
+  2. MinIO 객체 존재 확인 후 삭제(MinIO ILM 90일 규칙과 이중 안전장치) → `deleted_at = now()` 갱신. (공식 승인 보고서 인용 증빙 `is_pinned=true`는 파기 제외!)
   3. 통계/이벤트 메타·`approval_snapshots`·`audit_logs`는 삭제하지 않음.
   4. 정리 결과 건수·실패 건수를 `audit_logs`(`RETENTION_RUN`)에 기록.
 - **백업 (`[검증 필요]` 보관 위치·주기 확정):** `pg_dump` 일일 스냅샷 + MinIO `ref`/`custom_sample` 버킷 백업.

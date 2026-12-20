@@ -1,6 +1,6 @@
 # 08. 워크플로우 & 시퀀스 설계 (Workflows: W-1 ~ W-8)
 
-- **문서 버전:** v1.2 (`Q1`~`Q28` 반영)
+- **문서 버전:** v1.3 (`Q1`~`Q40` 반영)
 - **상위 문서:** [`./README.md`](./README.md) · [`./07_pipelines.md`](./07_pipelines.md)
 
 ---
@@ -58,14 +58,15 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant E as Edge
+    participant S as 중앙 API / MinIO
     participant Q as Redis/Celery (cv.recheck)
-    participant N as Mock NVR / (P2) Real NVR
     participant DB as PostgreSQL
-    E->>DB: 1차 640px AMBIGUOUS 저장 (즉시)
-    E->>Q: 재확인 태스크 발행
-    Q->>N: 원본 1080p+ 요청 (captured_at, channel)
-    alt 원본 조회 + 재추론 성공
-        N-->>Q: 원본 프레임
+    E->>S: POST /edge/ingest (640px AMBIGUOUS + 원본 1080p+ 선업로드, Q29)
+    S->>DB: 1차 AMBIGUOUS 저장 (즉시)
+    S->>Q: 재확인 태스크 발행
+    Q->>S: MinIO에서 선업로드 원본(1080p+) 로드
+    alt 원본 로드 + 재추론 성공
+        S-->>Q: 원본 프레임
         Q->>DB: 명확 결과 갱신 (is_rechecked=true)
     else 타임아웃 / 조회 실패 / 여전히 모호
         Q->>DB: UNVERIFIABLE 또는 NEEDS_REVIEW ('확인 필요', 정상 치환 금지)
@@ -94,15 +95,15 @@ stateDiagram-v2
 ```
 
 - **병렬 합의(`AGREE`, P1):** 동일 `step_order`의 합의자 **전원**이 승인해야 다음 단계로 진행(1명이라도 반려 시 전체 `REJECTED`).
-- **전결(`DELEGATED_FINAL`, P1):** 템플릿 조건식(`delegated_condition_json`) 충족 시 후속 단계를 `SKIPPED_BY_DELEGATED` 처리하고 조기 `APPROVED`(단, 기안자 본인 전결 금지).
-- **미결 독촉·에스컬레이션(P1):** `due_at` 초과 시 리마인드 → 임계 초과 시 상위 결재자 승격(**자동 승인 절대 금지**).
-- **충돌 방지:** 승인 시점 `target_version != 현재 ACTIVE version`이면 `409 Conflict`를 반환해 최신본 기준 재검토·재상신을 유도한다.
+- **전결(`DELEGATED_FINAL`, P1):** `eval` 금지 안전 JSON DSL(`doc_type`, `alert_level`, `importance`, `is_priority_safety` + `eq`/`in`/`and`/`or`, `Q33`) 충족 시 후속 단계를 `SKIPPED_BY_DELEGATED` 처리하고 조기 `APPROVED`(단, 기안자 본인 전결 금지).
+- **미결 독촉·에스컬레이션(P1, `Q33`·`Q34`):** `due_at` 초과 시 리마인드 → 임계 초과 시 원 `approval_steps` 행을 **`ESCALATED`**로 보존하고 상위 결재자용 **새 행 추가**(**자동 승인 절대 금지**). `FIELD_MANAGER` 기안 시 `SITE_ADMIN` 폴백.
+- **충돌 방지 (`Q32`):** 승인 시점 `target_version != 현재 ACTIVE version`이면 `409 Conflict`를 반환해 최신본 기준 재검토·재상신을 유도한다. `memo` 등 `NOTIFY_ONLY` 수정은 `version`을 증가시키지 않아 대기 중 결재 건과 충돌하지 않는다.
 
 ---
 
 ## W-6. 공식 보고서 확정 & 교육 이력 (`F-10`, `F-11`)
 
-- **공식 보고서:** `SCR-08`에서 기간(주/월/달력연도)·데이터 유형(`INTERNAL_5S`/`LEGAL_REF`) 지정 → `[공식 보고서 결재 상신]` → `F-15` 승인 → `reports.status=APPROVED` + `approval_snapshots` SHA-256 잠금. 정정 필요 시 **`revision_no + 1`(`v2`)**로 신규 상신.
+- **공식 보고서:** `SCR-08`에서 기간(주/월/달력연도)·데이터 유형(`INTERNAL_5S`/`LEGAL_REF`) 지정 → `[공식 보고서 결재 상신]`(`Q34`: `기안→합의(SAFETY)→최종(SITE_ADMIN)`, `[48h/24h/72h]`) → `F-15` 승인 → `reports.status=APPROVED` + `approval_snapshots` **JSON+SHA-256 잠금 + PDF 변환 동시 저장(P1, `Q33`) + 인용 증빙 `is_pinned=true` 파기 제외(`Q30`)**. 정정 필요 시 **`revision_no + 1`(`v2`)**로 신규 상신.
 - **교육 이력(P1):** 반복 위반 이벤트 연결 → 등록 즉시 DB 반영 + 결재선 **`NOTIFY_ONLY` 사후 통보**(열람 기록만 저장).
 
 ---
@@ -118,7 +119,7 @@ stateDiagram-v2
 
 1. 점검 결과 도착 → 해당 `Zone`의 `zone_schedules`를 `captured_at`(KST) 기준으로 평가:
    - `is_priority_safety=true` → 항상 `ALERT_ON`(24h).
-   - 일반 구역 + 비작업 시간(`RECORD_ONLY`) → `inspections`/`detections` 기록만 저장, 알림 발송·재알림 생략.
+   - 일반 구역 + 비작업 시간(`RECORD_ONLY`, 기본 작업 시간 **월~토 `07:00~19:00 KST`**, `Q35`) → `inspections`/`detections` 기록만 저장, 알림 발송·재알림 생략.
 2. `ALERT_ON` 구간에서 이상 판정 시:
    - 열린 이벤트 있음 → 병합(`occurrence_count++`, `last_seen_at` 갱신, 증거 누적).
    - 최근 종결 건의 `cooldown_until > captured_at` → 재오픈 억제(우선 구역은 `cooldown_sec=0` 가능).

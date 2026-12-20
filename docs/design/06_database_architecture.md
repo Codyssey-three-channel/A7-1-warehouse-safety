@@ -1,8 +1,8 @@
 # 06. DB 아키텍처 및 스키마 구조 (Database Architecture & Schema)
 
-- **문서 버전:** v1.2 (`Q1`~`Q28` 반영)
+- **문서 버전:** v1.3 (`Q1`~`Q40` 반영)
 - **상위 문서:** [`./README.md`](./README.md) · [`../mvp_spec_v1.md`](../mvp_spec_v1.md)
-- **DBMS 기준:** **PostgreSQL 16+** (`[확정]` Q14) + Edge 로컬 버퍼 **SQLite 3** (`edge_outbox`, `Q13`)
+- **DBMS 기준:** **PostgreSQL 16+** (`[확정]` Q14, Q38) + Edge 로컬 버퍼 **SQLite 3** (`edge_outbox`, 최대 `2GB / 10,000건`, `Q13`·`Q36`)
 
 ---
 
@@ -64,7 +64,7 @@ erDiagram
 | 테이블 | 컬럼 (타입 / 제약) | 인덱스 · 비고 |
 |---|---|---|
 | `sites` | `name TEXT NOT NULL`, `timezone TEXT DEFAULT 'Asia/Seoul'`, `annual_report_basis TEXT DEFAULT 'CALENDAR_YEAR'`, `settings_json JSONB` | 멀티테넌트 최상위 |
-| `users` | `site_id FK`, `email TEXT NOT NULL`, `password_hash TEXT NOT NULL`, `name TEXT NOT NULL`, `is_active BOOL DEFAULT true` | `UNIQUE(site_id, email)` |
+| `users` | `site_id FK`, `email TEXT NOT NULL`, `password_hash TEXT NOT NULL`, `name TEXT NOT NULL`, `failed_login_count INT DEFAULT 0`, `locked_until TIMESTAMPTZ NULL`, `is_active BOOL DEFAULT true` | `UNIQUE(site_id, email)`, **`5회/15분` 잠금(`Q36`)** |
 | `user_roles` | `user_id FK`, `role_code TEXT CHECK IN ('SITE_ADMIN','FIELD_MANAGER','SAFETY_OFFICER','ZONE_ASSIGNEE','VIEWER')` | `PK(user_id, role_code)` |
 | `system_settings` | `site_id FK`, `key TEXT`, `value_json JSONB`, `updated_by FK` | `PK(site_id, key)` (예: `evidence_retention_days=90`, `face_blur_enabled=false`) |
 | `audit_logs` | `site_id FK`, `actor_user_id FK NULL`, `action TEXT`, `resource_type TEXT`, `resource_id UUID NULL`, `before_json JSONB`, `after_json JSONB`, `ip_addr INET`, `created_at` | **append-only** (`UPDATE/DELETE` `REVOKE`), `(site_id, created_at DESC)` |
@@ -79,7 +79,7 @@ erDiagram
 | `zones` | `site_id FK`, `line_id FK`, `camera_id FK`, `name TEXT`, `polygon_json JSONB`, `is_priority_safety BOOL DEFAULT false`, `version INT`, `is_active BOOL` | `(site_id, camera_id, is_active)` |
 | `zone_schedules` | `site_id FK`, `zone_id FK`, `day_of_week SMALLINT`, `start_time TIME`, `end_time TIME`, `mode TEXT CHECK IN ('ALERT_ON','RECORD_ONLY')` | 안전 24h / 일반 작업시간 (`Q21`) |
 | `zone_rules` | `site_id FK`, `zone_id FK`, `rule_type TEXT CHECK IN ('KEEP_IN','KEEP_OUT','ABSENCE_WATCH')`, `target_classes_json JSONB`, `safety_margin_cm FLOAT`, `boundary_tolerance_cm FLOAT`, `check_interval_sec INT`, `sustained_alert_sec INT`, `cooldown_sec INT`, `allow_auto_resolve BOOL`, `consecutive_count INT DEFAULT 1`, `is_legal_reference BOOL DEFAULT false`, `version INT`, `is_active BOOL` | `version` 보호, 법정 vs 3정5S 분리 |
-| `object_profiles` | `site_id FK`, `zone_id FK`, `label TEXT`, `model_class_name TEXT`, `importance TEXT CHECK IN ('LOW','NORMAL','HIGH')`, `expected_qty INT NULL`, `allowed_absence_sec INT NULL`, `check_interval_sec INT NULL`, `geometry_json JSONB`, `seg_mask_json JSONB NULL`, `registration_mode TEXT CHECK IN ('MANUAL','SEGMENTED','CUSTOM')`, `memo TEXT`, `version INT`, `is_active BOOL` | `expected_qty` 수량 감소 PoC (`Q3`) |
+| `object_profiles` | `site_id FK`, `zone_id FK`, `label TEXT`, `model_class_name TEXT`, `importance TEXT CHECK IN ('LOW','NORMAL','HIGH')`, `expected_qty INT NULL`, `allowed_absence_sec INT NULL`, `check_interval_sec INT NULL`, `geometry_json JSONB`, `seg_mask_json JSONB NULL`, `registration_mode TEXT CHECK IN ('MANUAL','SEGMENTED','CUSTOM')`, `memo TEXT`, `memo_updated_at TIMESTAMPTZ NULL`, `version INT`, `is_active BOOL` | `memo` 수정(`NOTIFY_ONLY`)은 `version` 미증가(`Q32`) |
 | `assignments` | `site_id FK`, `target_type TEXT CHECK IN ('ZONE','OBJECT')`, `target_id UUID`, `user_id FK`, `assignment_role TEXT CHECK IN ('PRIMARY','BACKUP','CC')` | `UNIQUE(target_type, target_id, user_id)` |
 
 ### 3.3 점검 · 탐지 · 이벤트 · 알림 · 교육
@@ -87,7 +87,7 @@ erDiagram
 |---|---|---|
 | `inspections` | `site_id FK`, `camera_id FK`, `zone_id FK NULL`, `idempotency_key TEXT NOT NULL`, `captured_at TIMESTAMPTZ`, `received_at TIMESTAMPTZ`, `source_resolution TEXT`, `observation_status TEXT`, `recheck_attempted BOOL`, `recheck_result TEXT NULL`, `is_available BOOL`, `error_code TEXT NULL`, `calibration_missing BOOL`, `model_id TEXT`, `model_version TEXT`, `weights_sha256 TEXT`, `conf_threshold FLOAT` | `UNIQUE(idempotency_key)`, `(site_id, captured_at DESC)` — 월별 파티셔닝 후보 |
 | `detections` | `site_id FK`, `inspection_id FK`, `object_profile_id FK NULL`, `class_name TEXT`, `confidence FLOAT`, `bbox_json JSONB`, `footpoint_px_json JSONB`, `footpoint_cm_json JSONB NULL`, `margin_distance_cm FLOAT NULL`, `outside_ratio FLOAT NULL`, `quality_features_json JSONB`, `is_rechecked BOOL DEFAULT false` | `(inspection_id)` |
-| `events` | `site_id FK`, `zone_id FK`, `object_profile_id FK NULL`, `rule_id FK NULL`, `inspection_id FK`, `alert_level TEXT CHECK IN ('CAUTION','NEEDS_REVIEW','PRIORITY')`, `inspection_verdict TEXT`, `absence_subtype TEXT CHECK IN ('FULL_ABSENCE','LOW_QUANTITY') NULL`, `action_status TEXT`, `human_reason TEXT NULL`, `valid_until TIMESTAMPTZ NULL`, `is_provisional_alert BOOL`, `occurrence_count INT DEFAULT 1`, `cooldown_until TIMESTAMPTZ NULL`, `previous_event_id FK NULL`, `opened_at TIMESTAMPTZ`, `last_seen_at TIMESTAMPTZ`, `resolved_at TIMESTAMPTZ NULL` | `(site_id, action_status, alert_level)`, `(zone_id, object_profile_id, action_status)` |
+| `events` | `site_id FK`, `zone_id FK`, `object_profile_id FK NULL`, `rule_id FK NULL`, `inspection_id FK`, `pending_approval_request_id FK NULL`, `alert_level TEXT CHECK IN ('CAUTION','NEEDS_REVIEW','PRIORITY')`, `inspection_verdict TEXT`, `absence_subtype TEXT CHECK IN ('FULL_ABSENCE','LOW_QUANTITY') NULL`, `action_status TEXT`, `human_reason TEXT NULL`, `valid_until TIMESTAMPTZ NULL`, `is_provisional_alert BOOL`, `occurrence_count INT DEFAULT 1`, `cooldown_until TIMESTAMPTZ NULL`, `previous_event_id FK NULL`, `opened_at TIMESTAMPTZ`, `acknowledged_at TIMESTAMPTZ NULL`, `last_seen_at TIMESTAMPTZ`, `resolved_at TIMESTAMPTZ NULL` | **`pending_approval_request_id` FK(`Q33`)**, **`acknowledged_at`·`resolved_at`(`Q31`)** |
 | `event_state_history` | `site_id FK`, `event_id FK`, `from_status TEXT`, `to_status TEXT`, `actor_user_id FK NULL`, `note TEXT`, `changed_at TIMESTAMPTZ` | **append-only** |
 | `actions` | `site_id FK`, `event_id FK`, `actor_user_id FK`, `action_type TEXT CHECK IN ('ACK','REASON','MITIGATE','EXTEND_TTL','POST_ACTION','CLOSE_REQUEST','FP_REQUEST')`, `content TEXT`, `evidence_asset_id FK NULL`, `approval_request_id FK NULL` | 오탐/`우선 확인` 종결은 결재 연결 |
 | `notification_policies` | `site_id FK`, `zone_id FK NULL`, `alert_level TEXT`, `channels_json JSONB`, `remind_interval_sec INT`, `escalate_after_sec INT`, `escalation_target_role TEXT`, `is_enabled BOOL` | 구역 오버라이드 우선 |
@@ -98,14 +98,14 @@ erDiagram
 ### 3.4 전자결재 (`F-15`) · 보고서 · 증거 · 데이터셋 · LLM
 | 테이블 | 컬럼 (타입 / 제약) | 인덱스 · 비고 |
 |---|---|---|
-| `approval_templates` | `site_id FK`, `doc_type TEXT`, `zone_id FK NULL`, `importance_filter TEXT NULL`, `policy_mode TEXT CHECK IN ('MANDATORY','NOTIFY_ONLY','EXEMPT')`, `version INT`, `is_active BOOL` | 매칭 우선순위: 구역+중요도 > 구역 > 중요도 > 기본 |
-| `approval_template_steps` | `template_id FK`, `step_order INT`, `step_type TEXT CHECK IN ('REVIEW','AGREE','DELEGATED_FINAL','FINAL_APPROVE','CC')`, `assignee_type TEXT CHECK IN ('ROLE','USER')`, `assignee_ref TEXT`, `delegated_condition_json JSONB NULL`, `due_hours INT`, `escalate_to_ref TEXT NULL` | `(template_id, step_order)` |
-| `approval_requests` | `site_id FK`, `doc_type TEXT`, `target_type TEXT`, `target_id UUID NULL`, `target_version INT NULL`, `title TEXT`, `requester_id FK`, `status TEXT CHECK IN ('DRAFT','PENDING','APPROVED','REJECTED','WITHDRAWN')`, `previous_request_id FK NULL`, `revision_no INT DEFAULT 1`, `draft_payload_json JSONB`, `submitted_at TIMESTAMPTZ NULL`, `decided_at TIMESTAMPTZ NULL` | `(site_id, status, requester_id)` |
-| `approval_steps` | `site_id FK`, `request_id FK`, `step_order INT`, `step_type TEXT`, `assigned_user_id FK`, `acted_by_user_id FK NULL`, `delegated_from_user_id FK NULL`, `status TEXT CHECK IN ('WAITING','PENDING','APPROVED','REJECTED','SKIPPED_BY_DELEGATED','NOTIFIED')`, `comment TEXT NULL`, `due_at TIMESTAMPTZ NULL`, `reminded_at TIMESTAMPTZ NULL`, `escalated_at TIMESTAMPTZ NULL`, `acted_at TIMESTAMPTZ NULL` | **결재선 스냅샷 고정**, `(assigned_user_id, status)` |
+| `approval_templates` | `site_id FK`, `doc_type TEXT` (`ACTION_CLOSE`/`FALSE_POSITIVE`/`REPORT_OFFICIAL`/`SECTOR_CHANGE`/`OBJECT_CHANGE`/`RULE_CALIB_CHANGE`/`SCHEDULE_CHANGE`/`POLICY_CHANGE`/`CAMERA_CHANGE`/`ASSIGNMENT_CHANGE`/`LLM_CONFIG`), `zone_id FK NULL`, `importance_filter TEXT NULL`, `policy_mode TEXT CHECK IN ('MANDATORY','NOTIFY_ONLY','EXEMPT')`, `version INT`, `is_active BOOL` | 매칭 우선순위: 구역+중요도 > 구역 > 중요도 > 기본 (`Q32`·`Q34`) |
+| `approval_template_steps` | `template_id FK`, `step_order INT`, `step_type TEXT CHECK IN ('REVIEW','AGREE','DELEGATED_FINAL','FINAL_APPROVE','CC')`, `assignee_type TEXT CHECK IN ('ROLE','USER')`, `assignee_ref TEXT`, `delegated_condition_json JSONB NULL`, `due_hours INT`, `escalate_to_ref TEXT NULL` | 전결 JSON은 안전 DSL만 허용(`Q33`) |
+| `approval_requests` | `site_id FK`, `doc_type TEXT`, `target_type TEXT`, `target_id UUID NULL`, `target_version INT NULL`, `draft_name_norm TEXT NULL`, `title TEXT`, `requester_id FK`, `status TEXT CHECK IN ('DRAFT','PENDING','APPROVED','REJECTED','WITHDRAWN')`, `previous_request_id FK NULL`, `revision_no INT DEFAULT 1`, `draft_payload_json JSONB`, `submitted_at TIMESTAMPTZ NULL`, `decided_at TIMESTAMPTZ NULL` | `draft_name_norm` 신규 등록 중복 방지(`Q33`) |
+| `approval_steps` | `site_id FK`, `request_id FK`, `step_order INT`, `step_type TEXT`, `assigned_user_id FK`, `acted_by_user_id FK NULL`, `delegated_from_user_id FK NULL`, `status TEXT CHECK IN ('WAITING','PENDING','APPROVED','REJECTED','SKIPPED_BY_DELEGATED','ESCALATED','NOTIFIED')`, `comment TEXT NULL`, `due_at TIMESTAMPTZ NULL`, `reminded_at TIMESTAMPTZ NULL`, `escalated_at TIMESTAMPTZ NULL`, `acted_at TIMESTAMPTZ NULL` | **승격 시 원 행 `ESCALATED` 보존 + 새 행 추가(`Q33`)** |
 | `approval_delegations` | `site_id FK`, `delegator_user_id FK`, `delegate_user_id FK`, `doc_type TEXT NULL`, `valid_from TIMESTAMPTZ`, `valid_to TIMESTAMPTZ`, `reason TEXT`, `is_active BOOL` | 기간 중복 방지 검증 |
-| `approval_snapshots` | `site_id FK`, `request_id FK UNIQUE`, `entity_type TEXT`, `entity_id UUID`, `revision_no INT`, `snapshot_json JSONB`, `sha256_hash CHAR(64)`, `created_at` | **append-only 불변 잠금** |
+| `approval_snapshots` | `site_id FK`, `request_id FK UNIQUE`, `entity_type TEXT`, `entity_id UUID`, `revision_no INT`, `snapshot_json JSONB`, `pdf_asset_id FK NULL`, `sha256_hash CHAR(64)`, `created_at` | **append-only 불변 잠금** · 공식 보고서 PDF(`P1`, `Q33`) |
 | `reports` | `site_id FK`, `granularity TEXT CHECK IN ('WEEKLY','MONTHLY','YEARLY')`, `period_start DATE`, `period_end DATE`, `data_type TEXT CHECK IN ('INTERNAL_5S','LEGAL_REF')`, `status TEXT CHECK IN ('DRAFT','PENDING_APPROVAL','APPROVED')`, `revision_no INT`, `approval_request_id FK NULL`, `snapshot_id FK NULL` | 달력연도 1/1~12/31 |
-| `evidence_assets` | `site_id FK`, `kind TEXT`, `bucket TEXT`, `storage_key TEXT`, `mime_type TEXT`, `size_bytes BIGINT`, `sha256_hash CHAR(64)`, `blur_applied BOOL DEFAULT false`, `expires_at TIMESTAMPTZ NULL`, `deleted_at TIMESTAMPTZ NULL` | `90일` TTL 정리 대상 |
+| `evidence_assets` | `site_id FK`, `kind TEXT`, `bucket TEXT`, `storage_key TEXT`, `mime_type TEXT`, `size_bytes BIGINT`, `sha256_hash CHAR(64)`, `blur_applied BOOL DEFAULT false`, `is_pinned BOOL DEFAULT false`, `expires_at TIMESTAMPTZ NULL`, `deleted_at TIMESTAMPTZ NULL` | **`is_pinned=true` 승인 보고서 증빙 파기 제외(`Q30`)** |
 | `custom_datasets` | `site_id FK`, `object_profile_id FK`, `name TEXT`, `version TEXT`, `is_active BOOL` | P2 맞춤 촬영 세트 |
 | `custom_dataset_samples` | `site_id FK`, `dataset_id FK`, `split TEXT CHECK IN ('train','val','test')`, `asset_id FK`, `annotation_json JSONB`, `is_synthetic BOOL DEFAULT false` | **`CHECK (NOT (is_synthetic AND split = 'test'))`** |
 | `llm_drafts` | `site_id FK`, `requested_by FK`, `draft_type TEXT CHECK IN ('QUERY_PLAN','CONFIG_CHANGE')`, `prompt_text TEXT`, `proposed_json JSONB`, `validation_result_json JSONB`, `approval_request_id FK NULL`, `applied_at TIMESTAMPTZ NULL` | F-12 ↔ F-15 통합 |
@@ -136,10 +136,14 @@ ALTER TABLE custom_dataset_samples
 -- 2) 불변/감사 테이블 수정·삭제 권한 회수 (Q14, Q28)
 REVOKE UPDATE, DELETE ON audit_logs, event_state_history, approval_snapshots FROM app_rw;
 
--- 3) 동일 대상의 결재 대기 중복 상신 완화 인덱스 (Q25)
+-- 3) 동일 대상 및 신규 등록의 결재 대기 중복 상신 완화 인덱스 (Q25, Q33)
 CREATE UNIQUE INDEX uq_pending_approval_per_target
   ON approval_requests (site_id, target_type, target_id)
   WHERE status = 'PENDING' AND target_id IS NOT NULL;
+
+CREATE UNIQUE INDEX uq_pending_approval_new_draft
+  ON approval_requests (site_id, doc_type, draft_name_norm)
+  WHERE status = 'PENDING' AND target_id IS NULL AND draft_name_norm IS NOT NULL;
 
 -- 4) 로컬 소형 LLM 전용 읽기 전용 계정 (Q19)
 CREATE ROLE llm_ro LOGIN PASSWORD 'REPLACE_WITH_SECRET';
@@ -153,6 +157,7 @@ ALTER ROLE llm_ro SET statement_timeout = '3000ms';
 ## 5. 마이그레이션 · 시드 · 보존 전략
 
 - **마이그레이션:** Alembic 순차 버전 관리(`0001_init.py` ~ ), CI에서 빈 DB `upgrade head` + `downgrade` 검증.
-- **필수 시드 계정 (`Q27`, `[임시 프리셋]`):** `4-eyes` 및 순차 3단계 결재 검증을 위해 개발/시연 환경에 최소 3인 생성(`assignee@local`, `safety@local`, `manager@local` — 실제 운영 배포 전 교체/삭제 필수).
+- **필수 시드 계정 (`Q27`·`Q34`, `[임시 프리셋]`):** `4-eyes` 및 순차 3단계 결재(`FIELD_MANAGER` 기안 시 `SITE_ADMIN` 폴백 포함) 검증을 위해 개발/시연 환경에 **최소 4인** 생성(`assignee@local`, `safety@local`, `manager@local`, `admin@local` — 실제 운영 배포 전 교체/삭제 필수).
+- **기본 결재 템플릿 시드 (`Q34`):** `ACTION_CLOSE`/`FALSE_POSITIVE`/`SECTOR`/`OBJECT`/`RULE_CALIB`/`SCHEDULE`/`POLICY`/`CAMERA`/`ASSIGNMENT` → `REVIEW(SAFETY)→FINAL(FIELD)` `[24h/12h/36h]`, `REPORT_OFFICIAL` → `AGREE(SAFETY)→FINAL(SITE_ADMIN)` `[48h/24h/72h]`, `LLM_CONFIG` → `REVIEW(SAFETY)→FINAL(SITE_ADMIN)` `[24h/12h/36h]`.
 - **장기 데이터 증가 대응:** `inspections`, `detections`, `device_health`, `audit_logs`는 데이터량 증가 시 **월별 Range 파티셔닝(`captured_at` / `created_at`)** 전환.
-- **90일 보존:** `evidence_assets`의 `raw`/`overlay`/`recheck`는 `expires_at = created_at + 90 days`로 설정하고 MinIO Lifecycle + Celery 배치로 `deleted_at` 기록(메타/통계/스냅샷/감사 로그는 유지).
+- **90일 보존 (`Q30`):** `evidence_assets`의 `raw`/`overlay`/`recheck` 중 **`is_pinned=false`**만 `expires_at = created_at + 90 days`로 정리(`is_pinned=true` 승인 보고서 증빙은 파기 제외).
