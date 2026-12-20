@@ -27,3 +27,6 @@ gen-06-ais,before.jpg,eval,ais-1,B06,,,0,JPEG 2720x1530,feelosophysics,2026-12-2
 gen-07-ais,before.jpg,eval,ais-1,B07,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,주황 조명과 노랑·검정 줄무늬 테이프. 주황 대차 하나와 흰 통 셋이 칸 안에 있다. 통로 안 뒤쪽에 옅은 흰 칠 자국이 있다
 gen-08-ais,before.jpg,dev,ais-1,B08,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,배치 2. 통로가 화면을 비스듬히 가로지르고 그 앞에 빈 바닥이 있다. 통 세 칸은 왼쪽에서 안쪽으로 늘어서고 대차 칸은 오른쪽에 있다
 gen-09-ais,before.jpg,eval,ais-1,B09,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,배치 2. 통로가 화면을 가로지르고 술통형 왜곡으로 선이 휘었다. 통은 빨간 철제 통이다(지시는 플라스틱)
+gen-08-ais,after-01.jpg,dev,ais-1,E01s,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,상자 둘이 통로 가운데쯤에 나란히 있고 두 선 사이에 있다. 선에 닿지 않는다. 상자 윗부분이 화면에서 통로의 뒤쪽 선을 가린다
+gen-08-ais,after-02.jpg,dev,ais-1,E02s,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,뚜껑 있는 밝은 회색 상자 하나가 통로 안에 있고 두 선에 닿지 않는다. 바닥보다 조금 밝고 푸르다. 통로의 오른쪽 끝 쪽(상자 가운데가 화면 가로의 약 3/4 지점)에 있다. 상자가 화면에서 뒤쪽 선을 가린다
+gen-08-ais,after-12.jpg,dev,ais-1,E12s,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,팔레트 13장 더미가 화면 왼쪽 가운데의 통로 앞 빈 바닥에 섰다. 더미 바닥의 뒤쪽 모서리가 통로 앞쪽 선에서 약 40cm 앞이다. 화면에서 통로의 두 선과 그 사이를 약 500화소 폭으로 가리고 통 칸의 오른쪽 긴 변 일부도 가린다. 보이는 테이프는 그대로다
