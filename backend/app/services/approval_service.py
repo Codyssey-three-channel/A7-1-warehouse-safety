@@ -1,0 +1,931 @@
+"""공통 전자결재 엔진 (F-15, Q23~Q28, Q32~Q34).
+
+핵심 보장:
+- 전 업무 기안자 본인 결재·전결 금지 (4-eyes 강제 -> HTTP 403)
+- 상신 시점 결재선 스냅샷 고정 (approval_steps)
+- eval() 금지 안전 JSON DSL 전결 조건 평가
+- 반려 사유 필수, 첫 결재 전만 회수 가능, 재상신 시 revision_no+1 연결
+- 최종 승인 시 target_version 낙관적 락 검증(불일치 -> 409) + 불변 approval_snapshots(SHA-256)
+- 에스컬레이션 시 원 행 ESCALATED 보존 + 상위 결재자 새 행 추가 (자동 승인 금지)
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+from typing import Any
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.security import mask_sensitive, utcnow
+from app.models import (
+    ApprovalDelegation,
+    ApprovalRequest,
+    ApprovalSnapshot,
+    ApprovalStep,
+    ApprovalTemplate,
+    ApprovalTemplateStep,
+    Assignment,
+    AuditLog,
+    Camera,
+    CameraCalibration,
+    Event,
+    EventStateHistory,
+    EvidenceAsset,
+    Facility,
+    LLMDraft,
+    Line,
+    NotificationPolicy,
+    ObjectProfile,
+    Report,
+    User,
+    UserRole,
+    Zone,
+    ZoneRule,
+    ZoneSchedule,
+)
+from app.services.geometry import compute_homography, validate_polygon
+from app.services.pubsub import broker
+
+CONFIG_DOC_TYPES = {
+    "SECTOR_CHANGE",
+    "OBJECT_CHANGE",
+    "RULE_CALIB_CHANGE",
+    "SCHEDULE_CHANGE",
+    "POLICY_CHANGE",
+    "CAMERA_CHANGE",
+    "ASSIGNMENT_CHANGE",
+    "LLM_CONFIG",
+}
+
+
+def canonical_sha256(payload: Any) -> str:
+    serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
+def write_audit(
+    db: Session,
+    *,
+    site_id: str,
+    actor_user_id: str | None,
+    action: str,
+    resource_type: str,
+    resource_id: str | None,
+    before_json: dict | None = None,
+    after_json: dict | None = None,
+    ip_addr: str | None = None,
+) -> None:
+    db.add(
+        AuditLog(
+            site_id=site_id,
+            actor_user_id=actor_user_id,
+            action=action,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            before_json=mask_sensitive(before_json) if before_json is not None else None,
+            after_json=mask_sensitive(after_json) if after_json is not None else None,
+            ip_addr=ip_addr,
+        )
+    )
+
+
+def evaluate_safe_dsl(condition: dict[str, Any] | None, context: dict[str, Any]) -> bool:
+    """eval() 없이 허용 키(doc_type/alert_level/importance/is_priority_safety)와 eq/in/and/or만 평가."""
+    if not condition:
+        return False
+    allowed_keys = {"doc_type", "alert_level", "importance", "is_priority_safety"}
+    op = condition.get("op")
+    if op == "and":
+        items = condition.get("conditions", [])
+        return bool(items) and all(evaluate_safe_dsl(c, context) for c in items)
+    if op == "or":
+        items = condition.get("conditions", [])
+        return bool(items) and any(evaluate_safe_dsl(c, context) for c in items)
+    field = condition.get("field")
+    if field not in allowed_keys:
+        return False
+    actual = context.get(field)
+    if op == "eq":
+        return actual == condition.get("value")
+    if op == "in":
+        vals = condition.get("value")
+        return isinstance(vals, list) and actual in vals
+    return False
+
+
+def compute_diff(before: dict[str, Any] | None, after: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    before = before or {}
+    diff: dict[str, dict[str, Any]] = {}
+    keys = sorted(set(before.keys()) | set(after.keys()))
+    for k in keys:
+        bv, av = before.get(k), after.get(k)
+        if bv != av:
+            diff[k] = {"before": bv, "after": av}
+    return diff
+
+
+def _get_user_roles(db: Session, user_id: str) -> list[str]:
+    return [r.role_code for r in db.scalars(select(UserRole).where(UserRole.user_id == user_id)).all()]
+
+
+def _pick_user_by_role(db: Session, site_id: str, role_code: str, exclude_user_id: str | None = None) -> User | None:
+    stmt = (
+        select(User)
+        .join(UserRole, UserRole.user_id == User.id)
+        .where(User.site_id == site_id, User.is_active.is_(True), UserRole.role_code == role_code)
+        .order_by(User.created_at.asc())
+    )
+    users = list(db.scalars(stmt).all())
+    for u in users:
+        if u.id != exclude_user_id:
+            return u
+    return users[0] if users else None
+
+
+def resolve_template(
+    db: Session, site_id: str, doc_type: str, zone_id: str | None = None, importance: str | None = None
+) -> ApprovalTemplate | None:
+    templates = list(
+        db.scalars(
+            select(ApprovalTemplate).where(
+                ApprovalTemplate.site_id == site_id,
+                ApprovalTemplate.doc_type == doc_type,
+                ApprovalTemplate.is_active.is_(True),
+            )
+        ).all()
+    )
+    if not templates:
+        return None
+
+    def _score(t: ApprovalTemplate) -> int:
+        if t.zone_id and t.importance_filter and t.zone_id == zone_id and t.importance_filter == importance:
+            return 4
+        if t.zone_id and not t.importance_filter and t.zone_id == zone_id:
+            return 3
+        if not t.zone_id and t.importance_filter and t.importance_filter == importance:
+            return 2
+        if not t.zone_id and not t.importance_filter:
+            return 1
+        return 0
+
+    ranked = sorted(templates, key=_score, reverse=True)
+    return ranked[0] if _score(ranked[0]) > 0 else templates[0]
+
+
+def _snapshot_target(db: Session, site_id: str, target_type: str, target_id: str | None) -> tuple[dict[str, Any] | None, int | None]:
+    if not target_id:
+        return None, None
+    tt = target_type.upper()
+    if tt == "ZONE":
+        obj = db.scalar(select(Zone).where(Zone.id == target_id, Zone.site_id == site_id))
+        if obj:
+            return {"name": obj.name, "description": obj.description, "polygon_json": obj.polygon_json, "is_priority_safety": obj.is_priority_safety, "is_active": obj.is_active, "version": obj.version}, obj.version
+    elif tt == "ZONE_RULE":
+        obj = db.scalar(select(ZoneRule).where(ZoneRule.id == target_id, ZoneRule.site_id == site_id))
+        if obj:
+            return {"name": obj.name, "rule_type": obj.rule_type, "safety_margin_cm": obj.safety_margin_cm, "boundary_tolerance_cm": obj.boundary_tolerance_cm, "cooldown_sec": obj.cooldown_sec, "check_interval_sec": obj.check_interval_sec, "allow_auto_resolve": obj.allow_auto_resolve, "version": obj.version}, obj.version
+    elif tt == "OBJECT_PROFILE":
+        obj = db.scalar(select(ObjectProfile).where(ObjectProfile.id == target_id, ObjectProfile.site_id == site_id))
+        if obj:
+            return {"label": obj.label, "model_class_name": obj.model_class_name, "importance": obj.importance, "expected_qty": obj.expected_qty, "allowed_absence_sec": obj.allowed_absence_sec, "geometry_json": obj.geometry_json, "seg_mask_json": obj.seg_mask_json, "version": obj.version}, obj.version
+    elif tt == "CAMERA":
+        obj = db.scalar(select(Camera).where(Camera.id == target_id, Camera.site_id == site_id))
+        if obj:
+            return {"name": obj.name, "input_type": obj.input_type, "channel": obj.channel, "heartbeat_timeout_sec": obj.heartbeat_timeout_sec, "is_active": obj.is_active, "version": obj.version}, obj.version
+    elif tt == "CALIBRATION":
+        obj = db.scalar(select(CameraCalibration).where(CameraCalibration.camera_id == target_id, CameraCalibration.site_id == site_id, CameraCalibration.is_active.is_(True)))
+        if obj:
+            return {"mode": obj.mode, "image_points_json": obj.image_points_json, "world_size_cm_json": obj.world_size_cm_json, "reprojection_error_cm": obj.reprojection_error_cm, "version": obj.version}, obj.version
+    elif tt == "EVENT":
+        obj = db.scalar(select(Event).where(Event.id == target_id, Event.site_id == site_id))
+        if obj:
+            return {"action_status": obj.action_status, "alert_level": obj.alert_level, "human_reason": obj.human_reason, "inspection_verdict": obj.inspection_verdict}, 1
+    elif tt == "REPORT":
+        obj = db.scalar(select(Report).where(Report.id == target_id, Report.site_id == site_id))
+        if obj:
+            return {"title": obj.title, "status": obj.status, "revision_no": obj.revision_no, "granularity": obj.granularity, "data_type": obj.data_type}, obj.revision_no
+    elif tt == "NOTIFICATION_POLICY":
+        obj = db.scalar(select(NotificationPolicy).where(NotificationPolicy.id == target_id, NotificationPolicy.site_id == site_id))
+        if obj:
+            return {"alert_level": obj.alert_level, "channels_json": obj.channels_json, "remind_interval_sec": obj.remind_interval_sec, "escalate_after_sec": obj.escalate_after_sec, "is_enabled": obj.is_enabled, "version": obj.version}, obj.version
+    return None, None
+
+
+def create_and_submit_request(
+    db: Session,
+    *,
+    site_id: str,
+    requester: User,
+    doc_type: str,
+    target_type: str,
+    target_id: str | None,
+    title: str,
+    reason: str,
+    draft_payload: dict[str, Any],
+    zone_id: str | None = None,
+    importance: str | None = None,
+    submit_now: bool = True,
+    previous_request_id: str | None = None,
+    ip_addr: str | None = None,
+) -> ApprovalRequest:
+    doc_type = doc_type.upper()
+    target_type = target_type.upper()
+
+    # 중복 대기 상신 방지 (Q25, Q33)
+    draft_name_norm = None
+    if target_id:
+        existing_pending = db.scalar(
+            select(ApprovalRequest).where(
+                ApprovalRequest.site_id == site_id,
+                ApprovalRequest.target_type == target_type,
+                ApprovalRequest.target_id == target_id,
+                ApprovalRequest.status == "PENDING",
+            )
+        )
+        if existing_pending:
+            raise HTTPException(
+                status_code=409,
+                detail=f"동일 대상에 진행 중인 결재 문서가 이미 존재합니다 ({existing_pending.id}).",
+            )
+    else:
+        raw_name = str(draft_payload.get("name") or draft_payload.get("label") or title).strip().lower()
+        if raw_name:
+            draft_name_norm = raw_name[:150]
+            dup_new = db.scalar(
+                select(ApprovalRequest).where(
+                    ApprovalRequest.site_id == site_id,
+                    ApprovalRequest.doc_type == doc_type,
+                    ApprovalRequest.target_id.is_(None),
+                    ApprovalRequest.draft_name_norm == draft_name_norm,
+                    ApprovalRequest.status == "PENDING",
+                )
+            )
+            if dup_new:
+                raise HTTPException(status_code=409, detail="동일 이름의 신규 등록 결재 문서가 이미 대기 중입니다.")
+
+    before_payload, target_version = _snapshot_target(db, site_id, target_type, target_id)
+    rev_no = 1
+    if previous_request_id:
+        prev = db.scalar(
+            select(ApprovalRequest).where(ApprovalRequest.id == previous_request_id, ApprovalRequest.site_id == site_id)
+        )
+        if prev:
+            rev_no = prev.revision_no + 1
+
+    req = ApprovalRequest(
+        site_id=site_id,
+        doc_type=doc_type,
+        target_type=target_type,
+        target_id=target_id,
+        target_version=target_version,
+        draft_name_norm=draft_name_norm,
+        title=title,
+        reason=reason,
+        requester_id=requester.id,
+        status="DRAFT",
+        previous_request_id=previous_request_id,
+        revision_no=rev_no,
+        draft_payload_json=draft_payload,
+        before_payload_json=before_payload,
+    )
+    db.add(req)
+    db.flush()
+
+    if submit_now:
+        submit_existing_request(db, req, requester, zone_id=zone_id, importance=importance, ip_addr=ip_addr)
+    return req
+
+
+def submit_existing_request(
+    db: Session,
+    req: ApprovalRequest,
+    requester: User,
+    *,
+    zone_id: str | None = None,
+    importance: str | None = None,
+    ip_addr: str | None = None,
+) -> ApprovalRequest:
+    tmpl = resolve_template(db, req.site_id, req.doc_type, zone_id=zone_id, importance=importance)
+    if tmpl is None or tmpl.policy_mode == "EXEMPT":
+        tmpl_steps: list[ApprovalTemplateStep] = []
+    else:
+        tmpl_steps = list(
+            db.scalars(
+                select(ApprovalTemplateStep)
+                .where(ApprovalTemplateStep.template_id == tmpl.id)
+                .order_by(ApprovalTemplateStep.step_order.asc())
+            ).all()
+        )
+
+    now = utcnow()
+    req.status = "PENDING"
+    req.submitted_at = now
+
+    # 결재선 스냅샷 생성 (4-eyes: FIELD_MANAGER 기안 시 SITE_ADMIN 폴백, Q34)
+    assigned_steps: list[ApprovalStep] = []
+    if tmpl_steps:
+        for ts in tmpl_steps:
+            if ts.assignee_type == "USER":
+                assignee = db.scalar(select(User).where(User.id == ts.assignee_ref, User.site_id == req.site_id))
+            else:
+                assignee = _pick_user_by_role(db, req.site_id, ts.assignee_ref, exclude_user_id=requester.id)
+            if assignee is None:
+                continue
+            # 본인 결재 방지를 위한 폴백 (Q34)
+            if assignee.id == requester.id and ts.step_type != "CC":
+                fallback = _pick_user_by_role(db, req.site_id, "SITE_ADMIN", exclude_user_id=requester.id)
+                if fallback is not None:
+                    assignee = fallback
+            assigned_steps.append(
+                ApprovalStep(
+                    site_id=req.site_id,
+                    request_id=req.id,
+                    step_order=ts.step_order,
+                    step_type=ts.step_type,
+                    assigned_user_id=assignee.id,
+                    delegated_condition_json=ts.delegated_condition_json,
+                    escalate_to_ref=ts.escalate_to_ref,
+                    status="NOTIFIED" if ts.step_type == "CC" else "WAITING",
+                    due_at=now + dt.timedelta(hours=ts.due_hours),
+                )
+            )
+    else:
+        # 기본 안전 폴백: SAFETY_OFFICER 검토 -> SITE_ADMIN 최종
+        rev_u = _pick_user_by_role(db, req.site_id, "SAFETY_OFFICER", exclude_user_id=requester.id)
+        fin_u = _pick_user_by_role(db, req.site_id, "SITE_ADMIN", exclude_user_id=requester.id)
+        if rev_u:
+            assigned_steps.append(
+                ApprovalStep(site_id=req.site_id, request_id=req.id, step_order=1, step_type="REVIEW", assigned_user_id=rev_u.id, status="WAITING", due_at=now + dt.timedelta(hours=24))
+            )
+        if fin_u and (not rev_u or fin_u.id != rev_u.id):
+            assigned_steps.append(
+                ApprovalStep(site_id=req.site_id, request_id=req.id, step_order=2, step_type="FINAL_APPROVE", assigned_user_id=fin_u.id, status="WAITING", due_at=now + dt.timedelta(hours=48))
+            )
+
+    # 첫 번째 비-CC 단계를 PENDING으로 활성화 (동일 step_order 병렬 합의 모두 활성화)
+    non_cc_orders = sorted({s.step_order for s in assigned_steps if s.step_type != "CC"})
+    if non_cc_orders:
+        first_order = non_cc_orders[0]
+        for s in assigned_steps:
+            if s.step_order == first_order and s.step_type != "CC":
+                s.status = "PENDING"
+            db.add(s)
+    else:
+        raise HTTPException(status_code=400, detail="유효한 결재자(기안자 제외 4-eyes)를 찾을 수 없습니다.")
+
+    # 대상 엔티티에 pending_approval_request_id 연결 (Q33)
+    if req.target_type == "EVENT" and req.target_id:
+        ev = db.scalar(select(Event).where(Event.id == req.target_id, Event.site_id == req.site_id))
+        if ev:
+            ev.pending_approval_request_id = req.id
+    elif req.target_type == "REPORT" and req.target_id:
+        rep = db.scalar(select(Report).where(Report.id == req.target_id, Report.site_id == req.site_id))
+        if rep:
+            rep.status = "PENDING_APPROVAL"
+            rep.approval_request_id = req.id
+
+    write_audit(
+        db,
+        site_id=req.site_id,
+        actor_user_id=requester.id,
+        action="APPROVAL_SUBMIT",
+        resource_type="APPROVAL_REQUEST",
+        resource_id=req.id,
+        after_json={"doc_type": req.doc_type, "target_type": req.target_type, "target_id": req.target_id, "revision_no": req.revision_no},
+        ip_addr=ip_addr,
+    )
+    db.flush()
+    broker.publish(req.site_id, "approval.updated", {"request_id": req.id, "status": req.status, "title": req.title})
+    return req
+
+
+def _find_delegator_for_actor(db: Session, site_id: str, actor_id: str, assigned_user_id: str, doc_type: str) -> str | None:
+    if actor_id == assigned_user_id:
+        return None
+    now = utcnow()
+    delegs = list(
+        db.scalars(
+            select(ApprovalDelegation).where(
+                ApprovalDelegation.site_id == site_id,
+                ApprovalDelegation.delegator_user_id == assigned_user_id,
+                ApprovalDelegation.delegate_user_id == actor_id,
+                ApprovalDelegation.is_active.is_(True),
+            )
+        ).all()
+    )
+    for d in delegs:
+        vf = d.valid_from if d.valid_from.tzinfo else d.valid_from.replace(tzinfo=dt.timezone.utc)
+        vt = d.valid_to if d.valid_to.tzinfo else d.valid_to.replace(tzinfo=dt.timezone.utc)
+        if vf <= now <= vt and (d.doc_type is None or d.doc_type == doc_type):
+            return d.delegator_user_id
+    return None
+
+
+def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: str) -> tuple[str, str]:
+    payload = req.draft_payload_json or {}
+    tt = req.target_type.upper()
+
+    if req.doc_type in ("ACTION_CLOSE", "FALSE_POSITIVE") and req.target_id:
+        ev = db.scalar(select(Event).where(Event.id == req.target_id, Event.site_id == req.site_id))
+        if ev is None:
+            raise HTTPException(status_code=404, detail="대상 이벤트를 찾을 수 없습니다.")
+        old_status = ev.action_status
+        new_status = "FALSE_POSITIVE" if req.doc_type == "FALSE_POSITIVE" else "RESOLVED"
+        ev.action_status = new_status
+        ev.is_provisional_alert = False
+        ev.resolved_at = utcnow()
+        ev.pending_approval_request_id = None
+        if req.doc_type == "FALSE_POSITIVE":
+            ev.human_reason = "FALSE_POSITIVE"
+        db.add(
+            EventStateHistory(
+                site_id=req.site_id,
+                event_id=ev.id,
+                from_status=old_status,
+                to_status=new_status,
+                actor_user_id=actor_id,
+                note=f"F-15 결재 승인 종결 ({req.id})",
+            )
+        )
+        return "EVENT", ev.id
+
+    if req.doc_type == "REPORT_OFFICIAL" and req.target_id:
+        rep = db.scalar(select(Report).where(Report.id == req.target_id, Report.site_id == req.site_id))
+        if rep is None:
+            raise HTTPException(status_code=404, detail="대상 보고서를 찾을 수 없습니다.")
+        rep.status = "APPROVED"
+        # 인용 증빙 is_pinned=True (90일 파기 제외, Q30)
+        for aid in rep.cited_asset_ids_json or []:
+            asset = db.scalar(select(EvidenceAsset).where(EvidenceAsset.id == aid, EvidenceAsset.site_id == req.site_id))
+            if asset:
+                asset.is_pinned = True
+        return "REPORT", rep.id
+
+    if tt == "ZONE_RULE" and req.target_id:
+        rule = db.scalar(select(ZoneRule).where(ZoneRule.id == req.target_id, ZoneRule.site_id == req.site_id))
+        if rule is None:
+            raise HTTPException(status_code=404, detail="대상 구역 규칙을 찾을 수 없습니다.")
+        if req.target_version is not None and rule.version != req.target_version:
+            raise HTTPException(status_code=409, detail="대상 규칙 버전이 변경되었습니다(낙관적 락 충돌). 최신본으로 재상신하세요.")
+        for field in ("name", "safety_margin_cm", "boundary_tolerance_cm", "check_interval_sec", "sustained_alert_sec", "cooldown_sec", "allow_auto_resolve", "is_legal_reference", "is_active"):
+            if field in payload:
+                setattr(rule, field, payload[field])
+        rule.version += 1
+        return "ZONE_RULE", rule.id
+
+    if tt == "ZONE":
+        if req.target_id:
+            zone = db.scalar(select(Zone).where(Zone.id == req.target_id, Zone.site_id == req.site_id))
+            if zone is None:
+                raise HTTPException(status_code=404, detail="대상 구역을 찾을 수 없습니다.")
+            if req.target_version is not None and zone.version != req.target_version:
+                raise HTTPException(status_code=409, detail="대상 구역 버전이 변경되었습니다(낙관적 락 충돌).")
+            if "polygon_json" in payload:
+                validate_polygon(payload["polygon_json"])
+                zone.polygon_json = payload["polygon_json"]
+            for field in ("name", "description", "is_priority_safety", "is_active"):
+                if field in payload:
+                    setattr(zone, field, payload[field])
+            zone.version += 1
+            return "ZONE", zone.id
+        else:
+            validate_polygon(payload["polygon_json"])
+            zone = Zone(
+                site_id=req.site_id,
+                line_id=payload["line_id"],
+                camera_id=payload["camera_id"],
+                name=payload["name"],
+                description=payload.get("description", ""),
+                polygon_json=payload["polygon_json"],
+                is_priority_safety=bool(payload.get("is_priority_safety", False)),
+            )
+            db.add(zone)
+            db.flush()
+            return "ZONE", zone.id
+
+    if tt == "OBJECT_PROFILE":
+        if req.target_id:
+            obj = db.scalar(select(ObjectProfile).where(ObjectProfile.id == req.target_id, ObjectProfile.site_id == req.site_id))
+            if obj is None:
+                raise HTTPException(status_code=404, detail="대상 객체를 찾을 수 없습니다.")
+            if req.target_version is not None and obj.version != req.target_version:
+                raise HTTPException(status_code=409, detail="대상 객체 버전이 변경되었습니다(낙관적 락 충돌).")
+            for field in ("label", "model_class_name", "importance", "expected_qty", "allowed_absence_sec", "check_interval_sec", "geometry_json", "seg_mask_json", "registration_mode", "is_active"):
+                if field in payload:
+                    setattr(obj, field, payload[field])
+            obj.version += 1
+            return "OBJECT_PROFILE", obj.id
+        else:
+            obj = ObjectProfile(
+                site_id=req.site_id,
+                zone_id=payload["zone_id"],
+                label=payload["label"],
+                model_class_name=payload.get("model_class_name", "cardboard_box"),
+                importance=payload.get("importance", "NORMAL"),
+                expected_qty=payload.get("expected_qty"),
+                allowed_absence_sec=payload.get("allowed_absence_sec"),
+                check_interval_sec=payload.get("check_interval_sec"),
+                geometry_json=payload.get("geometry_json", {}),
+                seg_mask_json=payload.get("seg_mask_json"),
+                registration_mode=payload.get("registration_mode", "MANUAL"),
+            )
+            db.add(obj)
+            db.flush()
+            return "OBJECT_PROFILE", obj.id
+
+    if tt == "CALIBRATION" and req.target_id:
+        pts = [(float(p[0]), float(p[1])) for p in payload["image_points_json"]]
+        w_cm = float(payload["world_width_cm"])
+        h_cm = float(payload["world_height_cm"])
+        h_mat, err = compute_homography(pts, w_cm, h_cm)
+        old = db.scalar(
+            select(CameraCalibration).where(
+                CameraCalibration.camera_id == req.target_id,
+                CameraCalibration.site_id == req.site_id,
+                CameraCalibration.is_active.is_(True),
+            )
+        )
+        new_ver = 1
+        if old:
+            if req.target_version is not None and old.version != req.target_version:
+                raise HTTPException(status_code=409, detail="보정 버전이 변경되었습니다(낙관적 락 충돌).")
+            old.is_active = False
+            new_ver = old.version + 1
+        cal = CameraCalibration(
+            site_id=req.site_id,
+            camera_id=req.target_id,
+            mode="HOMOGRAPHY",
+            image_points_json=payload["image_points_json"],
+            world_size_cm_json={"width_cm": w_cm, "height_cm": h_cm},
+            homography_matrix_json=h_mat,
+            reprojection_error_cm=err,
+            version=new_ver,
+            is_active=True,
+        )
+        db.add(cal)
+        db.flush()
+        return "CALIBRATION", cal.id
+
+    if tt == "CAMERA" and req.target_id:
+        cam = db.scalar(select(Camera).where(Camera.id == req.target_id, Camera.site_id == req.site_id))
+        if cam is None:
+            raise HTTPException(status_code=404, detail="대상 카메라를 찾을 수 없습니다.")
+        if req.target_version is not None and cam.version != req.target_version:
+            raise HTTPException(status_code=409, detail="카메라 버전이 변경되었습니다.")
+        for field in ("name", "input_type", "channel", "heartbeat_timeout_sec", "is_active"):
+            if field in payload:
+                setattr(cam, field, payload[field])
+        cam.version += 1
+        return "CAMERA", cam.id
+
+    if tt == "NOTIFICATION_POLICY" and req.target_id:
+        pol = db.scalar(select(NotificationPolicy).where(NotificationPolicy.id == req.target_id, NotificationPolicy.site_id == req.site_id))
+        if pol:
+            for field in ("channels_json", "remind_interval_sec", "escalate_after_sec", "escalation_target_role", "is_enabled"):
+                if field in payload:
+                    setattr(pol, field, payload[field])
+            pol.version += 1
+            return "NOTIFICATION_POLICY", pol.id
+
+    if tt == "LLM_DRAFT" and req.target_id:
+        draft = db.scalar(select(LLMDraft).where(LLMDraft.id == req.target_id, LLMDraft.site_id == req.site_id))
+        if draft:
+            target_rule_id = payload.get("target_rule_id")
+            changes = payload.get("proposed_changes")
+            if target_rule_id and isinstance(changes, dict):
+                rule = db.scalar(
+                    select(ZoneRule).where(ZoneRule.id == target_rule_id, ZoneRule.site_id == req.site_id)
+                )
+                if rule is None:
+                    raise HTTPException(status_code=404, detail="LLM 초안 대상 구역 규칙을 찾을 수 없습니다.")
+                expected_ver = payload.get("target_rule_version")
+                if expected_ver is not None and rule.version != expected_ver:
+                    raise HTTPException(status_code=409, detail="대상 규칙 버전이 변경되었습니다(낙관적 락 충돌).")
+                for field in (
+                    "safety_margin_cm",
+                    "boundary_tolerance_cm",
+                    "check_interval_sec",
+                    "sustained_alert_sec",
+                    "cooldown_sec",
+                    "allow_auto_resolve",
+                ):
+                    if field in changes:
+                        setattr(rule, field, changes[field])
+                rule.version += 1
+            draft.applied_at = utcnow()
+            return "LLM_DRAFT", draft.id
+
+    return req.target_type, req.target_id or req.id
+
+
+def _finalize_approved(db: Session, req: ApprovalRequest, actor_id: str, ip_addr: str | None) -> ApprovalSnapshot:
+    entity_type, entity_id = _apply_approved_domain_change(db, req, actor_id)
+    req.status = "APPROVED"
+    req.decided_at = utcnow()
+    snap_data = {
+        "request_id": req.id,
+        "doc_type": req.doc_type,
+        "entity_type": entity_type,
+        "entity_id": entity_id,
+        "revision_no": req.revision_no,
+        "title": req.title,
+        "requester_id": req.requester_id,
+        "before": req.before_payload_json,
+        "after": req.draft_payload_json,
+        "approved_by": actor_id,
+        "decided_at": req.decided_at.isoformat(),
+    }
+    sha = canonical_sha256(snap_data)
+    snap = ApprovalSnapshot(
+        site_id=req.site_id,
+        request_id=req.id,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        revision_no=req.revision_no,
+        snapshot_json=snap_data,
+        sha256_hash=sha,
+    )
+    db.add(snap)
+    db.flush()
+    if req.doc_type == "REPORT_OFFICIAL" and req.target_id:
+        rep = db.scalar(select(Report).where(Report.id == req.target_id, Report.site_id == req.site_id))
+        if rep:
+            rep.snapshot_id = snap.id
+            # 공식 확정 PDF 생성 및 영구 버킷(assets-persistent) 보존 (is_pinned=True)
+            from app.services.inspection_service import save_asset
+            from app.services.pdf_builder import build_official_report_pdf
+
+            pdf_bytes = build_official_report_pdf(
+                report_id=rep.id,
+                title=rep.title,
+                granularity=rep.granularity,
+                data_type=rep.data_type,
+                period_start=str(rep.period_start),
+                period_end=str(rep.period_end),
+                revision_no=rep.revision_no,
+                snapshot_sha256=sha,
+                approved_by=actor_id,
+                decided_at_iso=req.decided_at.isoformat(),
+                summary=rep.summary_json or {},
+            )
+            pdf_asset = save_asset(
+                db,
+                site_id=req.site_id,
+                kind="REPORT_PDF",
+                data=pdf_bytes,
+                ext="pdf",
+                mime_type="application/pdf",
+                is_pinned=True,
+            )
+            rep.pdf_asset_id = pdf_asset.id
+    write_audit(
+        db,
+        site_id=req.site_id,
+        actor_user_id=actor_id,
+        action="APPROVAL_APPROVED",
+        resource_type="APPROVAL_REQUEST",
+        resource_id=req.id,
+        after_json={"sha256_hash": sha, "entity_type": entity_type, "entity_id": entity_id},
+        ip_addr=ip_addr,
+    )
+    broker.publish(req.site_id, "approval.updated", {"request_id": req.id, "status": "APPROVED", "sha256_hash": sha})
+    return snap
+
+
+def approve_step(
+    db: Session,
+    *,
+    request_id: str,
+    actor: User,
+    comment: str = "",
+    ip_addr: str | None = None,
+) -> ApprovalRequest:
+    req = db.scalar(select(ApprovalRequest).where(ApprovalRequest.id == request_id, ApprovalRequest.site_id == actor.site_id))
+    if req is None:
+        raise HTTPException(status_code=404, detail="결재 문서를 찾을 수 없습니다.")
+    if req.status != "PENDING":
+        raise HTTPException(status_code=400, detail=f"결재 대기 상태가 아닙니다({req.status}).")
+    # 4-eyes 하드 차단 (Q27, Q34)
+    if req.requester_id == actor.id:
+        raise HTTPException(status_code=403, detail="4-eyes 원칙 위반: 기안자 본인은 결재·전결할 수 없습니다.")
+
+    pending_steps = list(
+        db.scalars(
+            select(ApprovalStep)
+            .where(ApprovalStep.request_id == req.id, ApprovalStep.status == "PENDING")
+            .order_by(ApprovalStep.step_order.asc())
+        ).all()
+    )
+    target_step: ApprovalStep | None = None
+    delegated_from: str | None = None
+    for s in pending_steps:
+        if s.assigned_user_id == actor.id:
+            target_step = s
+            break
+        d_from = _find_delegator_for_actor(db, actor.site_id, actor.id, s.assigned_user_id, req.doc_type)
+        if d_from:
+            target_step = s
+            delegated_from = d_from
+            break
+    if target_step is None:
+        raise HTTPException(status_code=403, detail="현재 단계의 결재 권한(또는 유효한 대결 위임)이 없습니다.")
+
+    now = utcnow()
+    target_step.status = "APPROVED"
+    target_step.acted_by_user_id = actor.id
+    target_step.delegated_from_user_id = delegated_from
+    target_step.comment = comment
+    target_step.acted_at = now
+    db.flush()
+
+    # 전결 조건 충족 여부 검사 (안전 JSON DSL)
+    if target_step.step_type == "DELEGATED_FINAL" and target_step.delegated_condition_json:
+        ctx = {
+            "doc_type": req.doc_type,
+            "alert_level": (req.draft_payload_json or {}).get("alert_level"),
+            "importance": (req.draft_payload_json or {}).get("importance"),
+            "is_priority_safety": (req.draft_payload_json or {}).get("is_priority_safety"),
+        }
+        if evaluate_safe_dsl(target_step.delegated_condition_json, ctx):
+            later_steps = list(
+                db.scalars(
+                    select(ApprovalStep).where(
+                        ApprovalStep.request_id == req.id,
+                        ApprovalStep.status.in_(["WAITING", "PENDING"]),
+                        ApprovalStep.id != target_step.id,
+                    )
+                ).all()
+            )
+            for ls in later_steps:
+                ls.status = "SKIPPED_BY_DELEGATED"
+            _finalize_approved(db, req, actor.id, ip_addr)
+            return req
+
+    # 동일 step_order(병렬 합의 AGREE) 전원 동의 확인
+    remaining_same_order = list(
+        db.scalars(
+            select(ApprovalStep).where(
+                ApprovalStep.request_id == req.id,
+                ApprovalStep.step_order == target_step.step_order,
+                ApprovalStep.step_type != "CC",
+                ApprovalStep.status == "PENDING",
+                ApprovalStep.id != target_step.id,
+            )
+        ).all()
+    )
+    if remaining_same_order:
+        write_audit(db, site_id=req.site_id, actor_user_id=actor.id, action="APPROVAL_STEP_AGREE", resource_type="APPROVAL_REQUEST", resource_id=req.id, after_json={"step_id": target_step.id, "delegated_from": delegated_from}, ip_addr=ip_addr)
+        return req
+
+    # 다음 대기 단계 활성화
+    waiting = list(
+        db.scalars(
+            select(ApprovalStep)
+            .where(ApprovalStep.request_id == req.id, ApprovalStep.status == "WAITING", ApprovalStep.step_type != "CC")
+            .order_by(ApprovalStep.step_order.asc())
+        ).all()
+    )
+    if waiting:
+        next_order = waiting[0].step_order
+        for ws in waiting:
+            if ws.step_order == next_order:
+                ws.status = "PENDING"
+        write_audit(db, site_id=req.site_id, actor_user_id=actor.id, action="APPROVAL_STEP_APPROVED", resource_type="APPROVAL_REQUEST", resource_id=req.id, after_json={"step_id": target_step.id, "next_order": next_order, "delegated_from": delegated_from}, ip_addr=ip_addr)
+        broker.publish(req.site_id, "approval.updated", {"request_id": req.id, "status": "PENDING", "step_order": next_order})
+        return req
+
+    _finalize_approved(db, req, actor.id, ip_addr)
+    return req
+
+
+def reject_step(
+    db: Session,
+    *,
+    request_id: str,
+    actor: User,
+    comment: str,
+    ip_addr: str | None = None,
+) -> ApprovalRequest:
+    if not comment or not comment.strip():
+        raise HTTPException(status_code=422, detail="반려 사유는 필수 입력입니다.")
+    req = db.scalar(select(ApprovalRequest).where(ApprovalRequest.id == request_id, ApprovalRequest.site_id == actor.site_id))
+    if req is None:
+        raise HTTPException(status_code=404, detail="결재 문서를 찾을 수 없습니다.")
+    if req.status != "PENDING":
+        raise HTTPException(status_code=400, detail="결재 대기 상태에서만 반려할 수 있습니다.")
+    if req.requester_id == actor.id:
+        raise HTTPException(status_code=403, detail="기안자 본인은 반려 처리할 수 없습니다(회수 사용).")
+
+    pending_steps = list(
+        db.scalars(select(ApprovalStep).where(ApprovalStep.request_id == req.id, ApprovalStep.status == "PENDING")).all()
+    )
+    target_step: ApprovalStep | None = None
+    delegated_from: str | None = None
+    for s in pending_steps:
+        if s.assigned_user_id == actor.id:
+            target_step = s
+            break
+        d_from = _find_delegator_for_actor(db, actor.site_id, actor.id, s.assigned_user_id, req.doc_type)
+        if d_from:
+            target_step = s
+            delegated_from = d_from
+            break
+    if target_step is None:
+        raise HTTPException(status_code=403, detail="현재 단계의 결재 권한이 없습니다.")
+
+    now = utcnow()
+    target_step.status = "REJECTED"
+    target_step.acted_by_user_id = actor.id
+    target_step.delegated_from_user_id = delegated_from
+    target_step.comment = comment.strip()
+    target_step.acted_at = now
+    req.status = "REJECTED"
+    req.decided_at = now
+
+    if req.target_type == "EVENT" and req.target_id:
+        ev = db.scalar(select(Event).where(Event.id == req.target_id, Event.site_id == req.site_id))
+        if ev:
+            ev.pending_approval_request_id = None
+    elif req.target_type == "REPORT" and req.target_id:
+        rep = db.scalar(select(Report).where(Report.id == req.target_id, Report.site_id == req.site_id))
+        if rep:
+            rep.status = "DRAFT"
+
+    write_audit(db, site_id=req.site_id, actor_user_id=actor.id, action="APPROVAL_REJECTED", resource_type="APPROVAL_REQUEST", resource_id=req.id, after_json={"comment": comment.strip()}, ip_addr=ip_addr)
+    broker.publish(req.site_id, "approval.updated", {"request_id": req.id, "status": "REJECTED"})
+    return req
+
+
+def withdraw_request(db: Session, *, request_id: str, actor: User, ip_addr: str | None = None) -> ApprovalRequest:
+    req = db.scalar(select(ApprovalRequest).where(ApprovalRequest.id == request_id, ApprovalRequest.site_id == actor.site_id))
+    if req is None:
+        raise HTTPException(status_code=404, detail="결재 문서를 찾을 수 없습니다.")
+    if req.requester_id != actor.id:
+        raise HTTPException(status_code=403, detail="기안자 본인만 회수할 수 있습니다.")
+    if req.status != "PENDING":
+        raise HTTPException(status_code=400, detail="대기 중인 문서만 회수할 수 있습니다.")
+    acted = db.scalar(
+        select(ApprovalStep).where(
+            ApprovalStep.request_id == req.id,
+            ApprovalStep.status.in_(["APPROVED", "REJECTED"]),
+        )
+    )
+    if acted:
+        raise HTTPException(status_code=400, detail="첫 결재가 이미 진행되어 회수할 수 없습니다.")
+    req.status = "WITHDRAWN"
+    req.decided_at = utcnow()
+    if req.target_type == "EVENT" and req.target_id:
+        ev = db.scalar(select(Event).where(Event.id == req.target_id, Event.site_id == req.site_id))
+        if ev:
+            ev.pending_approval_request_id = None
+    write_audit(db, site_id=req.site_id, actor_user_id=actor.id, action="APPROVAL_WITHDRAWN", resource_type="APPROVAL_REQUEST", resource_id=req.id, ip_addr=ip_addr)
+    broker.publish(req.site_id, "approval.updated", {"request_id": req.id, "status": "WITHDRAWN"})
+    return req
+
+
+def escalate_overdue_steps(db: Session, site_id: str) -> int:
+    """미결 due_at 초과 시 원 행 ESCALATED 보존 + 상위 결재자 새 행 추가 (자동 승인 금지, Q33)."""
+    now = utcnow()
+    pending = list(
+        db.scalars(
+            select(ApprovalStep).where(
+                ApprovalStep.site_id == site_id,
+                ApprovalStep.status == "PENDING",
+                ApprovalStep.due_at.is_not(None),
+            )
+        ).all()
+    )
+    count = 0
+    for step in pending:
+        due = step.due_at if step.due_at.tzinfo else step.due_at.replace(tzinfo=dt.timezone.utc)
+        if due > now:
+            continue
+        req = db.scalar(select(ApprovalRequest).where(ApprovalRequest.id == step.request_id))
+        if not req or req.status != "PENDING":
+            continue
+        target_role = step.escalate_to_ref or "SITE_ADMIN"
+        upper = _pick_user_by_role(db, site_id, target_role, exclude_user_id=req.requester_id)
+        if not upper:
+            continue
+        step.status = "ESCALATED"
+        step.escalated_at = now
+        db.add(
+            ApprovalStep(
+                site_id=site_id,
+                request_id=req.id,
+                step_order=step.step_order,
+                step_type=step.step_type,
+                assigned_user_id=upper.id,
+                escalate_to_ref="SITE_ADMIN",
+                status="PENDING",
+                due_at=now + dt.timedelta(hours=24),
+                comment=f"기한 초과 상위 에스컬레이션 (원 담당: {step.assigned_user_id})",
+            )
+        )
+        write_audit(db, site_id=site_id, actor_user_id=None, action="APPROVAL_ESCALATED", resource_type="APPROVAL_REQUEST", resource_id=req.id, after_json={"old_step_id": step.id, "escalated_to": upper.id})
+        count += 1
+    return count
