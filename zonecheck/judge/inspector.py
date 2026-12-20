@@ -1,0 +1,61 @@
+"""거름망과 판정 자리를 묶어 사진 한 장에서 구역마다 관측 하나를 낸다. ref: D-08의 결정 1번"""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Sequence
+
+import numpy as np
+
+from zonecheck.core.types import Observation, UnseenReason, Value, Zone, ZoneKind
+from zonecheck.judge.base import Change, ChangeFilter, Question, SeatJudge, Verdict
+
+_NEEDED = frozenset({Question.FLOOR_INSIDE, Question.SEAT_EMPTY})
+
+
+class BasicInspector:
+    """비워 둘 곳과 지정석을 보는 기본 흐름.
+
+    - 거름망이 비교하지 못했으면 '볼 수 없음'(이유는 거름망의 것 그대로).
+    - 비워 둘 곳: 달라지지 않았으면 정상, 달라졌으면 바닥이 구역 안인지 묻는다.
+    - 지정석: 비었는지 먼저 묻고, 비지 않았으면 바닥이 선을 넘었는지 묻는다.
+    """
+
+    def __init__(self, filter: ChangeFilter, judge: SeatJudge):
+        missing = _NEEDED - judge.answers
+        if missing:
+            raise ValueError(f"판정 자리 {judge.name}이 답하지 못하는 질문: {sorted(q.value for q in missing)}")
+        self.filter = filter
+        self.judge = judge
+        self.label = f"{filter.name}/{filter.version}+{judge.name}/{judge.version}"
+        self._reference: np.ndarray | None = None
+
+    def fit(self, references: Sequence[np.ndarray]) -> None:
+        """빈 상태의 기준 사진을 받는다. 판정 자리에는 첫 장을 대표로 넘긴다."""
+        self.filter.fit(references)
+        self._reference = references[0]
+
+    def inspect(self, image: np.ndarray, captured_at: datetime, zones: Sequence[Zone]) -> list[Observation]:
+        if self._reference is None:
+            raise RuntimeError("먼저 기준 사진으로 fit을 실행하세요.")
+        return [self._observe(image, captured_at, zone) for zone in zones]
+
+    def _observe(self, image: np.ndarray, captured_at: datetime, zone: Zone) -> Observation:
+        change = self.filter.check(image, zone)
+        seen = {"score": round(float(change.score), 4), "changed": bool(change.changed), **change.detail}
+        if not change.usable:
+            reason = change.reason or UnseenReason.UNDECIDED
+            return Observation(zone.id, captured_at, Value.UNSEEN, reason, None, self.label, {"filter": seen})
+        if zone.kind is ZoneKind.KEEP_CLEAR:
+            if not change.changed:
+                confidence = round(1.0 - min(1.0, change.score), 3)
+                return Observation(zone.id, captured_at, Value.NORMAL, None, confidence, self.label, {"filter": seen})
+            verdict = self._ask(image, zone, change, Question.FLOOR_INSIDE)
+        else:
+            verdict = self._ask(image, zone, change, Question.SEAT_EMPTY)
+            if verdict.value is Value.NORMAL:  # 비지 않았다. 선을 넘었는지 본다
+                verdict = self._ask(image, zone, change, Question.FLOOR_INSIDE)
+        evidence = {"filter": seen, "judge": verdict.evidence}
+        return Observation(zone.id, captured_at, verdict.value, verdict.reason, verdict.confidence, self.label, evidence)
+
+    def _ask(self, image: np.ndarray, zone: Zone, change: Change, question: Question) -> Verdict:
+        return self.judge.judge(self._reference, image, zone, change, question)
