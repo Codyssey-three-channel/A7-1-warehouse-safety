@@ -312,6 +312,8 @@ def zone_to_dict(z: Zone) -> dict:
     }
     if z.expected is not None:
         d["expected"] = {k: v for k, v in asdict(z.expected).items() if v is not None}
+    if z.baseline_occupied:
+        d["baseline_occupied"] = True
     return d
 
 
@@ -329,6 +331,7 @@ def zone_from_dict(d: dict) -> Zone:
         check_interval=timedelta(seconds=d["check_interval_s"]) if "check_interval_s" in d else defaults.check_interval,
         grace=timedelta(seconds=d["grace_s"]) if "grace_s" in d else defaults.grace,
         expected=Expected(**exp) if exp else None,
+        baseline_occupied=bool(d.get("baseline_occupied", False)),
     )
 
 
