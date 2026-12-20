@@ -271,6 +271,7 @@ class _ZoneRow(_Base):
     check_interval_s: Mapped[float] = mapped_column(Float)
     grace_s: Mapped[float] = mapped_column(Float)
     expected: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    baseline_occupied: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class _BaselineRow(_Base):
@@ -381,6 +382,7 @@ def _zone_from_row(r: _ZoneRow) -> Zone:
         check_interval=timedelta(seconds=r.check_interval_s),
         grace=timedelta(seconds=r.grace_s),
         expected=None if exp is None else Expected(exp["item"], exp.get("min_count"), exp.get("max_count")),
+        baseline_occupied=bool(r.baseline_occupied),
     )
 
 
@@ -395,6 +397,7 @@ def _fill_zone_row(r: _ZoneRow, camera_id: str, z: Zone) -> None:
     r.grace_s = z.grace.total_seconds()
     e = z.expected
     r.expected = None if e is None else {"item": e.item, "min_count": e.min_count, "max_count": e.max_count}
+    r.baseline_occupied = z.baseline_occupied
 
 
 def _observation_row(o: Observation) -> _ObservationRow:

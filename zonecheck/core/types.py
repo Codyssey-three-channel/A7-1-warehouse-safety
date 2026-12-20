@@ -97,6 +97,9 @@ class Zone:
     check_interval: timedelta
     grace: timedelta  # 허용 시간
     expected: Expected | None = None
+    # 기준 사진을 찍을 때 이 지정석에 물건이 놓여 있었는가. 놓여 있었다면 "기준과 같다"는 "물건이 그대로 있다"는 뜻이다.
+    # ref: D-08의 결정 3번 (AI 제안, 주인 미확인)
+    baseline_occupied: bool = False
 
 
 @dataclass(frozen=True)
