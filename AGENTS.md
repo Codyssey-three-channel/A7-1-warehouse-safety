@@ -55,7 +55,7 @@
 ## 환경
 
 - Python 3.12.13, 패키지와 실행은 uv로 관리한다(`uv sync`, `uv run`). 버전은 패치까지 고정한다.
-- 시연 환경은 확정되지 않았다(A-02). 비대면 평가라면 팀원의 macOS 또는 Windows 노트북이고 사양은 모른다. Intel iMac(macOS 15, GPU 가속 없음)에 맞춘 버전 고정은 풀기로 했다. 잠그는 환경은 Windows와 Apple Silicon Mac이다(D-12). `pyproject.toml`의 잠금 환경은 아직 고치지 않았다. 개발은 Windows 노트북이다. 서비스 형태와 기술 스택은 D-12에 있다.
+- 시연 환경은 확정되지 않았다(A-02). 비대면 평가라면 팀원의 macOS 또는 Windows 노트북이고 사양은 모른다. Intel iMac(macOS 15, GPU 가속 없음)에 맞춘 버전 고정은 풀기로 했다. 잠그는 환경은 Windows와 Apple Silicon Mac이고, 지금 패키지로는 Intel Mac도 함께 잠근다(D-12). Apple Silicon Mac과 Intel Mac에서 실제로 설치해 본 적은 없다. 개발은 Windows 노트북이다. 서비스 형태와 기술 스택은 D-12에 있다.
 - 명령은 모두 저장소 폴더에서 친다. `python`은 PATH에 없으니 `uv run`을 앞에 붙인다.
   - 설치: `uv sync`
   - 테스트: `uv run pytest -q`

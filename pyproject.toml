@@ -20,8 +20,9 @@ pythonpath = ["."]
 
 [tool.uv]
 package = false
-# 개발(Windows)과 시연 후보(Intel Mac) 두 곳에서 모두 설치되는 버전만 잠근다. ref: D-12, A-11
+# 개발(Windows)과 시연 후보(Apple Silicon Mac, Intel Mac) 세 곳에서 모두 설치되는 버전만 잠근다. ref: D-12, A-11
 environments = [
     "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
     "sys_platform == 'darwin' and platform_machine == 'x86_64'",
 ]
