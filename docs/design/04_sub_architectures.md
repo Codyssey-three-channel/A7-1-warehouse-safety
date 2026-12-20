@@ -1,6 +1,6 @@
 # 04. 서브 아키텍처 (Sub-Architectures)
 
-- **문서 버전:** v1.3 (`Q1`~`Q40` 반영)
+- **문서 버전:** v1.4 (`Q1`~`Q42` 반영)
 - **상위 문서:** [`./README.md`](./README.md) · [`./03_system_architecture.md`](./03_system_architecture.md)
 
 6개 핵심 서브시스템의 내부 컴포넌트 구조와 인터페이스 경계를 정의합니다.
@@ -55,6 +55,7 @@ Heartbeat / Error ───────► DetectorAdapter (1회 추론)        
   - `GeometryEngine`은 순수 함수/라이브러리로 구현해 DB·CV 의존성 없이 단위 테스트(내부/외부/걸침/오목 다각형/미보정 fallback)가 가능하게 한다.
   - `ModelRegistry`는 `(model_id, model_version, weights_sha256, conf_threshold, ambiguous_low, ambiguous_high)`를 매 `inspections` 행에 기록해 재현성을 보장한다.
   - **스냅샷 우선(`Q16`):** 트래커 인터페이스(`TrackerAdapter`)는 P2 확장 슬롯으로만 두고 MVP는 스냅샷 판정으로 고정한다.
+  - **온디맨드 메모리 보호 (`Q41`):** `worker-cv` 동시성 `1` 고정, **`MobileSAM`은 클릭 요청 시 로드 → 유휴 `60s` 언로드**, `YOLOv8n` 운영 추론은 **`ONNX Runtime` 우선 최적화** 검토(PyTorch 대비 경량).
 
 ---
 
@@ -151,7 +152,7 @@ Heartbeat / Error ───────► DetectorAdapter (1회 추론)        
 (SELECT 전용 · read_only)
 ```
 
-- **소형 모델 안정성 대책:** JSON 모드/Grammar 제약(서빙 엔진 지원 시) + 서버 측 결정론적 검증 + 파라미터화된 쿼리 빌더(LLM이 원시 SQL 문자열을 실행하지 않음; **AST가 아닌 구조화된 JSON 조회 계획 → 서버가 안전 SQL 생성**).
+- **소형 모델 안정성 · 메모리 대책 (`Q41`):** JSON 모드/Grammar 제약(서빙 엔진 지원 시) + 서버 측 결정론적 검증 + 파라미터화된 쿼리 빌더(LLM이 원시 SQL 문자열을 실행하지 않음; **AST가 아닌 구조화된 JSON 조회 계획 → 서버가 안전 SQL 생성**). 서빙 시 **`OLLAMA_KEEP_ALIVE=2m` + `num_ctx=4096` 기본 제한**을 적용하고, 권장 GPU 서버는 **`gemma3:4b` Q4_K_M**, 소형 CPU 환경은 **`gemma3:1b` Q4_K_M** 또는 `MockLLMAdapter`로 전환한다.
 
 ---
 
