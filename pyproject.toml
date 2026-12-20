@@ -13,6 +13,13 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest==9.2.0", "httpx==0.29.0"]
+# 정답 초안(Grounding DINO)과 모델 변환용. 개발 PC(Windows)에만 깐다: `uv sync --group label`. ref: D-08, D-12
+label = [
+    "pillow==13.0.0 ; sys_platform == 'win32'",
+    "torch==2.16.0 ; sys_platform == 'win32'",
+    "torchvision==0.29.2 ; sys_platform == 'win32'",
+    "transformers==5.27.1 ; sys_platform == 'win32'",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
