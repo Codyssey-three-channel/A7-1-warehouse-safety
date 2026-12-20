@@ -1,0 +1,108 @@
+# 생성 이미지 지시문과 뽑은 기록
+
+마지막 갱신: 2026-12-20 13:49 · 상태: 첫 시험 전 (아직 한 장도 뽑지 않았다)
+
+이미지 생성 서비스로 같은 카메라의 전후 사진을 만들 때 쓰는 지시문과, 뽑은 결과의 기록을 둔다. 생성 이미지를 평가에 쓰려면 어떤 지시문으로 어떤 모델에서 뽑았는지 남아 있어야 한다([evaluation.md](evaluation.md)의 등급 3).
+
+## 첫 시험: 전후 사진 한 쌍
+
+확인하려는 것은 [assumptions.md](assumptions.md)의 A-07이다. 볼 것은 둘이다.
+
+1. 물체를 얹은 곳 밖이 원본과 같은가. 편집 모델이 화면 전체를 다시 그리면 기준 사진과 비교하는 판정을 시험할 수 없다.
+2. 개수와 위치를 지시한 대로 그리는가. 지시대로 그리지 않으면 정답을 다는 손품이 늘어난다.
+
+장면은 구역 셋이 한 화면에 들어가게 잡았다. 비워 둘 통로, 대차 자리, 통 세 개 자리다. 이 기준 사진 하나로 여섯 질문의 장면을 나중에 모두 만들 수 있다.
+
+### 뽑는 순서
+
+1. 이미지 생성 서비스에서 가로 16:9, 고를 수 있는 가장 큰 해상도로 설정한다.
+2. 아래 **지시문 1**로 기준 사진을 만든다. '기준 사진이 갖출 것'을 채울 때까지 다시 뽑는다. 다시 뽑은 횟수를 적는다.
+3. 기준 사진을 원본 파일로 내려받는다(`before.png`).
+4. **같은 대화에서, 또는 내려받은 파일을 다시 올려서** 아래 **지시문 2**로 편집한다. 한 번만 뽑고, 마음에 들지 않아도 첫 결과를 그대로 내려받는다(`after.png`). 지시를 얼마나 따르는지가 시험 대상이기 때문이다.
+5. 여유가 있으면 기준 사진에 **지시문 3**도 한 번 돌려 내려받는다(`after-remove.png`).
+6. 세 파일을 `data/gen-trial/`에 넣고 아래 '뽑은 기록' 표를 채운다.
+
+### 하지 말 것
+
+- 화면 캡처로 저장하지 않는다. 내려받기 단추로 받은 원본 파일만 쓴다.
+- 자르기, 크기 바꾸기, 보정을 하지 않는다.
+- 메신저나 메모 앱을 거쳐 옮기지 않는다. 옮기는 동안 다시 압축되면 화소가 달라진다.
+- PNG로 받을 수 있으면 PNG로 받는다. JPEG만 되면 그대로 받고 기록에 적는다.
+
+### 지시문 1: 기준 사진
+
+```text
+A photorealistic still frame from a fixed, ceiling-mounted CCTV camera inside a small warehouse. The camera is mounted high in a corner, about 4 meters above the floor, looking diagonally down at roughly 40 degrees. Wide-angle lens with only slight distortion. 16:9 aspect ratio.
+
+Floor: smooth gray polished concrete with a few faint scuff marks. The floor fills most of the frame.
+
+Three floor zones are marked with solid yellow floor tape about 5 cm wide. All three zones are fully visible, with bare floor visible around each of them:
+
+1. Left side: a straight walkway running from the foreground toward the back wall, marked by two parallel yellow tape lines about 1.2 meters apart. The walkway is completely empty.
+2. Center: one rectangular yellow tape outline, about 1 m by 1.5 m. Exactly one blue platform hand truck (a flat cart with a push handle) is parked fully inside it.
+3. Right side: one long rectangular yellow tape outline divided by tape into three equal squares in a row. Exactly one blue 200-liter plastic drum stands in each square, three drums in total.
+
+Background: metal pallet racks holding a few cardboard boxes along the back wall, well away from the taped zones.
+
+Lighting: even overhead LED lighting, soft shadows, no sunlight patches on the floor.
+
+No people, no forklifts, no vehicles. Nothing on the floor outside the three taped zones. No text, no signs, no timestamp overlay, no watermark, no logos.
+
+Natural colors, slight CCTV softness, mild sensor noise.
+```
+
+### 기준 사진이 갖출 것
+
+- 사람, 글자, 시각 표시가 없다.
+- 노란 테이프 구역 셋이 모두 화면 안에 있고, 구역 둘레의 바닥이 보인다.
+- 왼쪽 통로가 비어 있다.
+- 가운데 구역에 대차가 하나, 오른쪽 구역의 세 칸에 통이 하나씩 있다.
+- 위에서 비스듬히 내려다본 화면이다. 정면이나 눈높이 사진이면 다시 뽑는다.
+
+### 지시문 2: 통로에 상자 두 개 놓기
+
+```text
+Edit this image. Add exactly two closed brown cardboard boxes, each roughly a 50 cm cube, standing on the floor inside the empty walkway on the left. Place them side by side in the near (lower) half of the walkway. Both boxes must sit completely between the two yellow tape lines and must not touch the tape. Give them soft shadows that match the existing lighting.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same tape lines, the same hand truck, the same three drums, the same racks, the same lighting and noise. Do not move, remove, restyle, or redraw anything outside the two boxes and their shadows.
+```
+
+### 지시문 3 (선택): 가운데 통 빼기
+
+물건을 없애면 가려졌던 바닥을 모델이 새로 그려야 한다. 지정석이 비는 장면과 개수가 줄어드는 장면을 만들 수 있는지 미리 본다.
+
+```text
+Edit this image. Remove the drum standing in the middle square of the three-square zone on the right. Leave that square empty, showing clean bare concrete floor with the yellow tape intact. The other two drums stay exactly where they are.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same tape lines, the same hand truck, the same racks, the same lighting and noise. Do not move, restyle, or redraw anything outside the area where the removed drum stood.
+```
+
+### 물체 층만 받을 수 있는 서비스라면
+
+사진을 배경, 물체로 층을 나눠 주는 기능이 있으면 지시문 2의 결과에서 상자 층만 투명 배경 PNG로도 받아 둔다(`after-layer.png`). 이 층을 기준 사진 위에 얹으면 배경이 원본과 완전히 같은 쌍을 만들 수 있다. 기능이 없으면 건너뛴다.
+
+## 받은 뒤에 재는 것
+
+결과를 보기 전에 적어 둔다. 숫자 기준은 AI가 정한 초기값이고 근거가 있는 값이 아니다.
+
+| 재는 것 | 방법 | 판단 |
+| --- | --- | --- |
+| 화면 틀이 같은가 | 두 파일의 가로세로 화소 수, 테이프 선 위치의 어긋남 | 크기가 다르거나 선이 3화소 넘게 어긋나면 '틀이 바뀜' |
+| 얹은 곳 밖이 같은가 | 상자와 그림자를 넉넉히 감싼 영역 밖에서 두 사진의 화소 차이 | 완전히 같음 / 조금 다름(눈으로 구분 안 됨) / 다시 그려짐(대차, 통, 선반의 모양이 바뀜) |
+| 손대지 않은 구역이 조용한가 | 대차 자리와 통 자리 안의 화소 차이를 통로 구역과 견줌 | 손대지 않은 구역의 차이가 통로 구역에 가까우면 실패 |
+| 개수와 위치 | 눈으로 확인 | 상자 둘, 두 선 사이, 선에 닿지 않음. 하나라도 어긋나면 '지시와 다름' |
+
+결과에 따라 이렇게 쓴다.
+
+- 얹은 곳 밖이 완전히 같다: 쓸 수 있다. 다만 실제보다 쉬운 자료이므로 잡음과 조명 변화를 따로 넣는다(A-07).
+- 조금 다르다: 얹은 곳 밖을 원본으로 덮어써서 쓴다. 덮어쓴 사실을 자료 설명에 적는다.
+- 틀이 바뀌거나 다시 그려졌다: 이 방식으로는 못 쓴다. 물체 층만 받는 방식을 시험하고, 그것도 안 되면 책상 위 축소 장면 촬영을 다시 본다(D-03).
+- 지시와 다른 개수나 위치가 나왔다: 쓸 수는 있다. 지시문을 정답으로 쓰지 않는다는 규칙([evaluation.md](evaluation.md)의 '정답')을 그대로 따른다.
+
+## 뽑은 기록
+
+| 날짜 | 서비스와 모델 (화면에 적힌 이름 그대로) | 파일 | 지시문 | 다시 뽑은 횟수 | 파일 형식과 크기 | 눈에 띈 점 |
+| --- | --- | --- | --- | --- | --- | --- |
+| | | `before.png` | 1 | | | |
+| | | `after.png` | 2 | 0 (첫 결과를 그대로) | | |
+| | | `after-remove.png` | 3 | 0 | | |

@@ -1,0 +1,16 @@
+# 내려받은 자료, 생성 이미지, 모델 가중치는 올리지 않는다 (AGENTS.md)
+data/
+models/
+*.onnx
+*.pt
+
+# 실행하면서 생기는 것
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+runs/
+
+# 키와 개인 설정
+.env
+.env.*
