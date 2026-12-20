@@ -7,7 +7,12 @@
 - chroma: 색의 비율. 그림자가 져도 거의 그대로다.
 - light: 그림자나 햇빛으로 보기 어려울 만큼 큰 밝기 변화.
 
-기준 사진마다 1화소 이웃의 최솟값과 최댓값을 구해 '정상 범위'로 삼고, 범위를 벗어난 만큼만 차이로 본다.
+기준 사진마다 이웃 화소의 최솟값과 최댓값을 구해 '정상 범위'로 삼고, 범위를 벗어난 만큼만 차이로 본다.
+texture·chroma·light는 면으로, edge는 선으로 달라진 곳을 찾는다. 바닥과 색이 비슷한 물건은 면이 거의 달라지지 않고
+윤곽선만 남으므로, 선은 면과 따로 다듬어(가는 선을 지우지 않고 짧은 조각만 버려) 합친다.
+
+맞췄는지는 닮음(밝기 기울기의 상관)이 지금 자리에서 봉우리인지로 본다. 큰 물건이 들어오면 닮음 자체는 낮아지지만
+제대로 맞춘 사진은 몇 화소만 밀어도 닮음이 더 낮아진다. 밀었을 때 닮음이 같거나 높아지면 맞추지 못한 것이다.
 달라진 화소의 지도는 기준 사진의 좌표에 맞춰져 있어, 등록한 구역과 그대로 겹쳐 볼 수 있다.
 """
 from __future__ import annotations
@@ -67,12 +72,20 @@ class AlignedFilter:
         self._last = None
         small = [self._shrink(r) for r in references]
         self._anchor_gray = cv2.cvtColor(small[0], cv2.COLOR_BGR2GRAY)
+        self._anchor_edges = self._edges(self._anchor_gray)
+        # 봉우리는 절반 크기에서 잰다(계산을 줄인다). 기준 사진은 가장자리 peak_shift 화소를 뺀 안쪽만 쓴다
+        d = self.params.peak_shift
+        h, w = self._anchor_edges.shape
+        half = cv2.resize(self._anchor_edges, (w // 2, h // 2), interpolation=cv2.INTER_AREA)
+        self._anchor_half = np.ascontiguousarray(half[d:-d, d:-d])
         self._orb = cv2.ORB_create(self.params.orb_features)
         self._anchor_points = self._orb.detectAndCompute(self._anchor_gray, None)
-        k = np.ones((3, 3), np.uint8)
         maps = [self._features(self._align(r)[0]) for r in small]
-        self._low = [np.min([cv2.erode(m[i], k) for m in maps], axis=0) for i in range(5)]
-        self._high = [np.max([cv2.dilate(m[i], k) for m in maps], axis=0) for i in range(5)]
+        # 정상 범위를 잡는 이웃의 크기. 가는 선(edge)은 1화소만 어긋나도 크게 달라지므로 더 넓게 본다
+        reach = [1, 1, 1, 1, self.params.edge_reach]
+        kernels = [np.ones((2 * r + 1, 2 * r + 1), np.uint8) for r in reach]
+        self._low = [np.min([cv2.erode(m[i], kernels[i]) for m in maps], axis=0) for i in range(5)]
+        self._high = [np.max([cv2.dilate(m[i], kernels[i]) for m in maps], axis=0) for i in range(5)]
         self._mid = [(a + b) / 2 for a, b in zip(self._low, self._high)]
 
     def check(self, image: np.ndarray, zone: Zone) -> Change:
@@ -117,6 +130,9 @@ class AlignedFilter:
         detail = {"brightness": round(brightness, 1), **how}
         if how["similarity"] < p.min_similarity or how.get("move", 0.0) > p.max_move:
             return _Frame(False, UnseenReason.MISALIGNED, detail)
+        detail["peak"] = round(self._peak(cv2.cvtColor(moved, cv2.COLOR_BGR2GRAY), valid), 3)
+        if detail["peak"] < p.min_peak:
+            return _Frame(False, UnseenReason.MISALIGNED, detail)
         changed = self._decide(self._differences(moved, valid), valid)
         detail["frame_changed"] = round(float(changed.mean()), 4)
         mask = changed
@@ -159,7 +175,8 @@ class AlignedFilter:
                 )
                 if m is not None and inliers.sum() >= p.min_matches and self._plausible(m, w):
                     start = np.float32(m)
-        for warp in (self._refine(gray, start), start):
+        untouched = np.array_equal(start, np.float32([[1, 0, 0], [0, 1, 0]]))
+        for warp in (self._refine(gray, start), None if untouched else start):  # 그대로 둔 것은 위에서 이미 쟀다
             if warp is None or not self._plausible(warp, w):
                 continue
             moved, valid = self._warp(gray, warp)
@@ -194,17 +211,44 @@ class AlignedFilter:
         valid = cv2.warpAffine(np.ones((h, w), np.uint8), warp, (w, h), flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP)
         return moved, valid > 0
 
+    @staticmethod
+    def _edges(gray: np.ndarray) -> np.ndarray:
+        """밝기 기울기의 크기."""
+        g = cv2.GaussianBlur(gray, (0, 0), 1).astype(np.float32)
+        return np.minimum(np.hypot(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1)), 200)
+
+    @staticmethod
+    def _correlation(a: np.ndarray, b: np.ndarray) -> float:
+        """두 배열의 상관계수. np.corrcoef와 같은 값을 더 적은 계산으로 낸다."""
+        if a.size < 2:
+            return 0.0
+        a = a.astype(np.float64).ravel()
+        b = b.astype(np.float64).ravel()
+        a -= a.mean()
+        b -= b.mean()
+        scale = float(np.sqrt(a.dot(a) * b.dot(b)))
+        return float(a.dot(b)) / scale if scale > 0 else 0.0
+
     def _similarity(self, gray: np.ndarray, valid: np.ndarray) -> float:
         """밝기 기울기의 상관. 조명이 바뀌어도 쓸 수 있다."""
+        edges = self._edges(gray)
+        if valid.all():
+            return self._correlation(edges, self._anchor_edges)
+        return self._correlation(edges[valid], self._anchor_edges[valid])
 
-        def edges(g):
-            g = cv2.GaussianBlur(g, (0, 0), 1).astype(np.float32)
-            return np.hypot(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1))[valid]
+    def _peak(self, gray: np.ndarray, valid: np.ndarray) -> float:
+        """닮음이 지금 자리에서 얼마나 뾰족한 봉우리인가.
 
-        a, b = np.minimum(edges(gray), 200), np.minimum(edges(self._anchor_gray), 200)
-        if a.size < 2 or a.std() == 0 or b.std() == 0:
-            return 0.0
-        return float(np.corrcoef(a, b)[0, 1])
+        지금 자리의 닮음에서, 여덟 방향으로 peak_shift 화소씩(절반 크기에서) 밀었을 때의 닮음 가운데 가장 큰 것을 뺀다.
+        기준 사진의 안쪽을 지금 사진 위에서 밀어 가며 상관을 잰다.
+        """
+        d = self.params.peak_shift
+        edges = np.where(valid, self._edges(gray), 0).astype(np.float32)  # 맞추느라 사진 밖이 된 가장자리는 0으로 둔다
+        edges = cv2.resize(edges, (self._anchor_half.shape[1] + 2 * d, self._anchor_half.shape[0] + 2 * d), interpolation=cv2.INTER_AREA)
+        surface = cv2.matchTemplate(edges, self._anchor_half, cv2.TM_CCOEFF_NORMED)  # (2d+1)×(2d+1): 밀어 본 자리마다의 상관
+        around = surface[::d, ::d].copy()
+        around[1, 1] = -1.0
+        return float(surface[d, d] - around.max())
 
     # ---- 차이 ----
 
@@ -232,12 +276,13 @@ class AlignedFilter:
 
     def _decide(self, over: list[np.ndarray], valid: np.ndarray) -> np.ndarray:
         p = self.params
-        hit = (
-            (over[0] > p.texture)
-            | (np.maximum(over[1], over[2]) > p.chroma)
-            | (over[3] > p.light)
-            | (over[4] > p.edge)
-        )
-        hit = (hit & valid).astype(np.uint8)
-        hit = cv2.morphologyEx(hit, cv2.MORPH_OPEN, _ellipse(3))
-        return cv2.morphologyEx(hit, cv2.MORPH_CLOSE, _ellipse(7)) > 0
+        # 면으로 달라진 곳: 낱알은 지운다
+        solid = (over[0] > p.texture) | (np.maximum(over[1], over[2]) > p.chroma) | (over[3] > p.light)
+        solid = cv2.morphologyEx((solid & valid).astype(np.uint8), cv2.MORPH_OPEN, _ellipse(3))
+        # 선으로 달라진 곳: 가늘어도 두고, 짧은 조각만 버린다
+        lines = ((over[4] > p.edge) & valid).astype(np.uint8)
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(lines, connectivity=8)
+        long_enough = stats[:, cv2.CC_STAT_AREA] >= p.min_line_px
+        long_enough[0] = False  # 0번은 바탕이다
+        lines = long_enough[labels].astype(np.uint8)
+        return cv2.morphologyEx(solid | lines, cv2.MORPH_CLOSE, _ellipse(7)) > 0

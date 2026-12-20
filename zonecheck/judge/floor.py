@@ -6,6 +6,12 @@
 - 아래 경계: 덩어리의 열마다 가장 아래에 있는 화소.
 - 접지 화소: 아래 경계에서 사진 아래 가장자리에 닿은 열(잘림)과 기울기가 가파른 열(물건의 옆 윤곽)을 뺀 것.
 - 접지 화소는 구역 선까지의 거리로 '안', '밖', '선 위'(마진 안)로 나눈다.
+- 토막: 접지 화소가 끊기지 않고 이어진 구간. 물건 하나의 바닥 선은 한 토막으로 이어지므로,
+  화면에서 붙어 한 덩어리가 된 여러 물건을 토막으로 다시 가른다.
+
+지정석은 토막으로 읽는다. 한 토막이 선 안에서 밖으로 이어지면 물건이 선에 걸친 것이다. 밖에만 있는 토막은
+선 바로 앞(카메라 쪽)에 붙어 있으면 앞으로 밀려 나온 물건이고, 멀리 있으면 다른 물건이 화면에서만 자리를 가린 것이다.
+카메라 반대쪽으로 넘어간 바닥은 물건 자신에 가려 보이지 않는다(이 방법의 한계).
 
 같은 파일의 ScreenJudge는 화면 기준(구역이 달라졌으면 곧 물건 있음)이고 평가에서 견주는 데만 쓴다.
 
@@ -19,10 +25,27 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from zonecheck.core.geometry import polygon_mask, signed_distance
+from zonecheck.core.geometry import polygon_area, polygon_mask, signed_distance
 from zonecheck.core.types import UnseenReason, Value, Zone, ZoneKind
 from zonecheck.judge.base import Change, Question, Verdict
 from zonecheck.judge.params import FloorParams, ScreenParams, SeatParams
+
+
+@dataclass(frozen=True)
+class _Run:
+    """아래 경계에서 끊기지 않고 이어진 접지 화소의 한 토막. 물건 하나의 바닥 선은 한 토막으로 이어진다."""
+
+    x0: int  # 토막이 차지한 열의 범위(끝 포함)
+    x1: int
+    inside: int
+    on_line: int
+    outside: int
+    front: int  # 밖 화소 가운데 같은 열의 위쪽에 구역이 있는 것(카메라 쪽에서 구역 앞에 선 바닥)
+    reach: float  # 밖 화소가 선에서 가장 멀리 나간 거리(화소)
+
+    @property
+    def size(self) -> int:
+        return self.inside + self.on_line + self.outside
 
 
 @dataclass(frozen=True)
@@ -38,6 +61,7 @@ class _Blob:
     inside: int
     on_line: int
     outside: int
+    runs: tuple[_Run, ...] = ()
 
     @property
     def contact(self) -> int:
@@ -45,6 +69,18 @@ class _Blob:
 
     def ratio(self, count: int) -> float:
         return count / self.contact if self.contact else 0.0
+
+
+@dataclass
+class _SeatView:
+    """지정석에 걸친 덩어리들의 토막을 뜻에 따라 나눈 것. 항목은 (덩어리, 토막)이다."""
+
+    cross: list  # 선 안에서 밖으로 이어진 토막: 물건이 선에 걸쳤다
+    seated: list  # 안에 닿은 토막(cross 포함)
+    front: list  # 안에는 닿지 않고 자리 앞쪽 선 바로 밖에 붙은 토막: 앞으로 밀려 나온 물건
+    line: list  # 선 위에만 있는 토막
+    away: list  # 자리에서 떨어진 곳의 토막: 다른 물건
+    cut: list  # 사진 아래에서 잘린 덩어리
 
 
 def _shrink_mask(mask: np.ndarray, work_width: int) -> tuple[np.ndarray, float]:
@@ -58,11 +94,25 @@ def _shrink_mask(mask: np.ndarray, work_width: int) -> tuple[np.ndarray, float]:
 
 
 def _slopes(bottom: np.ndarray, window: int) -> np.ndarray:
-    """아래 경계의 열마다 기울기(세로/가로)의 크기."""
+    """아래 경계의 열마다 기울기(세로/가로). 오른쪽으로 갈수록 화면 아래로 내려가면 양수다."""
     n = len(bottom)
     index = np.arange(n)
     lo, hi = np.maximum(index - window, 0), np.minimum(index + window, n - 1)
-    return np.abs(bottom[hi] - bottom[lo]) / np.maximum(hi - lo, 1)
+    return (bottom[hi] - bottom[lo]) / np.maximum(hi - lo, 1)
+
+
+def _side_outline(bottom: np.ndarray, x0: int, center: float, params: FloorParams) -> np.ndarray:
+    """아래 경계에서 바닥에 닿은 곳이 아니라 물건의 옆 윤곽(세로 모서리)일 수 있는 열.
+
+    세로 모서리는 화면에서 카메라 바로 아래 점(화면 가운데 열의 아래쪽)에서 멀어지는 방향으로 선다.
+    그래서 위로 갈수록 화면 가운데에서 멀어지는 가파른 경계만 옆 윤곽일 수 있고,
+    위로 갈수록 가운데로 다가오는 경계는 아무리 가팔라도 바닥에 닿은 선(물건의 옆 변)이다.
+    카메라가 옆으로 기울지 않았다고 본다.
+    """
+    slope = _slopes(bottom.astype(float), params.slope_window)
+    right = x0 + np.arange(len(bottom)) > center
+    outward = np.where(right, slope < 0, slope > 0)  # 위로 갈수록 가운데에서 멀어진다
+    return (np.abs(slope) > params.max_slope) & outward
 
 
 def _fill_columns(mask: np.ndarray) -> np.ndarray:
@@ -85,6 +135,38 @@ def _fill_columns(mask: np.ndarray) -> np.ndarray:
     return filled
 
 
+def _runs(columns: np.ndarray, rows: np.ndarray, distance: np.ndarray, front: np.ndarray, params: FloorParams) -> tuple[_Run, ...]:
+    """접지 화소를 이어진 토막으로 나눈다. 열이 건너뛰거나 높이가 갑자기 바뀌는 곳에서 끊는다."""
+    if len(columns) == 0:
+        return ()
+    # 높이가 한 번에 뛰는 곳은 다른 물건의 바닥이다. 가파른 변은 이웃한 열도 비슷하게 오르내리므로 뛴 곳과 가를 수 있다
+    step = np.abs(np.diff(rows)).astype(float)
+    usual = np.zeros_like(step)
+    if len(step) > 1:
+        n = len(step)
+        pad = np.pad(step, 2, mode="edge")
+        near = np.sort(np.stack([pad[0:n], pad[1 : n + 1], pad[3 : n + 3], pad[4 : n + 4]]), axis=0)  # 양옆 두 칸씩
+        usual = (near[1] + near[2]) / 2  # 중앙값
+    jump = (step > params.max_step_px) & (step > 2 * usual + 1)
+    breaks = (np.diff(columns) > 1) | jump
+    runs = []
+    for part in np.split(np.arange(len(columns)), np.flatnonzero(breaks) + 1):
+        d = distance[part]
+        out = d <= -params.margin_px
+        runs.append(
+            _Run(
+                x0=int(columns[part[0]]),
+                x1=int(columns[part[-1]]),
+                inside=int((d >= params.margin_px).sum()),
+                on_line=int((np.abs(d) < params.margin_px).sum()),
+                outside=int(out.sum()),
+                front=int((out & front[part]).sum()),
+                reach=float(-d[out].min()) if out.any() else 0.0,
+            )
+        )
+    return tuple(runs)
+
+
 def find_blobs(mask: np.ndarray, zone: Zone, params: FloorParams) -> tuple[list[_Blob], float, float]:
     """구역과 겹친 덩어리들, 덩어리가 덮은 구역의 비율, 줄인 비율을 돌려준다."""
     small, scale = _shrink_mask(mask, params.work_width)
@@ -93,6 +175,8 @@ def find_blobs(mask: np.ndarray, zone: Zone, params: FloorParams) -> tuple[list[
     zone_area = int(inside_zone.sum())
     if zone_area == 0:
         return [], 0.0, scale
+    # 열마다 구역의 가장 아래 화소. 접지 화소가 이보다 아래면 카메라 쪽에서 구역 앞에 선 것이다
+    zone_bottom = np.where(inside_zone.any(axis=0), small.shape[0] - 1 - np.argmax(inside_zone[::-1], axis=0), -1)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(_fill_columns(small), connectivity=8)
     overlaps = np.bincount(labels[inside_zone], minlength=count)
     least = max(1.0, params.min_blob_ratio * zone_area)
@@ -105,9 +189,12 @@ def find_blobs(mask: np.ndarray, zone: Zone, params: FloorParams) -> tuple[list[
         part = labels[y0 : y0 + h, x0 : x0 + w] == label
         bottom = y0 + h - 1 - np.argmax(part[::-1], axis=0)  # 열마다 가장 아래 화소의 y
         cut = bottom >= bottom_row
-        steep = (_slopes(bottom.astype(float), params.slope_window) > params.max_slope) & ~cut
+        steep = _side_outline(bottom, x0, (small.shape[1] - 1) / 2, params) & ~cut
         keep = ~cut & ~steep
-        distance = signed_distance(polygon, np.column_stack([x0 + np.flatnonzero(keep), bottom[keep]]))
+        columns, rows = x0 + np.flatnonzero(keep), bottom[keep]
+        # 달라진 화소는 물건의 바닥 선보다 조금 아래까지 번져 있다. 그만큼 올려서 잰다
+        distance = signed_distance(polygon, np.column_stack([columns, rows - params.contact_lift_px]))
+        front = (zone_bottom[columns] >= 0) & (rows > zone_bottom[columns])
         blobs.append(
             _Blob(
                 area=area,
@@ -119,6 +206,7 @@ def find_blobs(mask: np.ndarray, zone: Zone, params: FloorParams) -> tuple[list[
                 inside=int((distance >= params.margin_px).sum()),
                 on_line=int((np.abs(distance) < params.margin_px).sum()),
                 outside=int((distance <= -params.margin_px).sum()),
+                runs=_runs(columns, rows, distance, front, params),
             )
         )
         covered += int(overlaps[label])
@@ -274,7 +362,7 @@ class BottomEdgeJudge:
         if question is Question.SEAT_EMPTY:
             if _is_occupied_seat(zone):
                 return occupied_seat_empty(reference, image, zone, change, self.seat)
-            return self._seat_empty(change)
+            return self._seat_empty(change, zone)
         if not change.changed:
             return Verdict(Value.NORMAL, None, _clear_confidence(change), _unchanged_evidence(zone))
         if change.mask is None:
@@ -287,27 +375,69 @@ class BottomEdgeJudge:
         if _is_occupied_seat(zone):
             return self._moved_out(blobs, covered, scale)
         if zone.kind is ZoneKind.HOME:
-            return self._over_line(blobs, covered, scale)
+            return self._over_line(blobs, covered, scale, zone)
         return self._floor_inside(blobs, covered, scale)
 
     # ---- 질문별 규칙 ----
 
-    def _seat_empty(self, change: Change) -> Verdict:
-        """지정석의 기준은 빈 바닥이다. 달라지지 않았으면 비었고, 달라졌으면 무언가 있다."""
+    def _seat_empty(self, change: Change, zone: Zone) -> Verdict:
+        """지정석의 기준은 빈 바닥이다. 달라지지 않았으면 비었다.
+
+        달라졌어도 달라진 덩어리의 바닥이 모두 자리에서 떨어진 곳에 있으면, 다른 물건이 화면에서만 자리를 가린 것이므로 비었다.
+        """
         evidence = {"score": round(change.score, 4)}
         if not change.changed:
             return Verdict(Value.EMPTY_HOME, None, _clear_confidence(change), {**evidence, "note": "빈 바닥과 같다"})
-        return Verdict(Value.NORMAL, None, round(0.5 + 0.5 * min(1.0, change.score), 3), {**evidence, "note": "빈 바닥과 다르다"})
+        present = Verdict(Value.NORMAL, None, round(0.5 + 0.5 * min(1.0, change.score), 3), {**evidence, "note": "빈 바닥과 다르다"})
+        if change.mask is None:
+            return present
+        blobs, covered, scale = find_blobs(change.mask, zone, self.params)
+        view = self._seat_view(blobs, zone, scale)
+        if not view.away or view.cross or view.front or view.seated or view.line or view.cut:
+            return present
+        blob = max((b for b, _ in view.away), key=lambda b: b.overlap)
+        evidence.update({"blobs": len(blobs), "covered": round(covered, 3), **_describe(blob, scale), "occluding": True})
+        if covered > self.params.max_occluded_ratio:
+            evidence["note"] = "가림: 자리 밖에 선 물건이 자리를 많이 가려 바닥을 볼 수 없다"
+            return Verdict(Value.UNSEEN, UnseenReason.OCCLUDED, None, evidence)
+        evidence["note"] = "가림: 물건은 자리에서 떨어진 곳에 서 있고 화면에서만 자리를 가린다. 자리는 비었다"
+        return Verdict(Value.EMPTY_HOME, None, round(1.0 - covered, 3), evidence)
+
+    def _seat_view(self, blobs: list[_Blob], zone: Zone, scale: float) -> _SeatView:
+        """지정석에 걸친 덩어리들의 토막을 뜻에 따라 나눈다."""
+        p = self.params
+        size = float(np.sqrt(polygon_area(zone.polygon))) * scale  # 구역의 크기(넓이의 제곱근, 계산 크기의 화소)
+        view = _SeatView([], [], [], [], [], [b for b in blobs if b.cut >= max(1, p.min_cut_ratio * b.edge)])
+        for blob in blobs:
+            for run in blob.runs:
+                if run.inside >= p.min_contact_px:
+                    view.seated.append((blob, run))
+                    if run.outside >= p.min_cross_px:
+                        view.cross.append((blob, run))
+                elif run.front >= p.min_contact_px and run.reach <= p.max_reach_ratio * size:
+                    view.front.append((blob, run))
+                elif run.on_line >= p.min_contact_px:
+                    view.line.append((blob, run))
+                elif run.outside >= p.min_contact_px:
+                    view.away.append((blob, run))
+        return view
 
     def _floor_inside(self, blobs: list[_Blob], covered: float, scale: float) -> Verdict:
         """비워 둘 곳: 물건의 바닥이 조금이라도 들어와 있는가."""
         p = self.params
         base = {"blobs": len(blobs), "covered": round(covered, 3)}
-        entered = [b for b in blobs if b.inside >= p.min_contact_px and b.ratio(b.inside) >= p.min_inside_ratio]
+        runs = [(blob, run) for blob in blobs for run in blob.runs]
+
+        def told(pairs, note: str, **more) -> dict:
+            blob, run = pairs[0]
+            return {**base, **_describe(blob, scale), "run": _describe_run(run), **more, "note": note}
+
+        # 토막 하나라도 안에 닿았으면 들어온 것이다. 덩어리 전체의 비율로 보면 화면에서 붙은 다른 물건의 바닥에 묻힌다
+        entered = sorted((pair for pair in runs if pair[1].inside >= p.min_contact_px), key=lambda pair: -pair[1].inside)
         if entered:
-            blob = max(entered, key=lambda b: b.ratio(b.inside))
-            evidence = {**base, **_describe(blob, scale), "note": "물건의 바닥이 구역 안에 있다"}
-            return Verdict(Value.OBJECT_PRESENT, None, round(0.5 + 0.5 * blob.ratio(blob.inside), 3), evidence)
+            run = entered[0][1]
+            evidence = told(entered, "물건의 바닥이 구역 안에 있다")
+            return Verdict(Value.OBJECT_PRESENT, None, round(0.5 + 0.5 * run.inside / run.size, 3), evidence)
         if not blobs:
             return Verdict(Value.UNSEEN, UnseenReason.UNDECIDED, None, {**base, "note": "달라졌지만 덩어리를 이루지 않는다"})
         cut = [b for b in blobs if b.cut >= max(1, p.min_cut_ratio * b.edge)]
@@ -315,53 +445,64 @@ class BottomEdgeJudge:
             blob = max(cut, key=lambda b: b.overlap)
             evidence = {**base, **_describe(blob, scale), "cut": True, "note": "덩어리가 사진 아래에서 잘려 바닥을 볼 수 없다"}
             return Verdict(Value.UNSEEN, UnseenReason.OCCLUDED, None, evidence)
-        # 안이라고 하기엔 모자라지만 선 위의 화소까지 치면 들어온 것일 수 있는 덩어리, 접지 화소가 남지 않은 덩어리
-        vague = [
-            b
-            for b in blobs
-            if b.contact < p.min_contact_px
-            or (b.inside + b.on_line >= p.min_contact_px and b.ratio(b.inside + b.on_line) >= p.min_inside_ratio)
-        ]
-        if vague:
-            blob = max(vague, key=lambda b: b.overlap)
-            evidence = {**base, **_describe(blob, scale), "note": "바닥이 구역 선에 걸려 안인지 밖인지 가를 수 없다"}
+        # 선 위에만 닿은 토막: 선에 걸친 바닥이거나, 바닥과 색이 비슷한 물건이 선을 가린 자국이다. 어느 쪽인지 알 수 없다
+        on_line = sorted((pair for pair in runs if pair[1].on_line >= p.min_contact_px), key=lambda pair: -pair[1].on_line)
+        if on_line:
+            evidence = told(on_line, "바닥이 구역 선에 걸려 안인지 밖인지 가를 수 없다")
             return Verdict(Value.UNSEEN, UnseenReason.UNDECIDED, None, evidence)
-        blob = max(blobs, key=lambda b: b.overlap)
-        evidence = {**base, **_describe(blob, scale), "occluding": True}
+        outside = sorted((pair for pair in runs if pair[1].outside >= p.min_contact_px), key=lambda pair: -pair[1].outside)
+        if not outside:
+            blob = max(blobs, key=lambda b: b.overlap)
+            evidence = {**base, **_describe(blob, scale), "note": "바닥에 닿은 곳을 찾지 못했다"}
+            return Verdict(Value.UNSEEN, UnseenReason.UNDECIDED, None, evidence)
+        evidence = told(outside, "", occluding=True)
         if covered > p.max_occluded_ratio:
             evidence["note"] = "가림: 구역 밖에 선 물건이 구역을 많이 가려 바닥을 볼 수 없다"
             return Verdict(Value.UNSEEN, UnseenReason.OCCLUDED, None, evidence)
         evidence["note"] = "가림: 물건은 구역 밖에 서 있고 화면에서만 구역을 가린다"
-        confidence = min(b.ratio(b.outside) for b in blobs)
-        return Verdict(Value.NORMAL, None, round(0.5 + 0.5 * confidence, 3), evidence)
+        return Verdict(Value.NORMAL, None, round(1.0 - covered, 3), evidence)
 
-    def _over_line(self, blobs: list[_Blob], covered: float, scale: float) -> Verdict:
+    def _over_line(self, blobs: list[_Blob], covered: float, scale: float, zone: Zone) -> Verdict:
         """지정석: 놓인 물건의 바닥이 선 밖으로 나가 있는가."""
         p = self.params
         base = {"blobs": len(blobs), "covered": round(covered, 3)}
         if not blobs:
             return Verdict(Value.UNSEEN, UnseenReason.UNDECIDED, None, {**base, "note": "달라졌지만 덩어리를 이루지 않는다"})
+        view = self._seat_view(blobs, zone, scale)
 
-        # 바닥이 선 밖에 충분히 나간 덩어리가 하나라도 있으면 선 걸침이다. 자리 앞에 선 다른 물건과는 가르지 못한다.
-        out = [b for b in blobs if b.outside >= p.min_contact_px and b.ratio(b.outside) >= p.min_outside_ratio]
-        if out:
-            blob = max(out, key=lambda b: b.ratio(b.outside))
-            evidence = {**base, **_describe(blob, scale), "note": "물건의 바닥이 선 밖으로 나가 있다"}
-            return Verdict(Value.OVER_LINE, None, round(0.5 + 0.5 * blob.ratio(blob.outside), 3), evidence)
-        cut = [b for b in blobs if b.cut >= max(1, p.min_cut_ratio * b.edge)]
-        if cut:
-            blob = max(cut, key=lambda b: b.overlap)
+        def told(pairs, note: str, **more) -> dict:
+            blob, run = max(pairs, key=lambda pair: pair[1].size)
+            return {**base, **_describe(blob, scale), "run": _describe_run(run), **more, "note": note}
+
+        if view.cross:  # 한 물건의 바닥 선이 선 안에서 밖으로 이어진다
+            blob, run = max(view.cross, key=lambda pair: pair[1].outside)
+            evidence = {**base, **_describe(blob, scale), "run": _describe_run(run), "note": "물건의 바닥이 선 안에서 밖으로 이어져 있다"}
+            return Verdict(Value.OVER_LINE, None, round(0.5 + 0.5 * min(1.0, run.outside / max(run.inside, 1)), 3), evidence)
+        if view.front:
+            # 선 바로 앞(카메라 쪽)에 붙은 바닥이고 그 위로 몸이 자리를 덮는다: 앞으로 밀려 나온 물건이다.
+            # 자리 바로 앞에 붙여 세운 다른 물건과는 가르지 못한다
+            evidence = told(view.front, "물건의 바닥이 자리 앞쪽 선 밖에 나와 있다")
+            return Verdict(Value.OVER_LINE, None, 0.75, evidence)
+        if view.cut:
+            blob = max(view.cut, key=lambda b: b.overlap)
             evidence = {**base, **_describe(blob, scale), "cut": True, "note": "덩어리가 사진 아래에서 잘려 바닥을 볼 수 없다"}
             return Verdict(Value.UNSEEN, UnseenReason.OCCLUDED, None, evidence)
-        seated = [b for b in blobs if b.inside + b.on_line >= p.min_contact_px]
-        if not seated:
-            blob = max(blobs, key=lambda b: b.overlap)
-            evidence = {**base, **_describe(blob, scale), "note": "바닥에 닿은 곳을 찾지 못했다"}
+        if view.seated:
+            blob, run = max(view.seated, key=lambda pair: pair[1].inside)
+            evidence = {**base, **_describe(blob, scale), "run": _describe_run(run), "note": "물건의 바닥이 선 안에 있다"}
+            return Verdict(Value.NORMAL, None, round(run.inside / run.size, 3), evidence)
+        if view.line:
+            # 바닥과 색이 비슷한 물건은 선을 가린 곳만 달라져 보인다. 바닥이 어디에 닿았는지는 알 수 없다
+            evidence = told(view.line, "달라진 곳이 선 위뿐이라 바닥이 안인지 밖인지 가를 수 없다")
             return Verdict(Value.UNSEEN, UnseenReason.UNDECIDED, None, evidence)
-        blob = max(seated, key=lambda b: b.overlap)
-        evidence = {**base, **_describe(blob, scale), "note": "물건의 바닥이 선 안에 있다"}
-        return Verdict(Value.NORMAL, None, round(1.0 - 0.5 * blob.ratio(blob.outside), 3), evidence)
-
+        if view.away:
+            evidence = told(view.away, "가림: 물건은 자리에서 떨어진 곳에 서 있고 화면에서만 자리를 가린다", occluding=True)
+            if covered > p.max_occluded_ratio:
+                return Verdict(Value.UNSEEN, UnseenReason.OCCLUDED, None, evidence)
+            return Verdict(Value.NORMAL, None, round(1.0 - covered, 3), evidence)
+        blob = max(blobs, key=lambda b: b.overlap)
+        evidence = {**base, **_describe(blob, scale), "note": "바닥에 닿은 곳을 찾지 못했다"}
+        return Verdict(Value.UNSEEN, UnseenReason.UNDECIDED, None, evidence)
 
     def _moved_out(self, blobs: list[_Blob], covered: float, scale: float) -> Verdict:
         """기준 사진에서 물건이 놓여 있던 지정석이 달라졌고 비지는 않았다: 물건이 선 밖으로 밀려났는가.
@@ -446,6 +587,11 @@ def _clear_confidence(change: Change) -> float:
     return round(1.0 - min(1.0, change.score), 3)
 
 
+def _describe_run(run: _Run) -> dict:
+    """판정의 근거가 된 토막. 화소 수는 계산 크기의 것이다."""
+    return {"inside": run.inside, "on_line": run.on_line, "outside": run.outside, "front": run.front, "reach": round(run.reach, 1)}
+
+
 def _describe(blob: _Blob, scale: float) -> dict:
     """사람이 결과를 믿을 근거. 좌표와 넓이는 원래 사진의 화소로 되돌린다."""
     back = 1.0 / scale
@@ -457,6 +603,7 @@ def _describe(blob: _Blob, scale: float) -> dict:
         "edge_px": blob.edge,
         "steep_px": blob.steep,
         "cut_px": blob.cut,
+        "runs": len(blob.runs),
         "blob_area": round(blob.area * back * back),
         "blob_box": [round(v * back) for v in blob.box],
     }

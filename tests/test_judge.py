@@ -76,8 +76,13 @@ def test_blob_standing_in_front_only_occludes_the_zone():
 
 
 def test_leaning_side_outline_is_not_taken_for_floor_contact():
-    """옆에 선 키 큰 물건의 기운 윤곽은 구역 안을 지나가도 바닥에 닿은 곳이 아니다."""
-    leaning = [(190, 240), (240, 240), (300, 110), (250, 110)]
+    """옆에 선 키 큰 물건의 기운 윤곽은 구역 안을 지나가도 바닥에 닿은 곳이 아니다.
+
+    세로 모서리는 화면 가운데에서 멀어지는 쪽으로 기운다. 그래서 화면 오른쪽에 선 물건이 오른쪽으로 기운 모양으로 그린다.
+    (처음에는 왼쪽에 서서 가운데로 기운 모양이었다. 기운 방향으로 옆 윤곽과 바닥의 옆 변을 가르게 규칙을 바꾸면서
+    실제 카메라에서 나올 수 있는 모양으로 고쳤다. 가운데로 기운 경계는 아래 시험에서 본다.)
+    """
+    leaning = [(330, 240), (380, 240), (460, 110), (410, 110)]
     verdict = ask(drawn(leaning))
     assert verdict.value is Value.NORMAL and verdict.evidence["occluding"] is True
     assert verdict.evidence["steep_px"] > 20
@@ -85,6 +90,13 @@ def test_leaning_side_outline_is_not_taken_for_floor_contact():
     naive = BottomEdgeJudge(replace(FloorParams(), max_slope=float("inf")))
     assert ask(drawn(leaning), judge=naive).value is Value.OBJECT_PRESENT
 
+
+def test_steep_edge_rising_toward_the_center_is_floor_contact():
+    """위로 갈수록 화면 가운데로 다가오는 경계는 가팔라도 바닥에 닿은 선(물건의 옆 변)이다. 세로 모서리는 그쪽으로 기울 수 없다."""
+    toward_center = [(190, 240), (240, 240), (300, 110), (250, 110)]
+    verdict = ask(drawn(toward_center))
+    assert verdict.value is Value.OBJECT_PRESENT
+    assert verdict.evidence["steep_px"] == 0
 
 def test_blob_resting_on_the_line_is_undecided():
     verdict = ask(drawn(block(300, 160, 340, 221)))
