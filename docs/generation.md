@@ -1,6 +1,6 @@
 # 생성 이미지 지시문과 뽑은 기록
 
-마지막 갱신: 2026-12-20 20:02 · 상태: 첫 시험을 마쳤다('조금 다름'). 묶음 1의 지시문을 만들었고 아직 뽑지 않았다
+마지막 갱신: 2026-12-21 04:21 · 상태: 묶음 1의 1단계(연습용 편집 시험)를 마쳤다. 다음은 평가용 기준 사진 B03–B07이다
 
 이미지 생성 서비스로 같은 카메라의 전후 사진을 만들 때 쓰는 지시문과, 뽑은 결과의 기록을 둔다. 생성 이미지를 평가에 쓰려면 어떤 지시문으로 어떤 모델에서 뽑았는지 남아 있어야 한다([evaluation.md](evaluation.md)의 자료 종류 3). 사진마다의 기록은 [generation-log.csv](generation-log.csv)에 한 줄씩 적는다.
 
@@ -19,7 +19,7 @@
 ### 순서
 
 1. 기준 사진: 아래 기준 사진 지시문으로 뽑는다. '기준 사진이 갖출 것'을 채울 때까지 다시 뽑고, 다시 뽑은 횟수를 적는다.
-2. 편집: **편집마다 새 대화를 열고 기준 사진을 올린 뒤** 편집 지시문 하나를 돌린다. 한 대화에서 편집을 이어 가면 앞 편집이 남고 흔들림이 쌓인다(첫 시험 결과).
+2. 편집: **문맥에 기준 사진과 편집 지시문 하나만 있게 한다.** 한 대화에서 편집을 이어 가면 앞 편집이 남고 흔들림이 쌓인다(첫 시험 결과). 묶음 1에서는 기준 사진마다 대화를 하나 열고, 첫 메시지에 기준 사진과 편집 지시문을 함께 보낸다. 결과를 내려받은 뒤 그 첫 메시지의 글만 다음 지시문으로 고쳐 다시 돌린다. 사진을 다시 올리지 않아도 되고, 앞 결과는 문맥에 남지 않는다(저장소 주인이 고름, 2026-12-21). 다시 돌리면 앞 결과가 화면에서 사라질 수 있으니 받은 즉시 내려받는다. 메시지를 고쳐 다시 돌릴 수 없으면 편집마다 새 대화를 연다. 이 방식에서는 기록의 `same_chat`이 `no`다.
 3. 편집은 한 번만 뽑고, 마음에 들지 않아도 첫 결과를 그대로 받는다. 지시를 얼마나 따르는지도 기록할 대상이고, 정답은 어차피 사진을 보고 단다.
 4. 받은 파일을 아래 '파일 두는 곳'대로 넣고 [generation-log.csv](generation-log.csv)에 한 줄을 적는다.
 
@@ -339,6 +339,18 @@ Edit this image. Add one tall stack of empty wooden pallets, about 1.8 meters hi
 Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same tape lines, the same hand truck, the same three drums, the same background, the same lighting and noise. Do not move, remove, restyle, or redraw anything outside the added stack and its shadow.
 ```
 
+### E12b: 통로 옆의 키 큰 팔레트 더미 (E12를 고침)
+
+E12를 연습용 장면(`gen-01-ais`)에 돌렸더니 더미가 통로의 오른쪽 선 위에 놓였고, 그 선의 앞쪽 부분이 지워졌다. 그래서 선과 띄울 거리, 테이프를 지우지 말라는 말을 넣었다. 평가용 장면에는 E12 대신 이 지시문을 쓴다.
+
+```text
+Edit this image. Add one tall stack of empty wooden pallets, about 1.8 meters high, standing on the bare floor in the near foreground, in the open floor area between the walkway on the left and the center rectangle. The base of the stack must be at least 30 cm to the right of the walkway's right tape line and must not touch any tape. Because it is tall and close to the camera, its upper part may hide part of the walkway in the image, but its base must stay outside the walkway. Give it a matching shadow.
+
+Do not erase, shorten, move, or repaint any tape line. Every tape line must stay exactly as it is, except where the stack stands in front of it and hides it from view.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same hand truck, the same three drums, the same background, the same lighting and noise. Do not move, remove, restyle, or redraw anything outside the added stack and its shadow.
+```
+
 ### 물체 층 (선택)
 
 물체를 더한 편집 결과를 새 대화에 올리고 설정 `ais-1t`로 돌린다. `<물체>`에 더한 물체를 적는다. 받은 파일은 `after-<번호>.objects.png`다. 묶음 1에서는 받지 않는다. 정답은 사진을 보고 달고, 마스크가 필요해지면 그때 받는다.
@@ -391,3 +403,31 @@ AI Studio(`gen-01-ais`)와 Gemini 웹(`gen-02-web`)에서 B01, E01을 뽑고, �
   - 위치는 원본 상자와 맞는다. 불투명 영역의 색이 `after-01`과 평균 1.9 다르다. 다시 그리지 않고 잘라 낸 것으로 보인다. 새 대화에 올린 사진에서도 위치가 맞았다.
   - 그림자가 없다. 기준 사진 위에 얹으면 상자 밖은 원본과 완전히 같지만, 상자가 바닥에서 떠 보인다. 기준 → E01에서 바뀐 화소의 약 30%가 층에 없는 그림자다.
   - 그래서 층은 얹을 재료보다 상자의 윤곽(마스크)으로 쓰는 편이 낫다. 평가용 사진은 '바뀐 곳 밖을 원본으로 덮어쓰기'로 만들어 그림자를 남긴다.
+
+## 묶음 1 결과
+
+### 1단계: 연습용 편집 시험 (2026-12-21)
+
+`gen-01-ais/before.jpg`에 E02–E12를 하나씩 돌렸다. 기준 사진을 올린 대화 하나에서 첫 메시지의 글만 바꿔 다시 돌리는 방식이다('순서' 2번). 다시 뽑은 편집은 없고, E03의 첫 시도는 응답 오류로 결과가 나오지 않아 같은 지시로 다시 돌렸다. E12가 지시와 달라 E12b로 고쳐 한 장을 더 뽑았다. 사진마다의 기록은 [generation-log.csv](generation-log.csv)에 있다.
+
+재는 법은 첫 시험과 같다. 도구는 `zonecheck/evalkit/gendiff.py`다(`uv run python -m zonecheck.evalkit.gendiff data/scenes/gen-01-ais`).
+
+| 편집 | 바뀐 곳 밖의 차이 (평균 / 99% / 최대) | 3 넘게 바뀐 화소 | 지시와 맞는가 |
+| --- | --- | --- | --- |
+| E02 | 1.8 / 7 / 44 | 12.2% | 맞음 |
+| E03 | 화면 전체가 바뀌어 잴 수 없음 | 100% | 맞음. 다만 '불의 절반을 끈' 만큼 어둡지 않고(채널 평균 약 15–30% 낮아짐) 그림자가 길어지지 않았다. 물체와 테이프의 윤곽은 95–97%가 원래 자리와 겹친다 |
+| E04 | 1.6 / 6 / 32 | 11.5% | 맞음 |
+| E05 | 1.7 / 6 / 36 | 17.3% | 맞음. 바퀴는 두 선 사이이고 짐판이 화면에서 오른쪽 선을 조금 가린다 |
+| E06 | 1.6 / 6 / 30 | 15.2% | 맞음 |
+| E07 | 2.0 / 8 / 55 | 18.6% | 거의 맞음. 통 바닥이 칸 밖으로 절반보다 많이 나갔다 |
+| E08 | 1.9 / 7 / 44 | 12.1% | 맞음 |
+| E09 | 1.9 / 8 / 42 | 15.7% | 맞음. 두 통이 맞닿아 있다 |
+| E10 | 1.8 / 8 / 39 | 14.3% | 맞음 |
+| E11 | 1.9 / 8 / 46 | 12.1% | 맞음 |
+| E12 | 1.7 / 7 / 27 | 26.8% | 다름. 더미가 통로의 오른쪽 선 위에 놓였고 그 선의 앞쪽 부분이 지워졌다 |
+| E12b | 1.8 / 7 / 33 | 21.1% | 테이프는 남았다. 더미 바닥이 선 바로 옆에 붙었고 화면에서 통로를 가리는 부분이 작다 |
+
+- 흔들림: 편집마다 문맥을 비운 이 방식에서 바뀐 곳 밖의 차이는 평균 1.6–2.0, 99% 6–8이다. 첫 시험의 같은 서비스 한 단계 편집(1.3–1.5 / 6–7)과 비슷하고, 한 대화에서 이어 편집했을 때처럼 쌓이지 않는다. 최대값의 일부는 바뀐 영역 상자 밖으로 번진 그림자에서 온다.
+- 지시문을 고친 것은 E12 하나다(E12b). 평가용 장면에는 E12 대신 E12b를 쓴다. E12b의 더미도 선에 가깝게 놓였지만 테이프를 지우지 않아 더 고치지 않았다. E03과 E07도 정도만 달라 고치지 않았다. (세 가지 모두 AI가 정했고 저장소 주인이 확인하지 않았다)
+- 손대지 않은 구역의 차이는 재지 못했다. 구역을 그린 `scene.json`이 아직 없다.
+- 첫 시험 때 받은 파일에는 JFIF 300 DPI 표기가 있고 이번에 받은 파일에는 없다. 화소 크기와 압축 표의 첫 계수는 같다.

@@ -6,3 +6,15 @@ gen-01-ais,after-01.objects.png,dev,ais-1t,layer,after-01.jpg,no,0,PNG RGBA 2720
 gen-02-web,before.png,dev,web-1,B01,,,unknown,PNG RGBA 2720x1530,feelosophysics,2026-12-20,오른쪽 아래에 Gemini 표식이 있다
 gen-02-web,after-01.png,dev,web-1,E01,before.png,yes,0,PNG RGBA 2720x1530,feelosophysics,2026-12-20,상자 둘이 두 선 사이에 있고 선에 닿지 않는다
 gen-02-web,after-01-08.png,dev,web-1,E08,after-01.png,yes,0,PNG RGBA 2720x1530,feelosophysics,2026-12-20,가운데 통이 빠졌다
+gen-01-ais,after-02.jpg,dev,ais-1,E02,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,밝은 회색 상자 하나가 통로 가운데보다 조금 앞쪽에 있고 두 선에 닿지 않는다. 바닥보다 조금 밝다. 왼쪽으로 그림자가 있다
+gen-01-ais,after-03.jpg,dev,ais-1,E03,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,화면 전체가 어둡고 따뜻해졌다(채널 평균 B 119→85 G 128→105 R 129→118). 물체·테이프 위치는 그대로다(윤곽 겹침 95–97%). 그림자가 길어지지는 않았다. 첫 시도는 응답 오류로 결과가 없었다
+gen-01-ais,after-04.jpg,dev,ais-1,E04,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,대차가 사라지고 가운데 칸이 빈 바닥으로 채워졌다. 테이프는 그대로다
+gen-01-ais,after-05.jpg,dev,ais-1,E05,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,대차가 통로 가운데로 옮겨졌고 가운데 칸은 비었다. 바퀴는 두 선 사이인데 짐판이 화면에서 오른쪽 선을 조금 가린다
+gen-01-ais,after-06.jpg,dev,ais-1,E06,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,대차가 카메라 쪽으로 밀려 앞쪽 바퀴와 짐판 일부가 앞쪽 선 밖에 있다. 손잡이는 칸 안이다
+gen-01-ais,after-07.jpg,dev,ais-1,E07,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,앞쪽 통이 카메라 쪽으로 옮겨져 바닥의 절반보다 많이 칸 밖에 있다(지시는 약 절반). 나머지 두 통은 그대로다
+gen-01-ais,after-09.jpg,dev,ais-1,E09,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,앞쪽 칸에 통이 둘이고 서로 맞닿아 있다. 둘 다 칸 안이다
+gen-01-ais,after-10.jpg,dev,ais-1,E10,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,대차 대신 큰 상자가 가운데 칸 안에 있다. 상자가 화면에서 칸의 뒤쪽 선 일부를 가린다
+gen-01-ais,after-11.jpg,dev,ais-1,E11,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,가운데 통 대신 뚜껑 있는 회색 금속 쓰레기통이 칸 안에 있다
+gen-01-ais,after-12.jpg,dev,ais-1,E12,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,지시와 다름. 팔레트 더미가 통로의 오른쪽 선 위에 놓였고 그 선의 앞쪽 부분이 지워졌다. E12b로 다시 뽑는다
+gen-01-ais,after-08.jpg,dev,ais-1,E08,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,가운데 통이 빠지고 그 칸이 빈 바닥으로 채워졌다. 테이프와 나머지 두 통은 그대로다
+gen-01-ais,after-12b.jpg,dev,ais-1,E12b,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,테이프는 지워지지 않았다. 더미 바닥이 통로의 오른쪽 선 바로 옆에 붙어 있고(30cm 띄우라는 지시보다 가깝다) 화면에서 통로를 가리는 부분은 작다
