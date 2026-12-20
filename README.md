@@ -60,16 +60,16 @@ uv run pytest -q                                               # 코드 시험 (
 uv run python -m zonecheck.evalkit --split practice --count 40 # 합성 장면 40개로 판정 재기
 ```
 
-화면 시연에는 연습용 사진이 필요합니다. 사진은 저장소에 넣지 않고 따로 전달합니다. 사진을 받았다면 동봉된 `안내.md`의 순서대로 띄웁니다. 요약하면 아래와 같습니다.
+화면 시연에는 연습용 사진이 필요합니다. 사진은 저장소에 넣지 않고 따로 전달합니다. 받은 압축 파일의 `data/` 폴더를 저장소 폴더에 그대로 옮긴 뒤 아래를 칩니다.
 
 ```bash
-uv run python runs/bundles/gen-01-story2/make_bundle.py
+uv run python tools/demo/make_bundle.py     # 사진으로 5분 간격 24장 묶음을 만든다
 uv run python -m zonecheck serve --bundle runs/bundles/gen-01-story2 --speed 300 --data runs/demo-1 --port 8770
-# 다른 터미널에서
-uv run python runs/bundles/gen-01-story2/register_zones.py http://127.0.0.1:8770
+# 다른 터미널에서. 구역을 화면에서 직접 그려 보려면 건너뛴다
+uv run python tools/demo/register_zones.py http://127.0.0.1:8770
 ```
 
-그다음 브라우저에서 http://127.0.0.1:8770 을 엽니다.
+그다음 브라우저에서 http://127.0.0.1:8770 을 엽니다. 처음부터 다시 보려면 서버를 끄고 `--data` 폴더 이름을 바꿔 띄웁니다.
 
 ## 더 알아보기
 
