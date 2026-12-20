@@ -1,6 +1,6 @@
 # 01. 기능 명세서 (Functional Specification)
 
-- **문서 버전:** v1.2 (`Q1`~`Q28` 반영)
+- **문서 버전:** v1.3 (`Q1`~`Q40` 반영)
 - **상위 문서:** [`./README.md`](./README.md) · [`../mvp_spec_v1.md`](../mvp_spec_v1.md)
 
 ---
@@ -42,7 +42,7 @@
 
 ### F-03. 구역 · 바닥 4점 Homography 보정 설정 (`P0`)
 - **목적:** 카메라 기준 이미지 위에 다각형 경계, 규칙 유형, 실측 안전 마진(`cm`), 4점 Homography 보정값을 설정한다.
-- **입력:** 기준 이미지, 다각형 꼭짓점 배열(최소 3점), `rule_type`(`KEEP_IN`/`KEEP_OUT`/`ABSENCE_WATCH`), `safety_margin_cm` `[검증 필요]`, `boundary_tolerance_cm`, `check_interval_sec`(`30s`/`300s` `[임시 프리셋]`), `cooldown_sec`(`600s` `[임시 프리셋]`, 우선 구역 `0` 허용), `allow_auto_resolve`, 4점 이미지 좌표 + 실측 가로/세로 `cm`.
+- **입력:** 기준 이미지, 다각형 꼭짓점 배열(최소 3점), `rule_type`(`KEEP_IN`/`KEEP_OUT`/`ABSENCE_WATCH`), `safety_margin_cm`(임시 프리셋 `50cm`, 실측 규정 `[검증 필요]`), `boundary_tolerance_cm`(임시 `10cm`), `check_interval_sec`(`30s`/`300s` `[임시 프리셋]`), `cooldown_sec`(우선 `0s` / 일반 `600s` `[임시 프리셋]`), `allow_auto_resolve`, 4점 이미지 좌표 + 실측 가로/세로 `cm`.
 - **처리 규칙:**
   - 자기교차 다각형, 음수 마진, 0/음수 실측 길이는 저장/상신 단계에서 `422` 차단한다.
   - 4점 Homography가 유효하면 역변환 오차 미리보기를 보여 주고, 미보정 시 저장은 가능하되 `calibration_missing=true` 경고 배지를 상시 노출한다(`Q17`).
@@ -53,10 +53,10 @@
 - **목적:** 관리자가 사업장별 중요 물체를 등록·검수하고 영역·중요도·수량·확인 주기를 지정한다.
 - **입력:**
   - `P0` 수동 등록: `bbox`/다각형, 물체명(`label`), `model_class_name`, `importance`, `expected_qty`(수량 감시 시 `>=1`), `allowed_absence_sec`(선택), `check_interval_sec`, 담당자 연결.
-  - `P1` 클릭 세그멘테이션: 기준 이미지 + 클릭 좌표 `(x, y)` → `MobileSAM`/`SAM 2` 경량 계열(`Q18`) 마스크 반환 → *"이게 맞나요?"* 확인(오추출·지연 시 `P0` 수동 보정으로 전환).
-- **처리 규칙 (`Q23`):**
-  - 핵심 필드(위치/다각형, `importance`, `expected_qty`, `model_class_name`, 삭제) 변경 → **`F-15`(`OBJECT_CHANGE`, `MANDATORY`)**.
-  - 사소한 메모/설명 필드 변경 → **즉시 반영 + 결재선 사후 통보(`NOTIFY_ONLY`)** (`[검증 필요]`: 경계 필드 최종 목록 확정).
+  - `P1` 클릭 세그멘테이션: 기준 이미지 + 클릭 좌표 `(x, y)` → **`MobileSAM`**(`Q39`, CPU 친화) 마스크 반환 → *"이게 맞나요?"* 확인(오추출·지연 시 `P0` 수동 보정으로 전환).
+- **처리 규칙 (`Q23` · `Q32`):**
+  - **`MANDATORY`(필수 결재):** 섹터/구역 다각형, 규칙/마진/보정, 카메라 추가·삭제·스트림 변경, `object_profiles` 핵심(위치/마스크/클래스/중요도/기준수량/허용부재/주기), **`zone_schedules`**, **`notification_policies`**, **`assignments`** 변경 전부.
+  - **`NOTIFY_ONLY`(즉시 반영 + 사후 통보, `version` 미증가):** `memo`/설명·소폭 표시명 수정(`memo_updated_at` 분리로 대기 중 결재 건의 `target_version` 충돌 방지), 교육 이력(`F-11`), 경미 `'주의'`/`'확인 필요'` 조치.
 - **수용 기준:** 모델이 자동으로 관리 대상을 확정 저장하는 경로가 없으며, 세그멘테이션 실패 시 수동 폴리곤 저장 가능.
 
 ### F-05. 탐지 · 3상태 분류 · 구역 기하 판정 (`P0`)
@@ -70,10 +70,11 @@
 - **수용 기준:** 동일 프레임에 3개 구역이 있어도 탐지 추론은 1회 수행, 원근 때문에 박스 상단만 선 밖으로 나간 케이스에서 접지점이 마진 내이면 `NORMAL`.
 
 ### F-06. 비동기 2단계 원본 재확인 (`P0` / `P2`)
-- **목적:** 저해상도(`640px`) 1차 관측에서 애매/의심으로 분류된 건만 고해상도 원본(`1080p+`)으로 재확인한다(`Q18`).
+- **목적:** 저해상도(`640px`) 1차 관측에서 애매/의심(`0.20~0.60`, `min_box_area_px=400`, `Q35`)으로 분류된 건만 고해상도 원본(`1080p+`)으로 재확인한다(`Q18` · `Q29`).
 - **처리 규칙:**
-  - 1차 결과는 즉시 기록하고, 의심 건은 Redis/Celery 비동기 큐로 재확인 잡을 발행한다(타임아웃 `[임시 프리셋]`: 30초).
-  - `P0`: `Mock NVR`(로컬 원본 프레임 조회) + 규칙 기반 의심 조건.
+  - **`AMBIGUOUS`일 때만 Edge가 `POST /edge/ingest`에 원본(`1080p+`)을 함께 선업로드**해 MinIO에 적재한다(`Q29`, Edge 인바운드 `0` 원칙 유지).
+  - 중앙은 1차 결과를 즉시 기록하고, Redis/Celery 비동기 큐로 재확인 잡을 발행한다(타임아웃 `[임시 프리셋]`: 30초).
+  - `P0`: 적재된 원본(`Mock NVR` 포함) + 규칙 기반 의심 조건.
   - `P2`: 실제 NVR API(NTP·타임존 정합성 검증 필수) + 경량 ML 점수 모델(`quality_features_json` 기반).
   - 원본 조회 실패·타임아웃·재추론 모호 → **`UNVERIFIABLE`** 또는 **`NEEDS_REVIEW`**(절대 `NORMAL` 치환 금지).
 - **수용 기준:** 재확인 중 장애/타임아웃 시 이벤트가 유실되지 않고 `UNVERIFIABLE`로 전환되며 감사 증거에 실패 코드가 남음.
@@ -100,8 +101,8 @@
 - **목적:** `'고위험 알람'`을 대체한 `"안전 알림"` 3단계(`주의`/`확인 필요`/`우선 확인`)로 담당자에게 지연 없이 알린다.
 - **처리 규칙:**
   - 실시간 `'안전 알림'` 발송은 **결재 없이 즉시 수행**한다(`Q23`).
-  - 운영 시간표(`zone_schedules`, `Q21`): 안전 구역 **24h 상시** / 일반 3정5S 구역 **작업 시간만 알림**(비작업 시간은 점검 기록만 저장).
-  - `P0`: 대시보드 SSE 실시간 푸시. `P1`: 외부 채널 플러그인(Slack/Discord/SMTP 등 `[검증 필요]` 1~2종) + 미확인 재알림·상위 승격(`BACKUP→SAFETY_OFFICER→FIELD_MANAGER`).
+  - 운영 시간표(`zone_schedules`, `Q21`·`Q35`): 안전 구역 **24h 상시** / 일반 3정5S 구역 **월~토 `07:00~19:00 KST`만 알림**(비작업 시간은 점검 기록만 저장).
+  - `P0`: 대시보드 SSE 실시간 푸시. `P1`: 외부 채널 플러그인(**`Slack` 웹훅 + `SMTP` 이메일**, `Q39`) + 미확인 재알림·상위 승격(우선 `5m/15m`, 확인 필요 `30m/2h`, `BACKUP→SAFETY_OFFICER→FIELD_MANAGER`).
   - 모든 발송 시도·실패·재시도를 `notification_deliveries`에 기록한다.
 - **수용 기준:** 알림 채널 설정 변경 시 코드 수정 없이 반영, 외부 채널 실패가 이벤트 저장/SSE 푸시를 막지 않음.
 
@@ -111,8 +112,9 @@
   - **`내부 3정5S`(`INTERNAL_5S`)**와 **`법정 참고`(`LEGAL_REF`)** 데이터를 필터 및 집계에서 명확히 분리한다.
   - **`'걸침'`(`BOUNDARY`)**은 위반 건수에서 제외하고 별도 건수로 집계한다(`Q10`).
   - **`INSPECTION_UNAVAILABLE`**은 정상 건수에 합산하지 않는다.
-  - **`당일 종결`** 지표는 당일(KST) `RESOLVED`/`FALSE_POSITIVE` 완료 건만 포함한다(`Q10`).
-  - **공식 확정:** `F-15`(`REPORT_OFFICIAL`, `MANDATORY`) 승인 완료 시 **`approval_snapshots` 불변 스냅샷(SHA-256)**으로 잠그며, 수정은 개정판(`v2`) 신규 결재로만 허용한다(`Q28`).
+  - **`당일 종결`** 탭·지표는 **`resolved_at`(KST `00:00~23:59`)** 기준 완료 건(`RESOLVED`/`FALSE_POSITIVE`)만 포함하고, **발생 추이·타임라인**은 **`captured_at`(KST)** 기준이다(`Q10`·`Q31`).
+  - **핵심 지표 산식 (`Q31`):** `정상률 = 정상 / (총 점검 - 점검 불가 - 걸침)` *(분모 0 → `N/A`)*, **`평균 확인 시간`**(`opened_at → acknowledged_at`)과 **`평균 처리 시간`**(`opened_at → resolved_at`)을 분리 병기한다.
+  - **공식 확정:** `F-15`(`REPORT_OFFICIAL`, `MANDATORY`) 승인 완료 시 **`approval_snapshots` JSON + SHA-256** 불변 스냅샷 + **PDF 변환 동시 저장(`is_pinned`, P1, `Q33`)**으로 잠그며, 수정은 개정판(`v2`) 신규 결재로만 허용한다(`Q28`).
   - CSV 내보내기 시 감사 로그(`REPORT_EXPORT`) 기록 + 법정 점검 미대체 문구 헤더/주석 포함.
 - **수용 기준:** DB 원본 쿼리 합계와 보고서 화면·스냅샷 JSON·CSV 수치가 100% 일치.
 
@@ -123,7 +125,7 @@
 - **수용 기준:** 반복 위반 이벤트 상세 화면에서 관련 교육 이력을 역추적 가능.
 
 ### F-12. 내부(로컬) 소형 LLM 조회 & 설정 초안 (`P1` / `P2`)
-- **목적:** 외부망 전송 없이 로컬 소형 LLM(Gemma 소형 모델 등 `[검증 필요]`, `Q19`)으로 자연어 조회 및 설정 초안 작성을 지원한다.
+- **목적:** 외부망 전송 없이 로컬 소형 LLM(**`Ollama` + `Gemma` 소형 모델**, P1 전 `MockLLMAdapter` 병행, `Q19`·`Q39`)으로 자연어 조회 및 설정 초안 작성을 지원한다.
 - **처리 규칙:**
   - **`F-12a` 조회(`P1`):** 자연어 질문 + 허용 스키마 메타데이터만 로컬 LLM에 전달 → **JSON 조회 계획** 생성(스키마 검증 실패 시 최대 2회 재시도) → 서버 allowlist(테이블/컬럼/연산자/row limit/timeout) 검증 → **PostgreSQL 읽기 전용 계정(`SELECT` 단일 문장)** 실행.
   - **`F-12b` 설정 초안(`P2`):** 자연어 요청 → 섹터/구역/오브젝트 변경 diff JSON 초안 생성 → 미리보기 → **`F-15`(`LLM_CONFIG`, `MANDATORY`, `4-eyes`)** 상신.
@@ -138,9 +140,9 @@
 ### F-14. RBAC · 감사 로그 · 보존 관리 (`P0` / `P1`)
 - **목적:** 최소 권한 접근 제어, 변조 불가 감사 추적, 증거 이미지 보존·정리를 보장한다.
 - **처리 규칙:**
-  - JWT(짧은 만료+리프레시 또는 HttpOnly 보안 쿠키) 인증, 모든 엔드포인트 `role` + `site_id` 검증.
-  - 감사 로그(`audit_logs`): DB 역할 수준에서 `UPDATE`/`DELETE` 권한을 제거해 **append-only** 보장.
-  - 보존기간(`90일` `[임시 프리셋]`): MinIO Lifecycle Rule + 메타 정리 Celery 배치(통계/감사 메타는 유지).
+  - **인증·RBAC·세션 (`Q36`):** 모든 엔드포인트 `role` + `site_id` 검증. JWT(`Access 30분` / `Refresh 7일`), 연속 **`5회` 로그인 실패 시 `15분` 잠금**, 업로드 상한 **이미지 `20MB` / 동영상 `200MB` / JSON `2MB`**.
+  - **감사 로그:** DB 역할 수준에서 `UPDATE`/`DELETE` 권한을 제거해 **append-only** 보장.
+  - **증거 서빙 & 보존 (`Q30`):** MinIO 외부 미노출 + **FastAPI 스트리밍 프록시 단일화**. 기본 보존 **`90일`**(`[임시 프리셋]`), 단 **공식 승인 보고서(`approval_snapshots`) 인용 증빙은 `is_pinned=true`로 파기 제외**. 일반 만료 이미지는 삭제 후 UI에 `보존 만료·파기됨` 플레이스홀더 표시.
   - 얼굴 블러 전처리: 파이프라인 훅만 두고 **MVP 기본 `OFF`**(`Q11`).
 - **수용 기준:** `CC` 쓰기 `403`, `ZONE_ASSIGNEE` 오탐 확정 직접 호출 `403`, 만료 테스트 객체 정상 파기.
 
@@ -149,11 +151,17 @@
 - **입력:** `doc_type`, `target_type`, `target_id`, `target_version`, `title`, `draft_payload_json`, 참조자(선택), 사유.
 - **처리 규칙:**
   - 상신 시 `approval_templates`에서 `(site_id, doc_type, zone_id, importance)` 최적 매칭 후 **`approval_steps` 스냅샷 고정**(`Q24`).
-  - **단계 유형:** `SUBMIT` / `REVIEW`(순차, `P0`) / `FINAL_APPROVE`(`P0`) / `CC`(열람, `P0`) / `AGREE`(병렬·전원 동의, `P1`) / `DELEGATED_FINAL`(전결 조건 충족 시 조기 승인, `P1`).
+  - **기본 결재선 매트릭스 (`Q34`, `[임시 프리셋]`):**
+    - `ACTION_CLOSE` / `FALSE_POSITIVE`: `기안(담당)→검토(SAFETY)→최종(FIELD)` `[24h / 12h 리마인드 / 36h 승격]`
+    - `REPORT_OFFICIAL`: `기안(FIELD)→합의(SAFETY)→최종(SITE_ADMIN)` `[48h / 24h / 72h]` *(P0 순차 처리)*
+    - 설정 7종(`SECTOR`/`OBJECT`/`RULE_CALIB`/`SCHEDULE`/`POLICY`/`CAMERA`/`ASSIGNMENT`): `기안→검토(SAFETY)→최종(FIELD)` `[24h / 12h / 36h]`
+    - `LLM_CONFIG`: `기안→검토(SAFETY)→최종(SITE_ADMIN)` `[24h / 12h / 36h]`
+    - `FIELD_MANAGER` 기안 시 `4-eyes` 준수를 위해 `SITE_ADMIN` 폴백.
+  - **단계 유형:** `SUBMIT` / `REVIEW`(순차, `P0`) / `FINAL_APPROVE`(`P0`) / `CC`(열람, `P0`) / `AGREE`(병렬·전원 동의, `P1`) / `DELEGATED_FINAL`(전결, **`eval` 금지 안전 JSON DSL**: `doc_type`/`alert_level`/`importance`/`is_priority_safety` + `eq`/`in`/`and`/`or`, `Q33`).
   - **`4-eyes` 강제(`Q27`):** `requester_id == actor_id`인 승인·전결·대결을 서버에서 무조건 `403` 차단.
   - **반려·회수·재상신(`Q26`):** 반려 시 사유 필수(빈 문자열 거부), 회수는 모든 결재 단계가 미처리(`WAITING`/`PENDING`)일 때만 가능, 재상신은 `previous_request_id`와 `revision_no + 1` 연결.
-  - **대결·에스컬레이션(`P1`, `Q26`):** `approval_delegations` 기간 유효 검증 후 `delegated_from_user_id` + `acted_by_user_id` 이중 기록. 미결 `due_at` 초과 시 리마인드 및 상위 결재자 자동 승격(**자동 승인 절대 금지**).
-  - **낙관적 락 & 불변 스냅샷(`Q25`·`Q28`):** 최종 승인 시 `target_version` 일치 검증 후 트랜잭션 내에서 운영본 반영 + `approval_snapshots`(`snapshot_json` + `sha256_hash`) 생성. 충돌 시 `409 Conflict` 반환.
+  - **대결·에스컬레이션(`P1`, `Q26`·`Q33`):** `approval_delegations` 기간 유효 검증 후 이중 기록. 미결 `due_at` 초과 시 원 행을 **`status='ESCALATED'`**로 보존하고 상위 결재자용 **새 행 추가**(**자동 승인 절대 금지**).
+  - **낙관적 락 & 불변 스냅샷(`Q25`·`Q28`·`Q33`):** 최종 승인 시 `target_version` 일치 검증 후 트랜잭션 내에서 운영본 반영 + `approval_snapshots`(`JSON + SHA-256`, 공식 보고서는 PDF 동시 저장 P1) 생성. 충돌 시 `409 Conflict` 반환.
 - **수용 기준:** `UC-11` 및 `mvp_spec_v1.md` §11 결재라인 테스트 전 항목 통과.
 
 ---

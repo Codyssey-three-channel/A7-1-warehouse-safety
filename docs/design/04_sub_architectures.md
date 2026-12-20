@@ -1,6 +1,6 @@
 # 04. 서브 아키텍처 (Sub-Architectures)
 
-- **문서 버전:** v1.2 (`Q1`~`Q28` 반영)
+- **문서 버전:** v1.3 (`Q1`~`Q40` 반영)
 - **상위 문서:** [`./README.md`](./README.md) · [`./03_system_architecture.md`](./03_system_architecture.md)
 
 6개 핵심 서브시스템의 내부 컴포넌트 구조와 인터페이스 경계를 정의합니다.
@@ -24,9 +24,9 @@ Heartbeat / Error ───────► DetectorAdapter (1회 추론)        
 
 - **단절 대응 (`store-and-forward`):**
   - 중앙 연결 실패 시 지수 백오프(예: `2s → 5s → 15s → 60s` `[임시 프리셋]`)로 재시도.
-  - 버퍼 상한 초과 시 정책(`[검증 필요]`, 권장: `RAW` 저우선 이미지부터 오래된 순 정리, `PRIORITY` 후보 메타데이터는 최우선 보존 + `buffer_overflow` 경보 기록).
-  - NTP 시계 동기화 상태를 주기적으로 체크해 `clock_skew_ms`를 함께 보고.
-- **프레임 보관(로컬):** P2 실제 NVR 미연동 환경에서는 `Mock NVR`용 원본(`1080p+`) 링 버퍼를 Edge 로컬에 단기 보관해 재확인 요청에 응답한다.
+  - 버퍼 상한(`Q36`, `[임시 프리셋]`): **최대 `2GB` 또는 `10,000건`**. 초과 시 저우선 `RAW` 이미지부터 오래된 순(FIFO) 정리, `PRIORITY` 후보 메타데이터 최우선 보존 + `buffer_overflow` 경보 기록.
+  - NTP 시계 동기화 상태를 주기적으로 체크해 `clock_skew_ms`를 함께 보고(`30초` 초과 시 `CLOCK_SKEW_WARNING`, `Q36`).
+- **원본 프레임 선업로드 (`Q29`):** Edge 인바운드 `0` 원칙을 유지하기 위해, `AMBIGUOUS` 판정일 때만 `POST /edge/ingest` 페이로드에 원본(`1080p+`) 프레임을 함께 첨부해 중앙 MinIO에 선업로드한다(정상 프레임은 `640px`만 전송).
 
 ---
 
@@ -35,10 +35,10 @@ Heartbeat / Error ───────► DetectorAdapter (1회 추론)        
 ```text
                 ┌────────────────────────────────────────────────────┐
                 │                 Adapter Registry                   │
-                │  • DetectorAdapter: YOLOv8n-PT | YOLO26s-ONNX      │
-                │                     | FineTuned | Mock  (Q1)       │
-                │  • SegmenterAdapter: MobileSAM | SAM 2 | Mock (Q18)│
-                │  • NVRAdapter: MockNVR(P0) | RealNVR(P2)           │
+                │  • DetectorAdapter: YOLOv8n-PT(기본 0.40)          │
+                │                     | YOLO26s-ONNX | Mock  (Q1/Q38)│
+                │  • SegmenterAdapter: MobileSAM(기본) | Mock (Q39)  │
+                │  • NVRAdapter: UploadedOrig(P0) | RealNVR(P2)      │
                 └────────────────────────────────────────────────────┘
                                           │
           ┌───────────────────────────────┼───────────────────────────────┐
@@ -77,7 +77,7 @@ Heartbeat / Error ───────► DetectorAdapter (1회 추론)        
           ▼
 [Alert Dispatcher]
   ├─ Redis Pub/Sub ──► FastAPI SSE (/api/v1/events/stream) ──► 브라우저
-  └─ Celery Notification Task ──► NotifierAdapter (Slack / Discord / SMTP 등, P1)
+  └─ Celery Notification Task ──► NotifierAdapter (Slack 웹훅 / SMTP 이메일, P1 · Q39)
                                    └─ 실패 시 재시도 + notification_deliveries 기록
           ▲
           │
@@ -120,7 +120,8 @@ Heartbeat / Error ───────► DetectorAdapter (1회 추론)        
 ```
 
 - **도메인 핸들러 레지스트리(Strategy 패턴):** `doc_type`별 `validate_draft()`, `apply_approved()`, `build_diff()` 인터페이스를 등록해 신규 결재 대상 추가 시 엔진 코어를 수정하지 않는다.
-- **불변성:** `approval_snapshots`는 `UPDATE`/`DELETE` 금지 권한으로 보호하고, 재수정은 항상 `revision_no + 1` 신규 결재 건으로 생성한다.
+- **불변성 & 에스컬레이션(`Q33`):** `approval_snapshots`는 `UPDATE`/`DELETE` 금지 권한으로 보호(공식 보고서는 P1 PDF 동시 저장, `is_pinned`). 미결 `due_at` 초과 시 원 `approval_steps` 행은 **`status='ESCALATED'`**로 보존하고 상위 결재자용 **새 행 추가**.
+- **전결 조건식 DSL(`Q33`):** `eval` 금지. 허용 키(`doc_type`, `alert_level`, `importance`, `is_priority_safety`)와 연산자(`eq`, `in`, `and`, `or`)만 평가하는 안전 JSON 규칙 엔진을 사용한다.
 
 ---
 
@@ -133,7 +134,7 @@ Heartbeat / Error ───────► DetectorAdapter (1회 추론)        
 [Prompt Builder]  ← 허용 스키마 메타데이터만 주입 (이미지·개인정보·타 site 미주입)
           │
           ▼
-[LLMAdapter] ──► 내부 로컬 서빙 (Ollama / vLLM / llama.cpp: Gemma 소형 등)
+[LLMAdapter] ──► 내부 로컬 서빙 (Ollama: Gemma 소형 모델, Q39 · Mock 병행)
                  * 외부 인터넷 Egress 완전 차단
           │
           ▼ (원시 텍스트 응답)
@@ -159,10 +160,10 @@ Heartbeat / Error ───────► DetectorAdapter (1회 추론)        
 - **MinIO 버킷 레이아웃 (`[설계 예시]`):**
   - `evidence/{site_id}/{yyyy}/{mm}/{dd}/{kind}/{asset_id}.{ext}`
   - `kind`: `raw` / `overlay` / `recheck` / `ref` / `action` / `custom_sample`
-  - **보존:** MinIO ILM(Lifecycle) `90일` 만료 자동 삭제(설정값 동기화). `custom_sample`(학습/평가셋) 및 `ref`(기준 이미지)는 삭제 제외 별도 prefix/버킷(`assets-persistent`) 권장(`[검증 필요]`).
-  - **접근:** 클라이언트에 버킷 공개 URL 노출 금지 — 백엔드가 RBAC 검증 후 **단기 Presigned URL**(예: `5분`) 또는 스트리밍 프록시로 제공.
-- **인증/RBAC:**
-  - `JWT`(Access 단기 + Refresh HttpOnly 쿠키) 또는 서버 세션; Edge는 별도 `Edge Token` + (운영) `mTLS`.
+  - **보존 (`Q30`):** MinIO ILM(Lifecycle) `90일` 만료 자동 삭제(설정값 동기화). 단, **공식 승인 보고서(`approval_snapshots`)가 인용한 증빙은 `is_pinned=true`로 파기 제외**하고 `custom_sample`/`ref`/`reports-pdf`는 영구 버킷(`assets-persistent`)에 보관한다.
+  - **접근 (`Q30`):** 클라이언트에 버킷 공개 URL 및 MinIO `9000` 포트 노출 전면 금지 — **FastAPI 스트리밍 프록시(`GET /api/v1/assets/{id}/content`, RBAC + `site_id` 검증)로 단일화**한다.
+- **인증/RBAC (`Q36`):**
+  - `JWT`(`Access 30분` + `Refresh 7일` HttpOnly 쿠키), 연속 **`5회` 실패 시 `15분` 잠금**. Edge는 별도 `Edge Token` + (운영) `mTLS`.
   - FastAPI 의존성 주입(`require_roles(...)`, `enforce_site_scope(...)`)으로 모든 엔드포인트 일괄 적용.
 - **감사 로그:**
   - 서비스 레이어 Interceptor/Helper로 `before_json`/`after_json` 기록(비밀 필드 자동 마스킹).

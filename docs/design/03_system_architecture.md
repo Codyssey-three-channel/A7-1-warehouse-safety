@@ -1,6 +1,6 @@
 # 03. 전체 시스템 아키텍처 (System Architecture)
 
-- **문서 버전:** v1.2 (`Q1`~`Q28` 반영)
+- **문서 버전:** v1.3 (`Q1`~`Q40` 반영)
 - **상위 문서:** [`./README.md`](./README.md) · [`../mvp_spec_v1.md`](../mvp_spec_v1.md)
 
 ---
@@ -21,7 +21,7 @@
 flowchart LR
     U1["현장 관리자 / 안전 담당자 / 구역 담당자"] -->|HTTPS / 브라우저| SYS["현장 안전선 CV 점검 시스템"]
     CAM["IP CCTV / 모의 RTSP / (P2) NVR"] -->|RTSP / 프레임 조회 (읽기 전용)| SYS
-    SYS -->|선택적 외부 알림 웹훅/이메일| CH["Slack / Discord / SMTP (P1)"]
+    SYS -->|선택적 외부 알림 웹훅/이메일| CH["Slack / SMTP (P1)"]
     SYS -.->|외부 전송 차단| EXT["외부 LLM / 클라우드 AI (차단)"]
 ```
 
@@ -40,14 +40,14 @@ flowchart TB
 
     subgraph CENTRAL["중앙 서버 (Docker Compose: central profile)"]
         PRX["Reverse Proxy (Nginx/Caddy)\nTLS · /api 프록시 · SSE 무버퍼링"]
-        FE["web (React + TS)\n대시보드 · 알림 · 등록 · 5탭 결재함"]
-        API["api (FastAPI)\nRBAC · 업무 API · 결재 엔진 · SSE"]
+        FE["web (React 19 + Vite + TS)\n대시보드 · 알림 · 등록 · 5탭 결재함"]
+        API["api (FastAPI / Python 3.12)\nRBAC · 스트리밍 프록시 · 결재 엔진 · SSE"]
         WRK["worker-cv / worker-default (Celery)\n비동기 2단계 재확인 · MobileSAM · 알림 · 승격 · 보존"]
         BEAT["beat (Celery Beat)\n점검 주기 · 30분 부재 · 2시간 TTL · 결재 독촉 · 90일 정리"]
-        PG[("PostgreSQL\n업무 DB + 읽기 전용 LLM Role")]
+        PG[("PostgreSQL 16\n업무 DB + 읽기 전용 LLM Role")]
         RD[("Redis\nCelery Broker · Pub/Sub SSE")]
         MO[("MinIO (S3 호환)\n원본/오버레이/재확인/샘플 · 90일 TTL")]
-        LLM["local-llm (Ollama/vLLM 등)\nGemma 소형 모델 · 외부 Egress 0"]
+        LLM["local-llm (Ollama)\nGemma 소형 모델 · 외부 Egress 0"]
     end
 
     USER["사용자 브라우저"] -->|HTTPS| PRX
@@ -63,7 +63,7 @@ flowchart TB
     WRK --> PG
     WRK --> MO
     WRK -->|Pub/Sub 알림 발행| RD
-    WRK -->|NVR 원본 프레임 조회 (P2)| NVR["실제 NVR / P0 Mock NVR"]
+    WRK -->|MinIO 적재 원본 조회 (Q29)| MO
 ```
 
 ---
@@ -76,13 +76,13 @@ flowchart TB
 | 1차 저해상도 전처리(`640px`, CLAHE, 옵션 블러 OFF) | 담당 | — |
 | 1차 객체 탐지 (`DetectorAdapter`, 1회 팬아웃) | 담당 | — |
 | 3상태 분류 & 로컬 버퍼링 (`edge_outbox`) | 담당 (단절 시 영속 적재·재전송) | `idempotency_key` 중복 제거 수신 |
-| 비동기 2단계 원본 재확인 (`1080p+`) | 원본 프레임 응답(또는 Mock 제공) | Celery 워커가 조율·재추론·결과 저장 |
+| 비동기 2단계 원본 재확인 (`1080p+`) | **`AMBIGUOUS` 시 `POST /edge/ingest`에 원본 선업로드 (`Q29`, 인바운드 `0`)** | Celery 워커가 MinIO에 적재된 원본을 읽어 재추론·저장 |
 | 바닥 4점 Homography·마진·`'걸침'`·수량 판정 | — (Edge 경량화, 규칙 동기화 비용 절감) | 중앙 워커/백엔드 단일 진실 공급원(SSOT) |
 | 이벤트 상태 머신·중복 병합·쿨다운·운영 시간표 | — | 담당 |
-| 알림 발송(SSE·외부 채널)·재알림·승격 | — | 담당 |
-| 클릭 세그멘테이션(`MobileSAM`/`SAM 2`, P1) | — | 중앙 GPU/CPU Celery 워커 담당 |
+| 알림 발송(SSE·외부 채널)·재알림·승격 | — | 담당 (`Slack` + `SMTP`, `Q39`) |
+| 클릭 세그멘테이션(**`MobileSAM`**, P1) | — | 중앙 GPU/CPU Celery 워커 담당 |
 | 공통 전자결재(`F-15`)·보고서·RBAC·감사 로그 | — | 담당 |
-| 로컬 소형 LLM(Gemma 소형 등) | — | 중앙 폐쇄망 내부 서비스 담당 |
+| 로컬 소형 LLM(**`Ollama`+`Gemma`**, `Q39`) | — | 중앙 폐쇄망 내부 서비스 담당 |
 
 ---
 
@@ -93,16 +93,16 @@ flowchart TB
 | 서비스명 | 역할 | 프로필 | 내부 포트 `[설계 예시]` | 영속 볼륨 |
 |---|---|---|---|---|
 | `proxy` | TLS 종단, 정적 UI, `/api`·SSE 프록시 | `central` | `80/443` | 인증서 |
-| `web` | React + TS SPA (빌드 산출물 또는 dev) | `central` | `5173`/`8080` | — |
-| `api` | FastAPI REST/SSE, RBAC, 결재 엔진 | `central` | `8000` | — |
-| `worker-default` | 기하 판정, 알림/재알림, 결재 에스컬레이션, 90일 정리 | `central` | — | — |
-| `worker-cv` | 비동기 고해상도 재확인, `MobileSAM`/`SAM 2`(P1) | `central` | — | 모델 캐시 |
+| `web` | React 19 + Vite + TS + Tailwind (`Q38`) | `central` | `5173`/`8080` | — |
+| `api` | FastAPI(Py3.12) REST/SSE, 스트리밍 프록시, 결재 | `central` | `8000` | — |
+| `worker-default` | 기하 판정, 알림(`Slack`/`SMTP`), 승격, 90일 정리 | `central` | — | — |
+| `worker-cv` | 비동기 고해상도 재확인, **`MobileSAM`**(P1, `Q39`) | `central` | — | 모델 캐시 |
 | `beat` | 주기 스케줄러 (`30s`/`5m`/`30m`/`2h`/일일 보존) | `central` | — | — |
-| `postgres` | 업무 DB (`app_rw` / `llm_ro` 계정 분리) | `central` | `5432` | `pgdata` |
+| `postgres` | PostgreSQL 16 (`app_rw` / `llm_ro` 계정 분리) | `central` | `5432` | `pgdata` |
 | `redis` | Celery 브로커/결과 + SSE Pub/Sub 채널 | `central` | `6379` | `redisdata` |
-| `minio` | S3 호환 객체 스토리지 (`90d` 수명주기) | `central` | `9000`/`9001` | `miniodata` |
-| `local-llm` | Ollama/vLLM 등 Gemma 소형 서빙 (`P1`) | `llm` | `11434` | `llm_models` |
-| `edge-agent` | 수집 + 1차 탐지 + `edge_outbox` 동기화 | `edge` | — (아웃바운드) | `edge_buffer` |
+| `minio` | S3 호환 객체 스토리지 (`90d` TTL, `is_pinned` 제외) | `central` | `9000`/`9001` | `miniodata` |
+| `local-llm` | **`Ollama` + `Gemma` 소형** (`P1`, `Q39`) | `llm` | `11434` | `llm_models` |
+| `edge-agent` | 수집 + `YOLOv8n` 1차 탐지 + `edge_outbox`(2GB) | `edge` | — (아웃바운드) | `edge_buffer` |
 | `mock-rtsp` | `mediamtx`/FFmpeg 모의 RTSP 테스트 스트림 (`P0`) | `dev` | `8554` | 샘플 영상 |
 
 - **로컬 1대 시연 모드:** `docker compose --profile central --profile edge --profile dev up` (GPU 확보 시 `--profile llm` 추가, 미확보 시 `MockLLMAdapter`).
