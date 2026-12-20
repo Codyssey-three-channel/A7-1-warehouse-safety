@@ -2,7 +2,7 @@
 
 - **작성일:** `2026-12-20`
 - **기준 버전:** `MVP v1.4` (`Q1`, `Q7`, `Q18`, `Q37`, `Q38`, `Q40`, `Q41`, `Q42`)
-- **연계 문서:** [`./q40_test_capture_guide.md`](./q40_test_capture_guide.md) · [`../scripts/dataset/README.md`](../scripts/dataset/README.md) · [`./design/07_pipelines.md`](./design/07_pipelines.md) · [`./production_readiness_recommendations.md`](./production_readiness_recommendations.md)
+- **연계 문서:** [`./external_execution_runbook.md`](./external_execution_runbook.md) · [`./q40_test_capture_guide.md`](./q40_test_capture_guide.md) · [`../scripts/dataset/README.md`](../scripts/dataset/README.md) · [`./design/07_pipelines.md`](./design/07_pipelines.md) · [`./production_readiness_recommendations.md`](./production_readiness_recommendations.md)
 
 > **원칙:** 본 문서는 **검증 전 성능 수치(mAP/Recall)를 약속하지 않습니다.** 모든 KPI는 `Q40` 연구소 겸 소형 창고 **직접 촬영 분리 평가셋(`test`)**에서만 측정하며, 합성/공개 데이터는 `test` 분할에 절대 혼입하지 않습니다(`Q7`). 학습된 가중치의 운영 반영은 **자동 배포 금지** — `F-15` 전자결재(`4-eyes`) 및 섀도우 검증 통과 후에만 수동 승격합니다.
 
@@ -50,7 +50,7 @@
 ```
 
 - **평가셋 동결 원칙:** `Q40` `test` 세트는 최초 확정 후 `v1.0`으로 동결하고, 신규 현장 데이터는 `test_v2`(장소/날짜 분리)로 별도 버전 관리한다. `test`에서 오탐을 발견해 수정한 이미지를 그대로 `test`에 둔 채 재학습·재평가하지 않는다.
-- **필수 검증 게이트:** 학습 실행 전 `python3 scripts/dataset/validate_splits.py --processed-dir data/processed` exit `0` 필수 (중복 SHA-256·합성 혼입·그룹 누수 `0건`).
+- **필수 검증 게이트:** 학습 실행 전 `python3 scripts/dataset/validate_splits.py --dataset-dir data/processed --require-test-non-empty` exit `0` 필수 (중복 SHA-256·합성 혼입·그룹 누수 `0건`).
 
 ---
 
@@ -96,6 +96,17 @@
 - **추가 학습 주기 판단:**
   - *권장 트리거:* 클래스별 수동 오탐 확정 누적 `≥ 50건`, 신규 카메라/구역/물체(`F-04`) 추가, 계절·조명 대폭 변경 시 배치 학습.
   - *비권장:* 매일/실시간 자동 재학습(품질 회귀·감사 추적 불가·GPU 낭비).
+
+### 3.5 백본 동결(`freeze`) 추가 학습 & 단일 모델 병합 배포 원칙
+
+운영 런타임에서는 가중치를 분리 로딩하지 않고 **항상 단일 병합 모델(`.pt` → `.onnx`)로 배포**하는 것을 원칙으로 합니다.
+
+| 방식 | 적합 대상 | 장점 | 본 프로젝트 판정 |
+|---|---|---|---|
+| **전체(Full) 파인튜닝 (`freeze: 0`)** + Replay Buffer | `YOLOv8n` / `YOLO26s` **Stage 1** (공개셋 대량 학습) | `3.2M`급(~6~12MB)이라 메모리 부담 작음, 도메인 적응 최대 | **기본 채택 (Stage 1)** |
+| **백본 동결 부분 파인튜닝 (`freeze: 10`)** + Replay Buffer `25%` | `YOLOv8n` / `YOLO26s` **Stage 3** (현장 소량 `50~200장` 추가 학습) | 기본 지원(커스텀 코드 0줄), 기존 시각 특징 보존, 소량 과적합 억제, 결과물이 곧 단일 배포 모델 | **기본 채택 (Stage 3)** |
+
+- **배포 불변 원칙:** 단일 `.pt` → `.onnx` 파일로 내보낸 뒤 **`weights_sha256` 단일 해시**로 `ModelRegistry`·`approval_snapshots`에 등록합니다. (`ONNX Runtime` 오버헤드 `0`, 버전 짝 불일치 차단, 직전 2버전 파일 교체로 즉시 롤백)
 
 ### Stage 4. 평가 · 승격 게이트 · 안전한 롤백
 운영 배포는 **자동 승격 금지**, 아래 체크리스트를 모두 통과한 뒤 `F-15` 전자결재(`RULE_CALIB_CHANGE` 또는 `POLICY_CHANGE`, `4-eyes`)로 반영한다.

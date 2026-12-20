@@ -60,6 +60,7 @@ def build_train_plan(config_path: Path, data_yaml: Path | None = None, output_di
         "seed": int(cfg.get("seed", 42)),
         "hsv_h": float(cfg.get("hsv_h", 0.01)),
         "flipud": float(cfg.get("flipud", 0.0)),
+        "freeze": int(cfg.get("freeze", 0)),
         "project": out_dir,
     }
 
@@ -89,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         if validator.exists():
             import subprocess
 
-            res = subprocess.run([sys.executable, str(validator), "--processed-dir", str(processed_dir)])
+            res = subprocess.run([sys.executable, str(validator), "--dataset-dir", str(processed_dir)])
             if res.returncode != 0:
                 print("[ERROR] Q7 분할/혼입 검증 실패 — 학습을 중단합니다.", file=sys.stderr)
                 return res.returncode

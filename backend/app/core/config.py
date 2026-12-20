@@ -53,9 +53,11 @@ class Settings(BaseSettings):
 
     llm_backend: str = "mock"  # mock | ollama
     ollama_base_url: str = "http://127.0.0.1:11434"
-    ollama_model: str = "gemma3:4b"
+    ollama_model: str = "qwen3:4b"
     ollama_keep_alive: str = "2m"
     ollama_num_ctx: int = 4096
+    ollama_think: bool = False
+    ollama_temperature: float = 0.0
     llm_max_retries: int = 2
 
     slack_webhook_url: str = ""

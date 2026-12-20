@@ -64,13 +64,13 @@ def _make_textured_png(width: int = 400, height: int = 300) -> bytes:
 def test_alembic_initial_migration_roundtrip_and_check(tmp_path: Path) -> None:
     db_file = tmp_path / "alembic_verify.db"
     env = {**os.environ, "DATABASE_URL": f"sqlite:///{db_file}"}
-    alembic_bin = str(ROOT / ".venv" / "bin" / "alembic")
+    alembic_cmd = [sys.executable, "-m", "alembic"]
     ini_path = str(ROOT / "backend" / "alembic.ini")
     for args in (
-        [alembic_bin, "-c", ini_path, "upgrade", "head"],
-        [alembic_bin, "-c", ini_path, "check"],
-        [alembic_bin, "-c", ini_path, "downgrade", "base"],
-        [alembic_bin, "-c", ini_path, "upgrade", "head"],
+        [*alembic_cmd, "-c", ini_path, "upgrade", "head"],
+        [*alembic_cmd, "-c", ini_path, "check"],
+        [*alembic_cmd, "-c", ini_path, "downgrade", "base"],
+        [*alembic_cmd, "-c", ini_path, "upgrade", "head"],
     ):
         proc = subprocess.run(args, cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=30)
         assert proc.returncode == 0, f"{args} 실패:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"

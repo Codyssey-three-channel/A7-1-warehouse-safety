@@ -89,6 +89,15 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
             "rows": [],
         }
 
+    if plan.get("reject") is True:
+        reason = str(plan.get("reason") or "POLICY_BLOCK")
+        return {
+            "valid": False,
+            "error": f"보안/정책 정책에 의해 조회 요청이 차단되었습니다 ({reason}).",
+            "applied_plan": None,
+            "rows": [],
+        }
+
     table = str(plan.get("table", "")).lower()
     if table not in ALLOWED_TABLES:
         return {

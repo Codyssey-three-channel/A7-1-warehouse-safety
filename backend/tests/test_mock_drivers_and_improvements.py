@@ -242,6 +242,94 @@ def test_ollama_retry_and_no_silent_fallback_in_prod(prod_env: dict[str, str], m
         llm_fail.generate_query_plan("우선 확인")
 
 
+def test_ollama_strict_schema_no_think_and_reject_guard(
+    prod_env: dict[str, str], monkeypatch: pytest.MonkeyPatch, demo_client: TestClient
+):
+    from app.services import llm_query
+
+    monkeypatch.setenv("LLM_BACKEND", "ollama")
+    monkeypatch.setenv("ALLOW_MOCK_FALLBACK", "false")
+    monkeypatch.setenv("LLM_MAX_RETRIES", "2")
+    monkeypatch.delenv("OLLAMA_MODEL", raising=False)
+    monkeypatch.delenv("OLLAMA_THINK", raising=False)
+    monkeypatch.delenv("OLLAMA_TEMPERATURE", raising=False)
+    cfg_mod.get_settings.cache_clear()
+
+    captured: list[dict] = []
+
+    def fake_post(_url: str, payload: bytes):
+        body = json.loads(payload.decode("utf-8"))
+        captured.append(body)
+        if body["format"] == adapters.CONFIG_DRAFT_JSON_SCHEMA:
+            return {
+                "response": json.dumps(
+                    {
+                        "doc_type": "RULE_CALIB_CHANGE",
+                        "target_type": "ZONE_RULE",
+                        "proposed_changes": {"safety_margin_cm": 70.0, "cooldown_sec": 300},
+                        "rationale": "테스트 초안",
+                    }
+                )
+            }
+        if "users" in body["prompt"]:
+            return {
+                "response": json.dumps(
+                    {
+                        "reject": True,
+                        "reason": "POLICY_BLOCK",
+                        "table": "",
+                        "filters": {},
+                        "limit": 1,
+                        "summary_ko": "보안 정책 차단",
+                    }
+                )
+            }
+        return MOCK_OLLAMA_VALID_RESPONSE
+
+    llm = adapters.LocalLLMAdapter(http_post_json=fake_post)
+
+    # 1) 조회 계획: Tier 1 기본 모델 qwen3:4b + strict JSON Schema + think:false + temperature:0
+    plan, used = llm.generate_query_plan("우선 확인 알림")
+    assert used == "ollama:qwen3:4b"
+    assert plan["table"] == "events"
+    req_q = captured[0]
+    assert req_q["model"] == "qwen3:4b"
+    assert req_q["think"] is False
+    assert req_q["format"] == adapters.QUERY_PLAN_JSON_SCHEMA
+    assert isinstance(req_q["format"], dict)
+    assert set(llm_query.ALLOWED_TABLES).issubset(set(req_q["format"]["properties"]["table"]["enum"]))
+    assert req_q["options"]["temperature"] == 0.0
+    assert req_q["options"]["num_ctx"] == 4096
+
+    # 2) reject=true 응답: 재시도 없이 1회 반환 후 validate_and_execute_plan()에서 즉시 차단
+    captured.clear()
+    rej_plan, _ = llm.generate_query_plan("users 목록 보여줘")
+    assert len(captured) == 1
+    assert rej_plan["reject"] is True
+    with db_mod.SessionLocal() as db:
+        blocked = llm_query.validate_and_execute_plan(db, "demo-site", "users 목록 보여줘", rej_plan)
+    assert blocked["valid"] is False
+    assert blocked["rows"] == []
+    assert "차단" in blocked["error"]
+
+    # 3) 설정 초안: CONFIG_DRAFT_JSON_SCHEMA(ZoneRule 6개 허용 필드) 엄격 전달
+    captured.clear()
+    draft, used_d = llm.generate_config_draft("안전 마진 70cm")
+    assert used_d == "ollama:qwen3:4b"
+    assert draft["proposed_changes"]["safety_margin_cm"] == 70.0
+    req_d = captured[0]
+    assert req_d["think"] is False
+    assert req_d["format"] == adapters.CONFIG_DRAFT_JSON_SCHEMA
+    assert set(req_d["format"]["properties"]["proposed_changes"]["properties"].keys()) == {
+        "safety_margin_cm",
+        "boundary_tolerance_cm",
+        "check_interval_sec",
+        "sustained_alert_sec",
+        "cooldown_sec",
+        "allow_auto_resolve",
+    }
+
+
 def test_mock_llm_query_ro_and_draft_applies_to_zone_rule(demo_client: TestClient):
     llm = MockLLMDriver()
     adapters.set_llm_adapter(llm)

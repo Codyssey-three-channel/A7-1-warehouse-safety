@@ -5,9 +5,9 @@
   # 샌드박스/로컬 Mock 기준선 측정
   PYTHONPATH=backend .venv/bin/python scripts/bench/benchmark_inference.py --runs 20
 
-  # 현장 서버 Ollama 실측 (gemma3:4b vs gemma3:1b)
+  # 현장 서버 Ollama 실측 (Tier 1 기본 qwen3:4b vs 비교군 gemma3:4b)
   PYTHONPATH=backend .venv/bin/python scripts/bench/benchmark_inference.py \
-    --llm-mode ollama --ollama-url http://127.0.0.1:11434 --ollama-model gemma3:4b --runs 10
+    --llm-mode ollama --ollama-url http://127.0.0.1:11434 --ollama-model qwen3:4b --runs 10
 """
 
 from __future__ import annotations
@@ -97,7 +97,7 @@ def main() -> int:
     parser.add_argument("--runs", type=int, default=15)
     parser.add_argument("--llm-mode", choices=("skip", "ollama"), default="skip")
     parser.add_argument("--ollama-url", default=os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434"))
-    parser.add_argument("--ollama-model", default=os.environ.get("OLLAMA_MODEL", "gemma3:4b"))
+    parser.add_argument("--ollama-model", default=os.environ.get("OLLAMA_MODEL", "qwen3:4b"))
     args = parser.parse_args()
 
     out = {"detector": bench_detector(args.runs)}

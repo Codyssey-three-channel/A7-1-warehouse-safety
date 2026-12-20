@@ -90,7 +90,7 @@
 
 | ID | 주제 | 상태 | 확정 내용 | 설계 함의 · 비고 |
 |---|---|---|---|---|
-| **Q41** | 현장 전용 서버 배치 & PC 사양 대응 | **확정** | **현장 전용 온프레미스 서버 도입** (담당자 사무용 PC는 **브라우저 클라이언트 전용**)<br>• **권장 전용 서버:** `32GB RAM` + `RTX 3060 12GB` / `4060 8GB+` (`central` + `edge` + `gemma3:4b` Q4_K_M 안정 구동)<br>• **개발/소형 CPU 서버(`16GB RAM`, GPU 없음):** `YOLOv8n` **ONNX Runtime** 우선 + `MobileSAM` 온디맨드 로드/유휴 `60s` 언로드 + `worker-cv concurrency=1` + LLM OFF(`Mock`) 또는 `gemma3:1b` Q4_K_M(`num_ctx=4096`, `OLLAMA_KEEP_ALIVE=2m`)<br>• **구형 사무 PC(`8GB RAM`):** 클라이언트 브라우저 전용만 허용 | 카메라 인접 미니PC(`edge`) 분리는 다중 카메라 확장 시 선택. 상시 녹화는 별도 NVR 책임, 서버 디스크는 90일 스냅샷 전용(상세는 `03_system_architecture.md` §7) |
+| **Q41** | 현장 전용 서버 배치 & PC 사양 대응 | **확정** | **현장 전용 온프레미스 서버 도입(Tier 1 고정)** (담당자 사무용 PC는 **브라우저 클라이언트 전용**)<br>• **권장 전용 서버(Tier 1, 기준선):** `32GB RAM` + `RTX 3060 12GB` / `4060 8GB+` (`central` + `edge` + **`qwen3:4b`** Q4_K_M, `think: false`, `temperature: 0` 안정 구동; `gemma3:4b` 비교군)<br>• **개발/소형 CPU 서버(Tier 2 폴백, `16GB RAM`, GPU 없음):** `YOLOv8n` **ONNX Runtime** 우선 + `MobileSAM` 온디맨드 로드/유휴 `60s` 언로드 + `worker-cv concurrency=1` + LLM OFF(`Mock`) 또는 `qwen3:1.7b`/`qwen2.5:3b` Q4_K_M(`num_ctx=4096`, `OLLAMA_KEEP_ALIVE=2m`)<br>• **구형 사무 PC(`8GB RAM`):** 클라이언트 브라우저 전용만 허용 | 카메라 인접 미니PC(`edge`) 분리는 다중 카메라 확장 시 선택. 상시 녹화는 별도 NVR 책임, 서버 디스크는 90일 스냅샷 전용(상세는 `03_system_architecture.md` §7, `llm_selection_and_training_plan.md`) |
 | **Q42** | 3정5S 시각 기준 & 공개 데이터셋 후보 | **확정** | • **공개 데이터셋 후보(`train`/`val` 전용, `Q7`):** AI-Hub 「물류창고 내 작업 안전」(576,908장, 승인 필요) 최우선 + Roboflow CC BY 4.0(`FireExtinguisher` 3,262장, `Projet 3A` 580장, `Jerrycans` 36~86장, `Cart Detection` 102장, `warehouse`/`wood pallet` 검색군)<br>• **3정5S/3정5행 기준:** 황색 통로/안전선(`10~15cm`), 이동 물품(대차·소화기) 코너선, 최소(황색)/최대(적색) 재고 표시, 출입문·공박스 대기장소·대차 정위치 위반 사례 | `jerrycan`/`hand_cart`는 공개셋 부족 → **합성 보강(`train` 전용) + 직접 촬영 필수**. `test` 평가셋은 `Q40` 현장 직접 촬영만 허용. 웹 검색 참고 이미지는 **Git 커밋·학습 사용 금지** |
 
 ---
@@ -126,7 +126,7 @@
 
 ### 5.1 기술 · 벤치마크 검증 (구현 병행)
 - [ ] **인프라·Edge 복잡도 관리:** Docker Compose 프로필(`core`/`edge`/`ai`/`notify`)로 단계적 기동하고 P0에서는 `Mock LLM`/`Mock NVR` 어댑터를 우선 연결
-- [ ] **현장 전용 서버 최종 조달 사양 & `Ollama+Gemma` 실측 벤치마크 (`Q41`):** `gemma3:4b`(전용 GPU) vs `gemma3:1b`(CPU fallback) 한국어 JSON 조회 정확도·응답 시간 실측 — 기한: P1 착수 전
+- [ ] **현장 전용 서버(Tier 1) `Ollama` 실측 벤치마크 (`Q41`):** `qwen3:4b`(`think: false`, 기본 후보) vs `gemma3:4b`(비교군) 한국어 `100건` 골드셋(`scripts/bench/llm_gold_v1.jsonl`) JSON 정확도·응답 시간 실측 — 기한: P1 착수 전
 - [ ] **2단계 재확인 신뢰도 점수 피처 및 임계값:** 규칙 기반 초기값(`0.20~0.60`, `Q35`) → 실촬영 평가셋 확보 후 보정/경량 ML 전환 검토 — 기한: 평가셋 확보 후
 - [ ] **권한·결재 시드 계정 최소 4인 구성 (`Q34`):** `ZONE_ASSIGNEE` / `SAFETY_OFFICER` / `FIELD_MANAGER` / `SITE_ADMIN` — 기한: P0 개발 착수 시
 

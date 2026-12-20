@@ -45,7 +45,7 @@
 - [x] `scripts/ops/preflight_check.py`에 `LLM_RO_DATABASE_URL` 플레이스홀더·계정 분리 검증 추가 + `frontend/vite.config.ts` `/readyz` 프록시 추가
 - [x] GitHub Actions CI (`.github/workflows/ci.yml`) 등록 (`alembic upgrade/check/downgrade/upgrade`, `pytest`, `vitest`, `tsc`, `vite build`, `dataset unittest`, `bash -n`, `preflight_check`, `pip-audit`, `npm audit`)
 
-### Phase B. 현장 PoC 서버 투입 (국내 PC + GPU + 실제 카메라)
+### Phase B. 현장 PoC 서버 투입 (국내 PC + GPU + 실제 카메라) — 실행 절차: [`./external_execution_runbook.md`](./external_execution_runbook.md)
 1. **데이터·모델 (최우선 병목):**
    - 국내 IP 승인 PC에서 `run_aihub_510_pipeline.sh run "<KEY1>,<KEY2>" "UA-02,UA-04,UC-18,UC-19,UC-20" 5000` 실행
    - `review_candidates_so22.jsonl` 수동 선별 + `Q40` 직접 촬영 `test` 평가셋 구축(`docs/q40_test_capture_guide.md`)
