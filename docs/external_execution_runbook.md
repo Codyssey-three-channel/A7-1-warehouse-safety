@@ -136,7 +136,13 @@ python3 scripts/dataset/validate_splits.py \
 ```bash
 # GPU/LLM 서버 추론 지연 벤치마크 (Ollama 구동 중이면 --llm-mode ollama)
 PYTHONPATH=backend .venv/bin/python scripts/bench/benchmark_inference.py \
-  --runs 20 --llm-mode ollama --ollama-url http://127.0.0.1:11434 --ollama-model gemma3:4b
+  --runs 20 --llm-mode ollama --ollama-url http://127.0.0.1:11434 --ollama-model qwen3:4b
+
+# 한국어 LLM 골드 평가셋 100건 비교 (Tier 1 기본 qwen3:4b vs 비교군 gemma3:4b)
+PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py \
+  --mode ollama --model qwen3:4b --no-think --report-out runs/eval_qwen3_4b.json
+PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py \
+  --mode ollama --model gemma3:4b --report-out runs/eval_gemma3_4b.json
 ```
 
 - 측정 결과를 `runs/eval_stage0_yolov8n.json` (및 `yolo26s` 비교 시 `eval_stage0_yolo26s.json`) 형식으로 저장:
@@ -225,8 +231,8 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.
 # 4) PostgreSQL 권한 강화 SQL 실행 (append-only REVOKE, 부분 유니크 인덱스, v_llm_* 뷰 + llm_ro 권한)
 psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/postgres/post_migrate_hardening.sql
 
-# 5) Ollama 모델 반입 (폐쇄망: 사전 다운로드 볼륨 마운트 또는 반입 직후 pull)
-docker compose exec local-llm ollama pull gemma3:4b
+# 5) Ollama 모델 반입 (Tier 1 기본 qwen3:4b; 폐쇄망은 사전 다운로드 볼륨 마운트 또는 반입 직후 pull)
+docker compose exec local-llm ollama pull qwen3:4b
 ```
 
 ### 7-1. 최초 최고 관리자 1회 부트스트랩 (이후 토큰 즉시 제거!)
