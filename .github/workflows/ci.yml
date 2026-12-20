@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-and-migrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt pytest httpx pip-audit
+      - name: Verify Alembic migration round-trip & drift
+        env:
+          DATABASE_URL: sqlite:////tmp/ci_alembic.db
+        run: |
+          alembic -c backend/alembic.ini upgrade head
+          alembic -c backend/alembic.ini check
+          alembic -c backend/alembic.ini downgrade base
+          alembic -c backend/alembic.ini upgrade head
+      - name: Run backend & hardening TDD suite
+        run: pytest backend/tests -v
+      - name: Run dataset pipeline tests & shell syntax check
+        run: |
+          bash -n scripts/dataset/run_aihub_510_pipeline.sh
+          python -m unittest scripts/dataset/test_dataset_pipeline.py -v
+      - name: Verify production preflight catches placeholder env & pinned compose tags
+        run: |
+          set +e
+          python scripts/ops/preflight_check.py --env-file .env.prod.example --check-compose docker-compose.yml
+          code=$?
+          set -e
+          test "$code" -eq 1
+      - name: Verify backup_restore.sh syntax & dry-run
+        run: |
+          bash -n scripts/ops/backup_restore.sh
+          DRY_RUN=1 BACKUP_ROOT=/tmp/ci_backup bash scripts/ops/backup_restore.sh backup
+      - name: Run training pipeline unit tests
+        run: python -m unittest scripts/training/test_training_pipeline.py -v
+      - name: Audit Python dependencies (advisory)
+        continue-on-error: true
+        run: pip-audit -r backend/requirements.txt
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run build
+      - name: Audit npm dependencies (critical blocking)
+        run: npm audit --audit-level=critical

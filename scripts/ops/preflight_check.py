@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""운영(Production) 배포 사전 검증 CLI (preflight_check.py).
+
+- .env 파일의 데모 플래그/약한 비밀키/SQLite/Mock 어댑터/CORS 설정 검증
+- 실제 가중치 파일 존재 여부 확인 (선택)
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+
+def parse_env_file(path: Path) -> dict[str, str]:
+    data: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        k, v = s.split("=", 1)
+        data[k.strip()] = v.strip().strip('"').strip("'")
+    return data
+
+
+def check_prod_env(env: dict[str, str]) -> list[str]:
+    errs: list[str] = []
+    if env.get("APP_MODE") != "production":
+        errs.append("APP_MODE 는 반드시 'production' 이어야 합니다.")
+    if env.get("ENABLE_DEMO_SEED", "").lower() != "false":
+        errs.append("ENABLE_DEMO_SEED 는 반드시 'false' 여야 합니다.")
+    if env.get("ENABLE_DEMO_ENDPOINTS", "").lower() != "false":
+        errs.append("ENABLE_DEMO_ENDPOINTS 는 반드시 'false' 여야 합니다.")
+    if env.get("ALLOW_MOCK_FALLBACK", "").lower() != "false":
+        errs.append("ALLOW_MOCK_FALLBACK 는 운영에서 'false' 를 권장/강제합니다.")
+
+    for key, min_len in (("APP_SECRET_KEY", 32), ("EDGE_API_TOKEN", 16), ("BOOTSTRAP_ADMIN_TOKEN", 16)):
+        val = env.get(key, "")
+        if len(val) < min_len or "REPLACE" in val or "CHANGE_ME" in val or val.startswith("dev-"):
+            errs.append(f"{key} 가 비어 있거나 플레이스홀더/약한 값입니다 (최소 {min_len}자).")
+
+    db_url = env.get("DATABASE_URL", "")
+    if not db_url.startswith("postgresql"):
+        errs.append("DATABASE_URL 은 운영 PostgreSQL URL 이어야 합니다.")
+    if "REPLACE" in db_url or "CHANGE_ME" in db_url:
+        errs.append("DATABASE_URL 에 플레이스홀더 비밀번호가 남아 있습니다.")
+
+    llm_ro_url = env.get("LLM_RO_DATABASE_URL", "")
+    if not llm_ro_url.startswith("postgresql"):
+        errs.append("LLM_RO_DATABASE_URL 은 읽기 전용 PostgreSQL(llm_ro) URL 이어야 합니다.")
+    elif "REPLACE" in llm_ro_url or "CHANGE_ME" in llm_ro_url:
+        errs.append("LLM_RO_DATABASE_URL 에 플레이스홀더 비밀번호가 남아 있습니다.")
+    elif llm_ro_url == db_url:
+        errs.append("LLM_RO_DATABASE_URL 은 DATABASE_URL(app_rw)과 분리된 llm_ro 계정이어야 합니다.")
+
+    if env.get("DETECTOR_BACKEND", "mock") == "mock":
+        errs.append("운영에서는 DETECTOR_BACKEND=yolov8(또는 onnx)을 지정해야 합니다.")
+    if env.get("LLM_BACKEND", "mock") == "mock":
+        errs.append("운영에서는 LLM_BACKEND=ollama 를 권장합니다 (미사용 시 명시 검토 필요).")
+    if env.get("STORAGE_BACKEND", "local") != "minio":
+        errs.append("운영에서는 STORAGE_BACKEND=minio 를 사용하세요.")
+    cors = env.get("CORS_ALLOW_ORIGINS", "")
+    if "*" in cors or "localhost" in cors or "127.0.0.1" in cors:
+        errs.append("CORS_ALLOW_ORIGINS 에서 wildcard/localhost 를 제거하고 실제 HTTPS 도메인을 지정하세요.")
+    return errs
+
+
+def check_compose_pinned_tags(compose_path: Path) -> list[str]:
+    errs: list[str] = []
+    for lineno, line in enumerate(compose_path.read_text(encoding="utf-8").splitlines(), start=1):
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            continue
+        if stripped.startswith("image:") and ":latest" in stripped:
+            errs.append(f"{compose_path.name}:{lineno} 에 ':latest' 태그가 남아 있습니다: {stripped}")
+    return errs
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="운영 배포 사전 보안 검증")
+    parser.add_argument("--env-file", type=Path, required=True)
+    parser.add_argument("--check-compose", type=Path, action="append", default=[])
+    args = parser.parse_args(argv)
+    if not args.env_file.exists():
+        print(f"[ERROR] env 파일 없음: {args.env_file}", file=sys.stderr)
+        return 2
+    errs = check_prod_env(parse_env_file(args.env_file))
+    for cp in args.check_compose:
+        if cp.exists():
+            errs.extend(check_compose_pinned_tags(cp))
+        else:
+            errs.append(f"compose 파일 없음: {cp}")
+    if errs:
+        print(f"[FAIL] {len(errs)}개 항목 조치 필요:")
+        for e in errs:
+            print(f"  - {e}")
+        return 1
+    print("[OK] 운영 사전 검증 통과!")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

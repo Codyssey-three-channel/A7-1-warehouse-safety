@@ -1,0 +1,344 @@
+import { FormEvent, useEffect, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
+import { apiFetch, DOC_TYPE_LABELS, formatKST, ROLE_LABELS, type UserInfo } from '../lib/api';
+import { StatusBadge } from '../components/Common';
+
+export function ApprovalsPage() {
+  const { user, refreshBadges } = useOutletContext<{ user: UserInfo | null; refreshBadges: () => void }>();
+  const [tab, setTab] = useState<'inbox' | 'submitted' | 'completed' | 'rejected' | 'cc' | 'all'>('inbox');
+  const [rows, setRows] = useState<any[]>([]);
+  const [detail, setDetail] = useState<any | null>(null);
+  const [comment, setComment] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function load(keepId?: string) {
+    const list = await apiFetch<any[]>(`/approvals?tab=${tab}`);
+    setRows(list);
+    refreshBadges();
+    const tid = keepId || list[0]?.id;
+    if (tid) {
+      setDetail(await apiFetch(`/approvals/${tid}`));
+    } else {
+      setDetail(null);
+    }
+  }
+
+  useEffect(() => {
+    load();
+  }, [tab]);
+
+  async function selectDoc(id: string) {
+    setMsg(null);
+    setDetail(await apiFetch(`/approvals/${id}`));
+  }
+
+  async function act(action: 'approve' | 'reject' | 'withdraw' | 'resubmit') {
+    if (!detail) return;
+    setMsg(null);
+    try {
+      const id = detail.request.id;
+      if (action === 'withdraw') {
+        await apiFetch(`/approvals/${id}/withdraw`, { method: 'POST' });
+      } else if (action === 'resubmit') {
+        await apiFetch(`/approvals/${id}/resubmit`, { method: 'POST', body: JSON.stringify({ reason: comment || '수정 재상신' }) });
+      } else {
+        await apiFetch(`/approvals/${id}/${action}`, { method: 'POST', body: JSON.stringify({ comment }) });
+      }
+      setComment('');
+      setMsg(`결재 처리 완료: ${action.toUpperCase()}`);
+      load();
+    } catch (e: any) {
+      setMsg(`차단/오류: ${e.message}`);
+    }
+  }
+
+  const req = detail?.request;
+  const isSelfRequester = req && user && req.requester_id === user.id;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">전자결재함 (SCR-11 · F-15)</h1>
+          <p className="text-xs text-slate-500">4-eyes 본인 결재 금지 · 반려 사유 필수 · 최종 승인본 SHA-256 불변 잠금</p>
+        </div>
+        <div className="flex flex-wrap gap-1 bg-white border border-slate-200 rounded-lg p-1 text-xs">
+          {([['inbox', '결재 대기'], ['submitted', '진행 중(상신)'], ['completed', '완료'], ['rejected', '반려/회수'], ['cc', '참조'], ['all', '전체']] as const).map(([k, lbl]) => (
+            <button key={k} onClick={() => setTab(k)} className={`px-3 py-1 rounded font-semibold ${tab === k ? 'bg-sky-600 text-white' : 'text-slate-600'}`}>{lbl}</button>
+          ))}
+        </div>
+      </div>
+
+      {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
+
+      <div className="grid lg:grid-cols-3 gap-4">
+        <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          {rows.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-400">해당 탭에 문서가 없습니다.</div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {rows.map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => selectDoc(r.id)}
+                  className={`w-full text-left p-3.5 text-xs hover:bg-slate-50 transition ${req?.id === r.id ? 'bg-sky-50 border-l-4 border-sky-600' : ''}`}
+                >
+                  <div className="flex justify-between items-center mb-1">
+                    <span className="font-semibold text-sky-700">{DOC_TYPE_LABELS[r.doc_type] || r.doc_type}</span>
+                    <StatusBadge status={r.status} />
+                  </div>
+                  <div className="font-bold text-slate-900">{r.title}</div>
+                  <div className="text-[11px] text-slate-500 mt-1">기안: {r.requester_name} · v{r.revision_no} · {formatKST(r.created_at)}</div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          {!req ? (
+            <div className="py-16 text-center text-xs text-slate-400">좌측 목록에서 결재 문서를 선택하세요.</div>
+          ) : (
+            <div className="space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                <div>
+                  <div className="text-sky-700 font-semibold">{DOC_TYPE_LABELS[req.doc_type] || req.doc_type} · v{req.revision_no}</div>
+                  <h2 className="text-base font-bold text-slate-900">{req.title}</h2>
+                  <div className="text-slate-500">기안: {req.requester_name} · 사유: {req.reason || '-'}</div>
+                </div>
+                <StatusBadge status={req.status} />
+              </div>
+
+              <div>
+                <div className="font-bold text-slate-700 mb-2">결재선 스냅샷 진행 현황</div>
+                <div className="flex flex-wrap gap-2">
+                  {detail.steps.map((s: any) => (
+                    <div key={s.id} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 min-w-36">
+                      <div className="flex justify-between text-[11px] mb-0.5">
+                        <span className="font-bold">{s.step_order}. {s.step_type}</span>
+                        <StatusBadge status={s.status} />
+                      </div>
+                      <div className="text-slate-800">{s.assigned_user_name}</div>
+                      {s.delegated_from_user_name && <div className="text-[10px] text-fuchsia-700">대결: {s.acted_by_user_name} (원결재: {s.delegated_from_user_name})</div>}
+                      {s.comment && <div className="text-[10px] text-slate-500 mt-0.5">“{s.comment}”</div>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="font-bold text-slate-700 mb-1.5">변경 전·후 Diff</div>
+                <pre className="rounded-lg bg-slate-900 text-slate-100 p-3 text-[11px] overflow-x-auto">
+                  {JSON.stringify(Object.keys(req.diff || {}).length ? req.diff : req.draft_payload_json, null, 2)}
+                </pre>
+              </div>
+
+              {detail.snapshot && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-emerald-900">
+                  <div className="font-bold">불변 스냅샷 잠금 완료 (v{detail.snapshot.revision_no})</div>
+                  <div className="font-mono text-[10px] mt-0.5 break-all">SHA-256: {detail.snapshot.sha256_hash}</div>
+                </div>
+              )}
+
+              {req.status === 'PENDING' && (
+                <div className="pt-3 border-t border-slate-200 space-y-2">
+                  <textarea rows={2} className="w-full rounded border border-slate-300 px-3 py-1.5" placeholder="결재 의견 또는 반려 사유 (반려 시 필수)" value={comment} onChange={(e) => setComment(e.target.value)} />
+                  <div className="flex flex-wrap gap-2">
+                    <button disabled={Boolean(isSelfRequester)} onClick={() => act('approve')} className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white disabled:opacity-40">
+                      승인 {isSelfRequester ? '(4-eyes 본인 차단)' : ''}
+                    </button>
+                    <button disabled={Boolean(isSelfRequester)} onClick={() => act('reject')} className="rounded-lg bg-red-600 px-4 py-2 font-semibold text-white disabled:opacity-40">
+                      반려 (사유 필수)
+                    </button>
+                    {isSelfRequester && (
+                      <button onClick={() => act('withdraw')} className="rounded-lg border border-slate-300 bg-white px-4 py-2 font-semibold">회수</button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {(req.status === 'REJECTED' || req.status === 'WITHDRAWN') && isSelfRequester && (
+                <button onClick={() => act('resubmit')} className="rounded-lg bg-sky-600 px-4 py-2 font-semibold text-white">수정 재상신 (v{req.revision_no + 1})</button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ApprovalAdminPage() {
+  const [tmpls, setTmpls] = useState<any[]>([]);
+  const [delegs, setDelegs] = useState<any[]>([]);
+  const [users, setUsers] = useState<any[]>([]);
+  const [delegateId, setDelegateId] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function load() {
+    const [t, d, u] = await Promise.all([
+      apiFetch<any[]>('/approval-templates'),
+      apiFetch<any[]>('/approval-delegations'),
+      apiFetch<any[]>('/users'),
+    ]);
+    setTmpls(t);
+    setDelegs(d);
+    setUsers(u);
+    if (u[0]) setDelegateId(u[0].id);
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function addDeleg(e: FormEvent) {
+    e.preventDefault();
+    try {
+      const now = new Date();
+      const end = new Date(now.getTime() + 3 * 24 * 3600 * 1000);
+      await apiFetch('/approval-delegations', {
+        method: 'POST',
+        body: JSON.stringify({ delegate_user_id: delegateId, valid_from: now.toISOString(), valid_to: end.toISOString(), reason: '3일 출장 대결 위임' }),
+      });
+      setMsg('대결 위임 등록 완료 (이중 기록 적용)');
+      load();
+    } catch (err: any) {
+      setMsg(`오류: ${err.message}`);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-bold text-slate-900">결재 템플릿 · 대결 위임 관리 (SCR-12 · P1)</h1>
+      {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
+      <div className="grid lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm overflow-x-auto">
+          <h2 className="text-sm font-bold text-slate-800 mb-2">기본 결재선 매트릭스 (11종 · Q34)</h2>
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 border-b border-slate-200"><tr><th className="px-2 py-2">문서 유형</th><th className="px-2 py-2">정책</th><th className="px-2 py-2">결재선 단계</th></tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {tmpls.map((t) => (
+                <tr key={t.id}>
+                  <td className="px-2 py-2 font-bold">{t.name}<div className="text-[10px] font-normal text-slate-400">{t.doc_type}</div></td>
+                  <td className="px-2 py-2"><StatusBadge status={t.policy_mode} /></td>
+                  <td className="px-2 py-2">{t.steps.map((s: any) => `${s.step_type}(${s.assignee_ref})`).join(' → ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="space-y-3">
+          <form onSubmit={addDeleg} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2 text-xs">
+            <h2 className="text-sm font-bold text-slate-800">기간 지정 대결 위임 등록</h2>
+            <select className="w-full rounded border border-slate-300 px-2 py-1.5" value={delegateId} onChange={(e) => setDelegateId(e.target.value)}>
+              {users.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}
+            </select>
+            <button className="w-full rounded bg-sky-600 py-1.5 font-semibold text-white">향후 3일간 대결 등록</button>
+          </form>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2 text-xs">
+            <h2 className="text-sm font-bold text-slate-800">활성 대결 목록</h2>
+            {delegs.length === 0 ? <div className="text-slate-400">없음</div> : delegs.map((d) => (
+              <div key={d.id} className="border-t border-slate-100 pt-1.5">
+                <div className="font-semibold">{d.delegator_name} → {d.delegate_name}</div>
+                <div className="text-[10px] text-slate-500">{formatKST(d.valid_from)} ~ {formatKST(d.valid_to)}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AdminPage() {
+  const [users, setUsers] = useState<any[]>([]);
+  const [policies, setPolicies] = useState<any[]>([]);
+  const [settings, setSettings] = useState<Record<string, any>>({});
+  const [audits, setAudits] = useState<any[]>([]);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function load() {
+    const [u, p, s] = await Promise.all([
+      apiFetch<any[]>('/users'),
+      apiFetch<any[]>('/notification-policies'),
+      apiFetch<Record<string, any>>('/settings'),
+    ]);
+    setUsers(u);
+    setPolicies(p);
+    setSettings(s);
+    apiFetch<any[]>('/audit-logs').then(setAudits).catch(() => setAudits([]));
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function runRetention() {
+    try {
+      const r = await apiFetch('/retention/run', { method: 'POST' });
+      setMsg(`보존 정리 실행 완료: 삭제 ${r.deleted_count}건 (is_pinned 승인 보고서 증빙 파기 제외)`);
+      load();
+    } catch (e: any) {
+      setMsg(`오류: ${e.message}`);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-xl font-bold text-slate-900">관리 · 알림 정책 · 감사 로그 (SCR-13 · F-14)</h1>
+        <button onClick={runRetention} className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white">90일 보존 정리 실행</button>
+      </div>
+      {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
+
+      <div className="grid lg:grid-cols-2 gap-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="text-sm font-bold text-slate-800 mb-2">사용자 · RBAC</h2>
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50"><tr><th className="px-2 py-1.5">이름</th><th className="px-2 py-1.5">이메일</th><th className="px-2 py-1.5">역할</th></tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td className="px-2 py-1.5 font-semibold">{u.name}</td>
+                  <td className="px-2 py-1.5 text-slate-600">{u.email}</td>
+                  <td className="px-2 py-1.5">{(u.roles || []).map((r: string) => ROLE_LABELS[r] || r).join(', ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="text-sm font-bold text-slate-800 mb-2">알림 정책 · 시스템 프리셋 (Q35 · Q36)</h2>
+          <div className="space-y-1.5 text-xs mb-3">
+            {policies.map((p) => (
+              <div key={p.id} className="flex justify-between border border-slate-200 rounded px-2.5 py-1.5">
+                <span className="font-bold">{p.alert_level}</span>
+                <span>채널: {(p.channels_json || []).join(', ')} · 재알림 {p.remind_interval_sec}s · 승격 → {p.escalation_target_role}</span>
+              </div>
+            ))}
+          </div>
+          <pre className="rounded bg-slate-100 p-2.5 text-[11px]">{JSON.stringify(settings, null, 2)}</pre>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm overflow-x-auto">
+        <h2 className="text-sm font-bold text-slate-800 mb-2">감사 로그 (append-only · 수정/삭제 불가)</h2>
+        <table className="w-full text-xs text-left">
+          <thead className="bg-slate-50 border-b border-slate-200"><tr><th className="px-2 py-1.5">시각</th><th className="px-2 py-1.5">행위자</th><th className="px-2 py-1.5">액션</th><th className="px-2 py-1.5">리소스</th></tr></thead>
+          <tbody className="divide-y divide-slate-100">
+            {audits.map((a) => (
+              <tr key={a.id}>
+                <td className="px-2 py-1.5 text-slate-500">{formatKST(a.created_at)}</td>
+                <td className="px-2 py-1.5">{a.actor_name}</td>
+                <td className="px-2 py-1.5 font-mono text-[11px]">{a.action}</td>
+                <td className="px-2 py-1.5">{a.resource_type}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

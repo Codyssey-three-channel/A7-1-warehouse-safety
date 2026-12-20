@@ -105,13 +105,15 @@
 
 ### P-5.1 공개 데이터셋 후보 레지스트리 (`train`/`val` 전용, `Q42`)
 
+> **상세 기획서:** 파인튜닝 0~4단계(베이스라인 → 도메인 학습 → 합성 보강 → Hard-Negative/Replay Buffer 추가 학습 → `F-15` 승격 게이트·롤백)는 [`../fine_tuning_and_continual_learning_plan.md`](../fine_tuning_and_continual_learning_plan.md)를 기준으로 합니다.
+
 | 대상 클래스 (`Q37`) | 데이터셋 후보 · 출처 | 규모 · 라벨 | 라이선스 · 주의 |
 |---|---|---|---|
-| 창고 전반·대차·통로 사람·적재 불량 | **AI-Hub 「물류창고 내 작업 안전」** (`dataSetSn=510`) | 576,908장(14개+ 창고), `bbox`+`polygon` JSON | **이용 승인 필요** · 국내 실환경 최우선 후보 |
-| `fire_extinguisher` | Roboflow `FireExtinguisher` (`fireextinguisher-z5atr`) | 3,262장, 8클래스(`Fire_Exit` 등) | CC BY 4.0 (다운로드 시 재확인) |
-| `fire_extinguisher` | Roboflow `Projet 3A` (`fire-extinguisher-detection`) | 580장 | CC BY 4.0 |
-| `jerrycan` | Roboflow `Jerrycans` (`ansfer/jerrycans-uaog4`) | 36~86장 (소량) | CC BY 4.0 · **합성 보강 + 직접 촬영 필수** |
-| `hand_cart` | Roboflow `Cart Detection` (`smart-factory/cart-detection`) | 102장 (`Person`, `Cart`) | CC BY 4.0 · 대차 추가 촬영 권장 |
+| 창고 전반·대차·통로 사람·적재 불량 | **AI-Hub 「물류창고 내 작업 안전」** (`dataSetSn=510`) | 576,908장(14개+ 창고), `bbox`+`polygon` JSON | **승인 완료 · 국내 IP 다운로드 대기** (`UA-02/04`·`UC-18/19/20`, `UC-18` 빈 라벨 보존, `SO-22` 수동 선별; `UC-04` 미존재) |
+| `fire_extinguisher` | Roboflow `FireExtinguisher` (`fireextinguisher-z5atr`) | 3,262장, 8클래스(`Fire_Exit` 등) | **CC BY 4.0 확인 (2026-12-20)** · Export UI 버전 확인 필요 |
+| `fire_extinguisher` | Roboflow `Projet 3A` (`fire-extinguisher-detection`) | 580장 | **CC BY 4.0 확인 (2026-12-20)** · `version=3` |
+| `jerrycan` | Roboflow `Jerrycans` (`ansfer/jerrycans-uaog4`) | 원본 36장 / 증강 86장 (소량) | **CC BY 4.0 확인 (2026-12-20)** · `version=2` · **합성 보강(`train` 전용) + 직접 촬영 필수** |
+| `hand_cart` | Roboflow `Cart Detection` (`smart-factory/cart-detection`) | 102장 (`Person`, `Cart`) | **CC BY 4.0 확인 (2026-12-20)** · Export UI 버전 확인 필요 · 대차 추가 촬영 권장 |
 | `cardboard_box` / `wood_crate` | Roboflow `Warehouse` / `wood pallet` 검색군 | 다수 (수백~수천 장) | 프로젝트별 CC BY 4.0 확인 후 사용 |
 
 - **3정5S/3정5행 시각 참고 기준 (`Q42`):** 황색 안전선/통로선(`10~15cm`), 이동 물품(대차·소화기·보관대) 정위치 코너선, 최소(황색)/최대(적색) 재고 표시; 대표 위반 사례는 대차 구획 이탈, 출입문 입구 적치, 공박스 대기장소 무질서.
@@ -123,7 +125,7 @@
 
 ```text
 [이벤트 생성/갱신 또는 결재 상태 변경]
-  ├─ 즉시: Redis Pub/Sub publish('site:{site_id}:events')
+  ├─ 즉시: SSE 브로커 전파 (`--workers 1` 현행: 인메모리 브로커 / 워커 2+ 확장 시 Redis Pub/Sub `site:{site_id}:events` 전환)
   │           └─ FastAPI SSE(/events/stream) → 브라우저 실시간 갱신
   ├─ 비동기(P1): Celery `notify.dispatch`
   │     └─ notification_policies 조회 → NotifierAdapter (**`Slack` 웹훅 / `SMTP` 이메일**, Q39)

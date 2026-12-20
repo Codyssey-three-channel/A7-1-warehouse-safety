@@ -1,0 +1,131 @@
+"""애플리케이션 환경설정 (Demo vs Production 완전 분리, 비밀정보는 환경변수로만 주입)."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_WEAK_SECRET_PREFIXES = ("dev-local-only-", "dev-edge-token-", "CHANGE_ME", "REPLACE_")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # 명시적 실행 모드: demo(시연/모의 시뮬레이션) | production(실제 운영 서비스)
+    app_mode: Literal["demo", "production"] = "demo"
+    app_env: str = "dev"
+    app_secret_key: str = "dev-local-only-secret-change-in-production-32bytes"
+    jwt_algorithm: str = "HS256"
+    jwt_access_expire_minutes: int = 30
+    jwt_refresh_expire_days: int = 7
+    login_max_failures: int = 5
+    login_lockout_minutes: int = 15
+    timezone: str = "Asia/Seoul"
+
+    database_url: str = "sqlite:///./data/demo.db"
+    llm_ro_database_url: str = ""
+    allow_sqlite_in_prod: bool = False
+
+    storage_backend: str = "local"  # local | minio
+    local_storage_dir: str = "./data/storage"
+    minio_endpoint: str = ""
+    minio_access_key: str = ""
+    minio_secret_key: str = ""
+    minio_bucket: str = ""  # 선택적 레거시 단일 버킷 오버라이드
+    minio_bucket_evidence: str = "evidence"
+    minio_bucket_persistent: str = "assets-persistent"
+    minio_secure: bool = False
+
+    detector_backend: str = "mock"  # mock | yolov8 | onnx
+    detector_weights_path: str = ""
+    detector_conf_threshold: float = 0.40
+    ambiguous_low: float = 0.20
+    ambiguous_high: float = 0.60
+    min_box_area_px: float = 400.0
+    allow_mock_fallback: bool = True
+
+    segmenter_backend: str = "mock"  # mock | mobilesam
+    segmenter_weights_path: str = ""
+    segmenter_idle_unload_sec: int = 60
+
+    llm_backend: str = "mock"  # mock | ollama
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "gemma3:4b"
+    ollama_keep_alive: str = "2m"
+    ollama_num_ctx: int = 4096
+    llm_max_retries: int = 2
+
+    slack_webhook_url: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 465
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+
+    edge_api_token: str = "dev-edge-token-change-in-production"
+    bootstrap_admin_token: str = ""
+    clock_skew_warn_sec: int = 30
+
+    max_image_upload_mb: int = 20
+    max_video_upload_mb: int = 200
+    max_json_upload_mb: int = 2
+
+    evidence_retention_days: int = 90
+    face_blur_enabled: bool = False
+    pdf_font_path: str = ""
+
+    enable_demo_seed: bool = True
+    enable_demo_endpoints: bool = True
+    cors_allow_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_mode == "production" or self.app_env.lower() in ("prod", "production")
+
+    @property
+    def is_demo_mode(self) -> bool:
+        return not self.is_production and self.app_mode == "demo"
+
+    @property
+    def is_mock_ai(self) -> bool:
+        return (
+            self.detector_backend == "mock"
+            or self.segmenter_backend == "mock"
+            or self.llm_backend == "mock"
+        )
+
+    @property
+    def storage_root(self) -> Path:
+        return Path(self.local_storage_dir).resolve()
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_allow_origins.split(",") if o.strip()]
+
+    def validate_runtime_safety(self) -> None:
+        """운영(production) 모드에서 데모 설정/약한 비밀키/미허용 SQLite 기동을 fail-fast 차단."""
+        if not self.is_production:
+            return
+        errors: list[str] = []
+        if self.enable_demo_seed:
+            errors.append("production 모드에서는 ENABLE_DEMO_SEED=false 여야 합니다.")
+        if self.enable_demo_endpoints:
+            errors.append("production 모드에서는 ENABLE_DEMO_ENDPOINTS=false 여야 합니다.")
+        if len(self.app_secret_key) < 32 or any(self.app_secret_key.startswith(p) for p in _WEAK_SECRET_PREFIXES):
+            errors.append("production 모드에서는 32자 이상의 무작위 APP_SECRET_KEY 가 필수입니다.")
+        if len(self.edge_api_token) < 16 or any(self.edge_api_token.startswith(p) for p in _WEAK_SECRET_PREFIXES):
+            errors.append("production 모드에서는 16자 이상의 무작위 EDGE_API_TOKEN 이 필수입니다.")
+        if self.database_url.startswith("sqlite:") and not self.allow_sqlite_in_prod:
+            errors.append("production 모드에서는 PostgreSQL DATABASE_URL 을 사용해야 합니다 (테스트 예외: ALLOW_SQLITE_IN_PROD=true).")
+        if "*" in self.cors_origins_list:
+            errors.append("production 모드에서는 CORS_ALLOW_ORIGINS 에 와일드카드('*')를 사용할 수 없습니다.")
+        if errors:
+            raise ValueError("운영 환경 보안 검증 실패:\n- " + "\n- ".join(errors))
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

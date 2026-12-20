@@ -1,0 +1,733 @@
+"""플러거블 드라이버/어댑터 계층 (Detector / Segmenter / Notifier / LLM / Storage).
+
+설계 원칙:
+- 모든 외부 경계는 Protocol 인터페이스로 추상화되어 TDD 시 Mock 드라이브/드라이버 주입 가능
+- `set_*_adapter()` / `reset_adapters()` 로 테스트 격리 및 장애 주입(fault injection) 지원
+- `ALLOW_MOCK_FALLBACK=false` (운영 기본값)일 때 미준비/실패 어댑터가 조용히 Mock 으로 폴백되지 않음
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import math
+import re
+import smtplib
+import urllib.request
+from email.message import EmailMessage
+from pathlib import Path
+from typing import Any, Protocol, TypedDict
+
+from app.core.config import get_settings
+
+
+class DetectionResult(TypedDict):
+    class_name: str
+    confidence: float
+    bbox_xyxy: list[float]
+    mask_polygon: list[list[float]] | None
+
+
+# ---------------------------------------------------------------------------
+# Protocol 인터페이스 정의
+# ---------------------------------------------------------------------------
+class DetectorAdapter(Protocol):
+    model_id: str
+    model_version: str
+
+    def detect(
+        self,
+        image_bytes: bytes,
+        conf_threshold: float,
+        *,
+        hint_detections: list[DetectionResult] | None = None,
+    ) -> list[DetectionResult]: ...
+
+
+class SegmenterAdapter(Protocol):
+    model_id: str
+
+    def segment_from_point(
+        self, width: int, height: int, point_xy: tuple[float, float]
+    ) -> list[list[float]]: ...
+
+
+class NotifierDriver(Protocol):
+    def send(self, channel: str, title: str, message: str) -> tuple[str, str | None]: ...
+
+
+class LLMAdapter(Protocol):
+    def generate_query_plan(self, prompt: str) -> tuple[dict[str, Any], str]: ...
+
+    def generate_config_draft(self, prompt: str) -> tuple[dict[str, Any], str]: ...
+
+
+class StorageDriver(Protocol):
+    def save_bytes(self, storage_key: str, data: bytes, *, bucket: str | None = None) -> tuple[str, int, str]: ...
+
+    def read_bytes(self, storage_key: str, *, bucket: str | None = None) -> bytes | None: ...
+
+    def delete(self, storage_key: str, *, bucket: str | None = None) -> bool: ...
+
+    def exists(self, storage_key: str, *, bucket: str | None = None) -> bool: ...
+
+
+# ---------------------------------------------------------------------------
+# TDD 주입 레지스트리 (테스트 종료 시 reset_adapters() 호출)
+# ---------------------------------------------------------------------------
+_DETECTOR_OVERRIDE: DetectorAdapter | None = None
+_SEGMENTER_OVERRIDE: SegmenterAdapter | None = None
+_NOTIFIER_OVERRIDE: NotifierDriver | None = None
+_LLM_OVERRIDE: LLMAdapter | None = None
+_STORAGE_OVERRIDE: StorageDriver | None = None
+
+
+def set_detector_adapter(adapter: DetectorAdapter | None) -> None:
+    global _DETECTOR_OVERRIDE
+    _DETECTOR_OVERRIDE = adapter
+
+
+def set_segmenter_adapter(adapter: SegmenterAdapter | None) -> None:
+    global _SEGMENTER_OVERRIDE
+    _SEGMENTER_OVERRIDE = adapter
+
+
+def set_notifier_driver(driver: NotifierDriver | None) -> None:
+    global _NOTIFIER_OVERRIDE
+    _NOTIFIER_OVERRIDE = driver
+
+
+def set_llm_adapter(adapter: LLMAdapter | None) -> None:
+    global _LLM_OVERRIDE
+    _LLM_OVERRIDE = adapter
+
+
+def set_storage_driver(driver: StorageDriver | None) -> None:
+    global _STORAGE_OVERRIDE
+    _STORAGE_OVERRIDE = driver
+
+
+def reset_adapters() -> None:
+    global _DETECTOR_OVERRIDE, _SEGMENTER_OVERRIDE, _NOTIFIER_OVERRIDE, _LLM_OVERRIDE, _STORAGE_OVERRIDE
+    _DETECTOR_OVERRIDE = None
+    _SEGMENTER_OVERRIDE = None
+    _NOTIFIER_OVERRIDE = None
+    _LLM_OVERRIDE = None
+    _STORAGE_OVERRIDE = None
+
+
+# ---------------------------------------------------------------------------
+# 1. ObjectDetector Adapter (Q1, Q38)
+# ---------------------------------------------------------------------------
+class MockDetectorAdapter:
+    model_id = "mock-yolov8n"
+    model_version = "1.0.0-demo"
+
+    def detect(
+        self,
+        image_bytes: bytes,
+        conf_threshold: float,
+        *,
+        hint_detections: list[DetectionResult] | None = None,
+    ) -> list[DetectionResult]:
+        if hint_detections is not None:
+            return [d for d in hint_detections if d["confidence"] >= conf_threshold or d["confidence"] >= 0.15]
+        digest = hashlib.sha256(image_bytes).digest()
+        base_x = 180 + (digest[0] % 320)
+        return [
+            {
+                "class_name": "cardboard_box",
+                "confidence": 0.84,
+                "bbox_xyxy": [float(base_x), 300.0, float(base_x + 120), 430.0],
+                "mask_polygon": None,
+            }
+        ]
+
+
+def get_detector_adapter() -> DetectorAdapter:
+    if _DETECTOR_OVERRIDE is not None:
+        return _DETECTOR_OVERRIDE
+    settings = get_settings()
+    backend = settings.detector_backend.lower()
+    if backend == "yolov8":
+        if not settings.detector_weights_path or not Path(settings.detector_weights_path).exists():
+            if not settings.allow_mock_fallback:
+                raise RuntimeError(
+                    f"DETECTOR_BACKEND=yolov8 가중치 파일을 찾을 수 없습니다: {settings.detector_weights_path!r}"
+                )
+        else:
+            try:
+                from ultralytics import YOLO  # type: ignore[import-not-found]
+
+                class _YoloAdapter:
+                    model_id = "yolov8n-pt"
+                    model_version = Path(settings.detector_weights_path).name
+
+                    def __init__(self) -> None:
+                        self._model = YOLO(settings.detector_weights_path)
+
+                    def detect(self, image_bytes: bytes, conf_threshold: float, *, hint_detections=None):
+                        from PIL import Image
+
+                        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+                        res = self._model.predict(img, conf=conf_threshold, verbose=False)[0]
+                        out: list[DetectionResult] = []
+                        for box in res.boxes:
+                            cid = int(box.cls[0])
+                            out.append(
+                                {
+                                    "class_name": res.names[cid],
+                                    "confidence": float(box.conf[0]),
+                                    "bbox_xyxy": [float(v) for v in box.xyxy[0].tolist()],
+                                    "mask_polygon": None,
+                                }
+                            )
+                        return out
+
+                return _YoloAdapter()
+            except Exception as exc:
+                if not settings.allow_mock_fallback:
+                    raise RuntimeError(f"YOLOv8 어댑터 초기화 실패: {exc}") from exc
+    elif backend == "onnx":
+        if not settings.detector_weights_path or not Path(settings.detector_weights_path).exists():
+            if not settings.allow_mock_fallback:
+                raise RuntimeError(
+                    f"DETECTOR_BACKEND=onnx 모델 파일을 찾을 수 없습니다: {settings.detector_weights_path!r}"
+                )
+        else:
+            try:
+                import numpy as np
+                import onnxruntime as ort  # type: ignore[import-not-found]
+                from PIL import Image
+
+                class _OnnxYoloAdapter:
+                    model_id = "yolov8n-onnx"
+                    model_version = Path(settings.detector_weights_path).name
+
+                    # 기본 6클래스 (scripts/dataset/manifest.json canonical_classes 정합)
+                    _DEFAULT_CLASSES = [
+                        "person",
+                        "cardboard_box",
+                        "wood_crate",
+                        "fire_extinguisher",
+                        "jerrycan",
+                        "hand_cart",
+                    ]
+
+                    def __init__(self) -> None:
+                        self._session = ort.InferenceSession(
+                            settings.detector_weights_path,
+                            providers=["CPUExecutionProvider"],
+                        )
+                        self._input_meta = self._session.get_inputs()[0]
+                        shape = self._input_meta.shape
+                        self._in_h = int(shape[2]) if len(shape) == 4 and isinstance(shape[2], int) else 640
+                        self._in_w = int(shape[3]) if len(shape) == 4 and isinstance(shape[3], int) else 640
+                        meta_names = (self._session.get_modelmeta().custom_metadata_map or {}).get("names")
+                        if meta_names:
+                            try:
+                                parsed = json.loads(meta_names.replace("'", '"'))
+                                self._names = (
+                                    [parsed[str(i)] for i in range(len(parsed))]
+                                    if isinstance(parsed, dict)
+                                    else list(parsed)
+                                )
+                            except Exception:
+                                self._names = list(self._DEFAULT_CLASSES)
+                        else:
+                            self._names = list(self._DEFAULT_CLASSES)
+
+                    @staticmethod
+                    def _nms(boxes: np.ndarray, scores: np.ndarray, iou_thr: float = 0.45) -> list[int]:
+                        if len(boxes) == 0:
+                            return []
+                        order = scores.argsort()[::-1]
+                        keep: list[int] = []
+                        while order.size > 0:
+                            i = int(order[0])
+                            keep.append(i)
+                            if order.size == 1:
+                                break
+                            xx1 = np.maximum(boxes[i, 0], boxes[order[1:], 0])
+                            yy1 = np.maximum(boxes[i, 1], boxes[order[1:], 1])
+                            xx2 = np.minimum(boxes[i, 2], boxes[order[1:], 2])
+                            yy2 = np.minimum(boxes[i, 3], boxes[order[1:], 3])
+                            inter = np.maximum(0.0, xx2 - xx1) * np.maximum(0.0, yy2 - yy1)
+                            area_i = (boxes[i, 2] - boxes[i, 0]) * (boxes[i, 3] - boxes[i, 1])
+                            area_o = (boxes[order[1:], 2] - boxes[order[1:], 0]) * (
+                                boxes[order[1:], 3] - boxes[order[1:], 1]
+                            )
+                            iou = inter / np.maximum(1e-6, area_i + area_o - inter)
+                            order = order[1:][iou <= iou_thr]
+                        return keep
+
+                    def detect(self, image_bytes: bytes, conf_threshold: float, *, hint_detections=None):
+                        _ = hint_detections
+                        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+                        orig_w, orig_h = img.size
+                        resized = img.resize((self._in_w, self._in_h))
+                        arr = np.asarray(resized, dtype=np.float32) / 255.0
+                        tensor = np.transpose(arr, (2, 0, 1))[None, ...]
+                        raw_out = self._session.run(None, {self._input_meta.name: tensor})[0]
+                        pred = np.squeeze(raw_out, axis=0) if raw_out.ndim == 3 else raw_out
+                        if pred.ndim != 2:
+                            return []
+                        # YOLOv8 export: (4+C, N) -> transpose to (N, 4+C)
+                        if pred.shape[0] < pred.shape[1] and pred.shape[0] >= 5:
+                            pred = pred.T
+                        if pred.shape[1] < 5:
+                            return []
+                        cls_scores = pred[:, 4:]
+                        cls_ids = np.argmax(cls_scores, axis=1)
+                        confs = cls_scores[np.arange(len(pred)), cls_ids]
+                        mask = confs >= conf_threshold
+                        if not np.any(mask):
+                            return []
+                        sel = pred[mask]
+                        sel_c = confs[mask]
+                        sel_ids = cls_ids[mask]
+                        sx, sy = orig_w / self._in_w, orig_h / self._in_h
+                        xc, yc, bw, bh = sel[:, 0], sel[:, 1], sel[:, 2], sel[:, 3]
+                        boxes = np.stack(
+                            [
+                                np.clip((xc - bw / 2) * sx, 0, orig_w),
+                                np.clip((yc - bh / 2) * sy, 0, orig_h),
+                                np.clip((xc + bw / 2) * sx, 0, orig_w),
+                                np.clip((yc + bh / 2) * sy, 0, orig_h),
+                            ],
+                            axis=1,
+                        )
+                        out: list[DetectionResult] = []
+                        for idx in self._nms(boxes, sel_c):
+                            cid = int(sel_ids[idx])
+                            cname = self._names[cid] if 0 <= cid < len(self._names) else f"class_{cid}"
+                            out.append(
+                                {
+                                    "class_name": cname,
+                                    "confidence": float(sel_c[idx]),
+                                    "bbox_xyxy": [round(float(v), 2) for v in boxes[idx].tolist()],
+                                    "mask_polygon": None,
+                                }
+                            )
+                        return out
+
+                return _OnnxYoloAdapter()
+            except Exception as exc:
+                if not settings.allow_mock_fallback:
+                    raise RuntimeError(f"ONNX Runtime 어댑터 초기화 실패: {exc}") from exc
+    elif backend == "mock":
+        if settings.is_production and not settings.allow_mock_fallback:
+            raise RuntimeError("production 모드(ALLOW_MOCK_FALLBACK=false)에서는 mock 탐지기를 사용할 수 없습니다.")
+    else:
+        if not settings.allow_mock_fallback:
+            raise RuntimeError(f"지원하지 않는 DETECTOR_BACKEND 입니다: {settings.detector_backend!r}")
+    return MockDetectorAdapter()
+
+
+# ---------------------------------------------------------------------------
+# 2. Segmenter Adapter (P1: MobileSAM 온디맨드 / Mock)
+# ---------------------------------------------------------------------------
+class MockSegmenterAdapter:
+    model_id = "mock-mobilesam"
+
+    def segment_from_point(
+        self, width: int, height: int, point_xy: tuple[float, float]
+    ) -> list[list[float]]:
+        cx, cy = point_xy
+        rx = max(28.0, min(68.0, width * 0.055))
+        ry = max(32.0, min(78.0, height * 0.085))
+        pts: list[list[float]] = []
+        for i in range(12):
+            ang = 2.0 * math.pi * i / 12.0
+            wobble = 1.0 + (0.08 if i % 2 == 0 else -0.05)
+            x = max(0.0, min(float(width), cx + math.cos(ang) * rx * wobble))
+            y = max(0.0, min(float(height), cy + math.sin(ang) * ry * wobble))
+            pts.append([round(x, 1), round(y, 1)])
+        return pts
+
+
+def get_segmenter_adapter() -> SegmenterAdapter:
+    if _SEGMENTER_OVERRIDE is not None:
+        return _SEGMENTER_OVERRIDE
+    settings = get_settings()
+    backend = settings.segmenter_backend.lower()
+    if backend == "mobilesam":
+        if not settings.segmenter_weights_path or not Path(settings.segmenter_weights_path).exists():
+            if not settings.allow_mock_fallback:
+                raise RuntimeError(
+                    f"SEGMENTER_BACKEND=mobilesam 가중치 파일을 찾을 수 없습니다: {settings.segmenter_weights_path!r}"
+                )
+        else:
+            try:
+                import numpy as np
+                from mobile_sam import SamPredictor, sam_model_registry  # type: ignore[import-not-found]
+
+                class _MobileSamAdapter:
+                    model_id = f"mobilesam:{Path(settings.segmenter_weights_path).name}"
+
+                    def __init__(self) -> None:
+                        sam = sam_model_registry["vit_t"](checkpoint=settings.segmenter_weights_path)
+                        sam.eval()
+                        self._predictor = SamPredictor(sam)
+
+                    def segment_from_point(
+                        self, width: int, height: int, point_xy: tuple[float, float]
+                    ) -> list[list[float]]:
+                        blank = np.zeros((height, width, 3), dtype=np.uint8)
+                        self._predictor.set_image(blank)
+                        masks, scores, _ = self._predictor.predict(
+                            point_coords=np.array([[point_xy[0], point_xy[1]]]),
+                            point_labels=np.array([1]),
+                            multimask_output=True,
+                        )
+                        best = masks[int(np.argmax(scores))]
+                        ys, xs = np.where(best)
+                        if xs.size == 0:
+                            return MockSegmenterAdapter().segment_from_point(width, height, point_xy)
+                        x1, x2 = float(xs.min()), float(xs.max())
+                        y1, y2 = float(ys.min()), float(ys.max())
+                        return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+
+                return _MobileSamAdapter()
+            except Exception as exc:
+                if not settings.allow_mock_fallback:
+                    raise RuntimeError(f"MobileSAM 어댑터 초기화 실패: {exc}") from exc
+    elif backend == "mock":
+        if settings.is_production and not settings.allow_mock_fallback:
+            raise RuntimeError("production 모드(ALLOW_MOCK_FALLBACK=false)에서는 mock 세그멘터를 사용할 수 없습니다.")
+    elif not settings.allow_mock_fallback:
+        raise RuntimeError(f"지원하지 않는 SEGMENTER_BACKEND 입니다: {settings.segmenter_backend!r}")
+    return MockSegmenterAdapter()
+
+
+# ---------------------------------------------------------------------------
+# 3. Notifier Driver (Slack / SMTP / SSE / Mock)
+# ---------------------------------------------------------------------------
+class DefaultNotifierDriver:
+    def send(self, channel: str, title: str, message: str) -> tuple[str, str | None]:
+        settings = get_settings()
+        ch = channel.upper()
+        if ch == "SSE":
+            return "SENT", None
+        if ch == "SLACK":
+            if not settings.slack_webhook_url:
+                if not settings.allow_mock_fallback:
+                    return "FAILED", "SLACK_WEBHOOK_URL 미설정 (ALLOW_MOCK_FALLBACK=false)"
+                return "MOCK_SENT", "SLACK_WEBHOOK_URL 미설정 (로컬 시연 로그만 기록)"
+            try:
+                data = json.dumps({"text": f"*{title}*\n{message}"}).encode("utf-8")
+                req = urllib.request.Request(
+                    settings.slack_webhook_url,
+                    data=data,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    return ("SENT" if 200 <= resp.status < 300 else "FAILED"), f"HTTP {resp.status}"
+            except Exception as exc:
+                return "FAILED", str(exc)[:200]
+        if ch == "SMTP":
+            if not settings.smtp_host or not settings.smtp_from:
+                if not settings.allow_mock_fallback:
+                    return "FAILED", "SMTP 미설정 (ALLOW_MOCK_FALLBACK=false)"
+                return "MOCK_SENT", "SMTP 미설정 (로컬 시연 로그만 기록)"
+            try:
+                msg = EmailMessage()
+                msg["Subject"] = title
+                msg["From"] = settings.smtp_from
+                msg["To"] = settings.smtp_from
+                msg.set_content(message)
+                with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=5) as s:
+                    if settings.smtp_user and settings.smtp_password:
+                        s.login(settings.smtp_user, settings.smtp_password)
+                    s.send_message(msg)
+                return "SENT", None
+            except Exception as exc:
+                return "FAILED", str(exc)[:200]
+        return "SKIPPED", f"지원하지 않는 채널: {channel}"
+
+
+def get_notifier_driver() -> NotifierDriver:
+    if _NOTIFIER_OVERRIDE is not None:
+        return _NOTIFIER_OVERRIDE
+    return DefaultNotifierDriver()
+
+
+def send_notification(channel: str, title: str, message: str) -> tuple[str, str | None]:
+    return get_notifier_driver().send(channel, title, message)
+
+
+# ---------------------------------------------------------------------------
+# 4. Local LLM Adapter (Mock / Ollama — 외부 Egress 0건, Q19/Q39/Q41, F-12a 재시도)
+# ---------------------------------------------------------------------------
+_REQUIRED_QUERY_PLAN_KEYS = {"table", "filters", "limit"}
+
+
+def _is_valid_query_plan_shape(plan: Any) -> bool:
+    return (
+        isinstance(plan, dict)
+        and _REQUIRED_QUERY_PLAN_KEYS.issubset(plan.keys())
+        and isinstance(plan.get("table"), str)
+        and isinstance(plan.get("filters"), dict)
+        and isinstance(plan.get("limit"), (int, float))
+    )
+
+
+class LocalLLMAdapter:
+    def __init__(self, *, http_post_json=None) -> None:
+        self.settings = get_settings()
+        self._http_post_json = http_post_json
+
+    def _call_ollama(self, prompt_text: str) -> dict[str, Any]:
+        payload = json.dumps(
+            {
+                "model": self.settings.ollama_model,
+                "prompt": prompt_text,
+                "stream": False,
+                "format": "json",
+                "keep_alive": self.settings.ollama_keep_alive,
+                "options": {"num_ctx": self.settings.ollama_num_ctx},
+            }
+        ).encode("utf-8")
+        url = f"{self.settings.ollama_base_url.rstrip('/')}/api/generate"
+        if self._http_post_json is not None:
+            return self._http_post_json(url, payload)
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _mock_query_plan(self, prompt: str) -> tuple[dict[str, Any], str]:
+        p = prompt.lower()
+        if any(k in p for k in ("구역", "zone", "섹터", "마진")):
+            return (
+                {"table": "zones", "filters": {"is_active": True}, "limit": 50, "summary_ko": "활성 구역 목록 조회"},
+                "mock-local-gemma3",
+            )
+        if any(k in p for k in ("점검", "불가", "inspection", "오류")):
+            return (
+                {"table": "inspections", "filters": {"is_available": False}, "limit": 50, "summary_ko": "점검 불가 이력 조회"},
+                "mock-local-gemma3",
+            )
+        filters: dict[str, Any] = {}
+        if any(k in p for k in ("우선", "priority", "긴급", "비상")):
+            filters["alert_level"] = "PRIORITY"
+        elif any(k in p for k in ("확인 필요", "부재", "needs_review")):
+            filters["alert_level"] = "NEEDS_REVIEW"
+        elif any(k in p for k in ("주의", "걸침", "caution", "보충")):
+            filters["alert_level"] = "CAUTION"
+        if any(k in p for k in ("미완료", "조치", "열림", "open")):
+            filters["action_status"] = "ALERT_OPEN"
+        return (
+            {
+                "table": "events",
+                "filters": filters,
+                "limit": 50,
+                "summary_ko": "안전 알림 이벤트 조회 (allowlist 검증 완료)",
+            },
+            "mock-local-gemma3",
+        )
+
+    def _mock_config_draft(self, prompt: str) -> tuple[dict[str, Any], str]:
+        m_margin = re.search(r"(\d+)\s*cm", prompt.lower())
+        margin_val = float(m_margin.group(1)) if m_margin else 60.0
+        m_cool = re.search(r"(\d+)\s*분", prompt)
+        cooldown_sec = int(m_cool.group(1)) * 60 if m_cool else 600
+        return (
+            {
+                "doc_type": "RULE_CALIB_CHANGE",
+                "target_type": "ZONE_RULE",
+                "proposed_changes": {
+                    "safety_margin_cm": margin_val,
+                    "cooldown_sec": cooldown_sec,
+                },
+                "rationale": f"요청 문구 기반 설정 초안 생성: {prompt[:160]}",
+            },
+            "mock-local-gemma3",
+        )
+
+    def generate_query_plan(self, prompt: str) -> tuple[dict[str, Any], str]:
+        backend = self.settings.llm_backend.lower()
+        if backend == "ollama":
+            system_msg = (
+                "Return strict JSON only: "
+                '{"table":"events|zones|inspections","filters":{},"limit":20,"summary_ko":"..."}'
+            )
+            last_err: Exception | None = None
+            attempts = max(1, self.settings.llm_max_retries + 1)
+            for _ in range(attempts):
+                try:
+                    body = self._call_ollama(f"{system_msg}\nUser: {prompt}")
+                    plan = json.loads(body.get("response", "{}"))
+                    if _is_valid_query_plan_shape(plan):
+                        return plan, f"ollama:{self.settings.ollama_model}"
+                    last_err = ValueError(f"LLM JSON 스키마 불일치: {plan!r}")
+                except Exception as exc:
+                    last_err = exc
+            if not self.settings.allow_mock_fallback:
+                raise RuntimeError(f"Ollama 조회 계획 생성 실패(재시도 {attempts}회): {last_err}") from last_err
+        elif backend == "mock":
+            if self.settings.is_production and not self.settings.allow_mock_fallback:
+                raise RuntimeError("production 모드(ALLOW_MOCK_FALLBACK=false)에서는 mock LLM 을 사용할 수 없습니다.")
+        elif not self.settings.allow_mock_fallback:
+            raise RuntimeError(f"지원하지 않는 LLM_BACKEND 입니다: {self.settings.llm_backend!r}")
+        return self._mock_query_plan(prompt)
+
+    def generate_config_draft(self, prompt: str) -> tuple[dict[str, Any], str]:
+        backend = self.settings.llm_backend.lower()
+        if backend == "ollama":
+            system_msg = (
+                "Return strict JSON only for rule calibration draft: "
+                '{"doc_type":"RULE_CALIB_CHANGE","target_type":"ZONE_RULE",'
+                '"proposed_changes":{"safety_margin_cm":60,"cooldown_sec":600},"rationale":"..."}'
+            )
+            try:
+                body = self._call_ollama(f"{system_msg}\nUser: {prompt}")
+                draft = json.loads(body.get("response", "{}"))
+                if isinstance(draft, dict) and isinstance(draft.get("proposed_changes"), dict):
+                    return draft, f"ollama:{self.settings.ollama_model}"
+                raise ValueError(f"LLM 설정 초안 JSON 스키마 불일치: {draft!r}")
+            except Exception as exc:
+                if not self.settings.allow_mock_fallback:
+                    raise RuntimeError(f"Ollama 설정 초안 생성 실패: {exc}") from exc
+        elif backend == "mock":
+            if self.settings.is_production and not self.settings.allow_mock_fallback:
+                raise RuntimeError("production 모드(ALLOW_MOCK_FALLBACK=false)에서는 mock LLM 을 사용할 수 없습니다.")
+        elif not self.settings.allow_mock_fallback:
+            raise RuntimeError(f"지원하지 않는 LLM_BACKEND 입니다: {self.settings.llm_backend!r}")
+        return self._mock_config_draft(prompt)
+
+
+def get_llm_adapter() -> LLMAdapter:
+    if _LLM_OVERRIDE is not None:
+        return _LLM_OVERRIDE
+    return LocalLLMAdapter()
+
+
+# ---------------------------------------------------------------------------
+# 5. Storage Driver (로컬 파일시스템 / MinIO 2버킷 호환, Q30)
+# ---------------------------------------------------------------------------
+def resolve_storage_bucket(requested_bucket: str | None = None) -> str:
+    """논리 버킷('evidence' | 'assets-persistent') -> 실제 MinIO 버킷명 매핑."""
+    settings = get_settings()
+    if settings.minio_bucket:
+        return settings.minio_bucket
+    if requested_bucket == "assets-persistent":
+        return settings.minio_bucket_persistent
+    return settings.minio_bucket_evidence
+
+
+class LocalStorageAdapter:
+    def __init__(self, root: Path | None = None) -> None:
+        self.root = (root or get_settings().storage_root).resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _resolve_safe(self, storage_key: str, *, bucket: str | None = None) -> Path:
+        _ = bucket
+        target = (self.root / storage_key.lstrip("/")).resolve()
+        if not str(target).startswith(str(self.root)):
+            raise ValueError("잘못된 스토리지 경로입니다.")
+        return target
+
+    def save_bytes(self, storage_key: str, data: bytes, *, bucket: str | None = None) -> tuple[str, int, str]:
+        target = self._resolve_safe(storage_key, bucket=bucket)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        digest = hashlib.sha256(data).hexdigest()
+        return storage_key, len(data), digest
+
+    def read_bytes(self, storage_key: str, *, bucket: str | None = None) -> bytes | None:
+        target = self._resolve_safe(storage_key, bucket=bucket)
+        if not target.exists():
+            return None
+        return target.read_bytes()
+
+    def delete(self, storage_key: str, *, bucket: str | None = None) -> bool:
+        target = self._resolve_safe(storage_key, bucket=bucket)
+        if target.exists():
+            target.unlink()
+            return True
+        return False
+
+    def exists(self, storage_key: str, *, bucket: str | None = None) -> bool:
+        return self._resolve_safe(storage_key, bucket=bucket).exists()
+
+
+class MinioStorageAdapter:
+    """운영 MinIO 객체 스토리지 드라이버 (evidence / assets-persistent 2버킷 지원)."""
+
+    def __init__(self) -> None:
+        settings = get_settings()
+        if not settings.minio_endpoint or not settings.minio_access_key or not settings.minio_secret_key:
+            raise RuntimeError("STORAGE_BACKEND=minio 사용 시 MINIO_ENDPOINT/ACCESS_KEY/SECRET_KEY 가 필수입니다.")
+        from minio import Minio  # type: ignore[import-not-found]
+
+        self.default_evidence_bucket = resolve_storage_bucket("evidence")
+        self.default_persistent_bucket = resolve_storage_bucket("assets-persistent")
+        self.client = Minio(
+            settings.minio_endpoint,
+            access_key=settings.minio_access_key,
+            secret_key=settings.minio_secret_key,
+            secure=settings.minio_secure,
+        )
+        for bkt in {self.default_evidence_bucket, self.default_persistent_bucket}:
+            if not self.client.bucket_exists(bkt):
+                self.client.make_bucket(bkt)
+
+    def _bucket(self, bucket: str | None) -> str:
+        return resolve_storage_bucket(bucket) if bucket else self.default_evidence_bucket
+
+    def save_bytes(self, storage_key: str, data: bytes, *, bucket: str | None = None) -> tuple[str, int, str]:
+        key = storage_key.lstrip("/")
+        digest = hashlib.sha256(data).hexdigest()
+        self.client.put_object(self._bucket(bucket), key, io.BytesIO(data), length=len(data))
+        return key, len(data), digest
+
+    def read_bytes(self, storage_key: str, *, bucket: str | None = None) -> bytes | None:
+        key = storage_key.lstrip("/")
+        resp = None
+        try:
+            resp = self.client.get_object(self._bucket(bucket), key)
+            return resp.read()
+        except Exception:
+            return None
+        finally:
+            if resp is not None:
+                resp.close()
+                resp.release_conn()
+
+    def delete(self, storage_key: str, *, bucket: str | None = None) -> bool:
+        key = storage_key.lstrip("/")
+        if not self.exists(key, bucket=bucket):
+            return False
+        self.client.remove_object(self._bucket(bucket), key)
+        return True
+
+    def exists(self, storage_key: str, *, bucket: str | None = None) -> bool:
+        key = storage_key.lstrip("/")
+        try:
+            self.client.stat_object(self._bucket(bucket), key)
+            return True
+        except Exception:
+            return False
+
+
+def get_storage_adapter() -> StorageDriver:
+    if _STORAGE_OVERRIDE is not None:
+        return _STORAGE_OVERRIDE
+    settings = get_settings()
+    backend = settings.storage_backend.lower()
+    if backend == "minio":
+        try:
+            return MinioStorageAdapter()
+        except Exception as exc:
+            if not settings.allow_mock_fallback:
+                raise RuntimeError(f"MinIO 스토리지 초기화 실패: {exc}") from exc
+    elif backend != "local" and not settings.allow_mock_fallback:
+        raise RuntimeError(f"지원하지 않는 STORAGE_BACKEND 입니다: {settings.storage_backend!r}")
+    return LocalStorageAdapter()

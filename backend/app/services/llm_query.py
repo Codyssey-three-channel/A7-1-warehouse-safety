@@ -1,0 +1,175 @@
+"""로컬 소형 LLM 조회(F-12a) 안전 allowlist 쿼리 실행기 (Q19, Q39).
+
+- LLM이 임의 SQL 문자열을 실행하지 못하게 막고, 구조화된 JSON 조회 계획만 검증한다.
+- 원본 테이블(events/zones/inspections)이 아닌 최소 노출 읽기 전용 뷰(v_llm_*)만 조회해
+  PostgreSQL `llm_ro` 계정 권한 정책(post_migrate_hardening.sql)과 100% 일치시킨다.
+- 허용 뷰/컬럼 allowlist + site_id 강제 필터 + 파라미터 바인딩 + LIMIT 100 상한.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+ALLOWED_TABLES: dict[str, dict[str, Any]] = {
+    "events": {
+        "view": "v_llm_events",
+        "select_cols": ("id", "title", "alert_level", "inspection_verdict", "action_status", "occurrence_count", "opened_at"),
+        "filters": {"alert_level", "action_status", "inspection_verdict", "absence_subtype", "zone_id"},
+    },
+    "zones": {
+        "view": "v_llm_zones",
+        "select_cols": ("id", "name", "is_priority_safety", "is_active", "version"),
+        "filters": {"is_active", "is_priority_safety"},
+    },
+    "inspections": {
+        "view": "v_llm_inspections",
+        "select_cols": ("id", "camera_id", "is_available", "observation_status", "inspection_verdict", "error_code", "captured_at"),
+        "filters": {"is_available", "observation_status", "inspection_verdict", "camera_id"},
+    },
+}
+
+LLM_VIEW_DDL: tuple[tuple[str, str], ...] = (
+    (
+        "v_llm_events",
+        """
+        SELECT id, site_id, zone_id, alert_level, action_status, human_reason,
+               inspection_verdict, absence_subtype, title, occurrence_count,
+               opened_at, acknowledged_at, resolved_at
+        FROM events
+        """,
+    ),
+    (
+        "v_llm_zones",
+        """
+        SELECT id, site_id, line_id, camera_id, name, is_priority_safety, is_active, version
+        FROM zones
+        """,
+    ),
+    (
+        "v_llm_inspections",
+        """
+        SELECT id, site_id, camera_id, zone_id, captured_at, observation_status,
+               inspection_verdict, is_available, error_code, calibration_missing,
+               model_id, model_version
+        FROM inspections
+        """,
+    ),
+)
+
+FORBIDDEN_KEYWORDS = ("drop ", "delete ", "update ", "insert ", "alter ", "truncate ", ";--", "union select")
+
+
+def ensure_llm_ro_views(bind) -> None:
+    """SQLite 로컬 개발/테스트 DB에서도 PostgreSQL과 동일한 v_llm_* 뷰 계약을 보장한다."""
+    with bind.begin() as conn:
+        for view_name, select_sql in LLM_VIEW_DDL:
+            conn.execute(text(f"DROP VIEW IF EXISTS {view_name}"))
+            conn.execute(text(f"CREATE VIEW {view_name} AS {select_sql}"))
+
+
+def _iso_or_none(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, (dt.datetime, dt.date)):
+        return value.isoformat()
+    return str(value)
+
+
+def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict[str, Any]) -> dict[str, Any]:
+    low_prompt = prompt.lower()
+    if any(kw in low_prompt for kw in FORBIDDEN_KEYWORDS):
+        return {
+            "valid": False,
+            "error": "보안 정책: DDL/DML/다중 SQL 문장 키워드는 허용되지 않습니다(읽기 전용 SELECT 계획만 허용).",
+            "applied_plan": None,
+            "rows": [],
+        }
+
+    table = str(plan.get("table", "")).lower()
+    if table not in ALLOWED_TABLES:
+        return {
+            "valid": False,
+            "error": f"allowlist에 없는 테이블입니다: {table!r} (허용: {sorted(ALLOWED_TABLES)})",
+            "applied_plan": None,
+            "rows": [],
+        }
+
+    spec = ALLOWED_TABLES[table]
+    view_name = spec["view"]
+    select_cols = ", ".join(spec["select_cols"])
+    raw_filters = plan.get("filters") or {}
+    if not isinstance(raw_filters, dict):
+        return {"valid": False, "error": "filters는 JSON 객체여야 합니다.", "applied_plan": None, "rows": []}
+
+    where_clauses = ["site_id = :site_id"]
+    params: dict[str, Any] = {"site_id": site_id}
+    sanitized_filters: dict[str, Any] = {}
+    for k, v in raw_filters.items():
+        if k not in spec["filters"]:
+            return {"valid": False, "error": f"허용되지 않는 필터 컬럼입니다: {table}.{k}", "applied_plan": None, "rows": []}
+        param_name = f"f_{k}"
+        where_clauses.append(f"{k} = :{param_name}")
+        params[param_name] = v
+        sanitized_filters[k] = v
+
+    limit = max(1, min(100, int(plan.get("limit", 50))))
+    params["limit"] = limit
+
+    sql = text(f"SELECT {select_cols} FROM {view_name} WHERE {' AND '.join(where_clauses)} LIMIT :limit")
+    rows_raw = list(db.execute(sql, params).mappings().all())
+
+    rows: list[dict[str, Any]] = []
+    for r in rows_raw:
+        if table == "events":
+            rows.append(
+                {
+                    "id": r["id"],
+                    "title": r["title"],
+                    "alert_level": r["alert_level"],
+                    "verdict": r["inspection_verdict"],
+                    "action_status": r["action_status"],
+                    "occurrence_count": int(r["occurrence_count"]) if r["occurrence_count"] is not None else 0,
+                    "opened_at": _iso_or_none(r["opened_at"]),
+                }
+            )
+        elif table == "zones":
+            rows.append(
+                {
+                    "id": r["id"],
+                    "name": r["name"],
+                    "is_priority_safety": bool(r["is_priority_safety"]),
+                    "is_active": bool(r["is_active"]),
+                    "version": int(r["version"]) if r["version"] is not None else 1,
+                }
+            )
+        elif table == "inspections":
+            rows.append(
+                {
+                    "id": r["id"],
+                    "camera_id": r["camera_id"],
+                    "is_available": bool(r["is_available"]),
+                    "observation_status": r["observation_status"],
+                    "verdict": r["inspection_verdict"],
+                    "error_code": r["error_code"],
+                    "captured_at": _iso_or_none(r["captured_at"]),
+                }
+            )
+
+    return {
+        "valid": True,
+        "error": None,
+        "applied_plan": {
+            "table": table,
+            "view": view_name,
+            "site_id_enforced": site_id,
+            "filters": sanitized_filters,
+            "limit": limit,
+            "summary_ko": plan.get("summary_ko", ""),
+        },
+        "row_count": len(rows),
+        "rows": rows,
+    }

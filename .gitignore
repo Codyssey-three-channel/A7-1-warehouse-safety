@@ -2,18 +2,31 @@
 data/raw/
 data/processed/
 data/synthetic/
+data/demo_assets/
+data/storage/
 image-search/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
 
 # 비밀정보 및 로컬 환경변수
 .env
 .env.*
 !.env.example
+!.env.demo.example
+!.env.prod.example
 
-# Python / OS / IDE
+# Python / Node / OS / IDE
 __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
+node_modules/
+frontend/dist/
+*.tsbuildinfo
 .DS_Store
 *.log
 

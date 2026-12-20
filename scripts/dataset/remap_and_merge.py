@@ -157,7 +157,13 @@ def parse_aihub_annotations(
     반환: (yolo_rows, meta_info, skip_or_error_reason)
     """
     data = json.loads(json_path.read_text(encoding="utf-8"))
-    meta_info: dict[str, Any] = {"location_id": None, "situation_id": None}
+    meta_info: dict[str, Any] = {
+        "location_id": None,
+        "situation_id": None,
+        "situation_description": None,
+        "process_id": None,
+        "raw_class_ids": [],
+    }
 
     # --- A) AI-Hub dataSetSn=510 공식 스키마 ---
     raw_info = data.get("Raw data Info.")
@@ -172,10 +178,14 @@ def parse_aihub_annotations(
         meta_info = {
             "location_id": str(location_id) if location_id else None,
             "situation_id": str(situation_id).upper() if situation_id else None,
+            "situation_description": raw_info.get("situation_description"),
+            "process_id": str(raw_info.get("process_ID")).upper() if raw_info.get("process_ID") else None,
+            "raw_class_ids": [],
         }
         if allowed_situations and meta_info["situation_id"] not in allowed_situations:
             return [], meta_info, "filtered_situation"
 
+        raw_class_ids_seen: list[str] = []
         yolo_rows: list[tuple[int, float, float, float, float]] = []
         for ann in learn_info.get("annotation", []):
             if not isinstance(ann, dict):
@@ -184,9 +194,13 @@ def parse_aihub_annotations(
             if not raw_cls:
                 dropped_classes["<missing_class>"] += 1
                 continue
-            mapped_id = lookup.get(normalize_label(str(raw_cls)))
+            raw_cls_str = str(raw_cls)
+            raw_cls_upper = raw_cls_str.upper()
+            if raw_cls_upper not in raw_class_ids_seen:
+                raw_class_ids_seen.append(raw_cls_upper)
+            mapped_id = lookup.get(normalize_label(raw_cls_str))
             if mapped_id is None:
-                dropped_classes[str(raw_cls)] += 1
+                dropped_classes[raw_cls_str] += 1
                 continue
             ann_type = str(ann.get("type", "")).strip().lower()
             coord = ann.get("coord")
@@ -201,6 +215,7 @@ def parse_aihub_annotations(
                 norm = _xywh_px_to_yolo(x, y, bw, bh, width, height)
             if norm:
                 yolo_rows.append((mapped_id, *norm))
+        meta_info["raw_class_ids"] = raw_class_ids_seen
         return yolo_rows, meta_info, None
 
     # --- B) 일반 AI-Hub / COCO 스타일 Fallback ---
@@ -424,6 +439,9 @@ def process_aihub_dir(
     class_counts: dict[str, collections.Counter[int]],
     errors: list[str],
     allowed_situations: set[str] | None = None,
+    keep_empty_situations: set[str] | None = None,
+    situation_counts: collections.Counter[str] | None = None,
+    so22_candidates: list[dict[str, Any]] | None = None,
     max_images: int | None = None,
 ) -> None:
     assert_not_reference_dir(src_dir)
@@ -453,8 +471,27 @@ def process_aihub_dir(
         if reason:
             errors.append(reason)
             continue
+
+        sit_id = meta_info.get("situation_id")
+        raw_ids = meta_info.get("raw_class_ids") or []
+        if so22_candidates is not None and "SO-22" in raw_ids:
+            so22_candidates.append(
+                {
+                    "stem": img_path.stem,
+                    "source_path": img_path.as_posix(),
+                    "json_path": jpath.as_posix(),
+                    "location_id": meta_info.get("location_id"),
+                    "situation_id": sit_id,
+                    "raw_class_ids": raw_ids,
+                }
+            )
+
+        is_negative_bg = False
         if not rows:
-            continue
+            if keep_empty_situations and sit_id in keep_empty_situations:
+                is_negative_bg = True
+            else:
+                continue
 
         # 동일 창고(location_ID) 프레임이 train/val 양쪽에 섞이지 않도록 그룹 분할
         loc_id = meta_info.get("location_id")
@@ -464,6 +501,8 @@ def process_aihub_dir(
 
         for cid, *_ in rows:
             class_counts[target_split][cid] += 1
+        if situation_counts is not None and sit_id:
+            situation_counts[sit_id] += 1
 
         sample_id = f"{dataset_id}_{digest[:12]}"
         dest_img = out_dir / target_split / "images" / f"{sample_id}{img_path.suffix.lower()}"
@@ -486,7 +525,8 @@ def process_aihub_dir(
                 "is_synthetic": False,
                 "license": license_name,
                 "capture_group": capture_group,
-                "situation_id": meta_info.get("situation_id"),
+                "situation_id": sit_id,
+                "is_negative_background": is_negative_bg,
                 "box_count": len(rows),
             }
         )
@@ -514,7 +554,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--aihub-situations",
         default=None,
-        help="AI-Hub situation_ID 필터 (쉼표 구분, 예: UC-09,UC-13,UC-18,UC-20)",
+        help="AI-Hub situation_ID 필터 (쉼표 구분, 예: UA-02,UA-04,UC-18,UC-19,UC-20)",
+    )
+    parser.add_argument(
+        "--keep-empty-for-situations",
+        default=None,
+        help="매핑 객체가 0개인 음성(배경) 프레임을 빈 라벨(.txt)로 보존할 AI-Hub situation_ID 목록 (예: UC-18)",
     )
     parser.add_argument(
         "--max-aihub-images",
@@ -531,6 +576,11 @@ def main(argv: list[str] | None = None) -> int:
     allowed_situations: set[str] | None = None
     if args.aihub_situations:
         allowed_situations = {s.strip().upper() for s in args.aihub_situations.split(",") if s.strip()}
+    keep_empty_situations: set[str] | None = None
+    if args.keep_empty_for_situations:
+        keep_empty_situations = {
+            s.strip().upper() for s in args.keep_empty_for_situations.split(",") if s.strip()
+        }
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for split in ("train", "val", "test"):
@@ -540,6 +590,8 @@ def main(argv: list[str] | None = None) -> int:
     seen_hashes: dict[str, str] = {}
     records: list[dict[str, Any]] = []
     dropped_classes: collections.Counter[str] = collections.Counter()
+    situation_counts: collections.Counter[str] = collections.Counter()
+    so22_candidates: list[dict[str, Any]] = []
     class_counts: dict[str, collections.Counter[int]] = {
         "train": collections.Counter(),
         "val": collections.Counter(),
@@ -566,6 +618,9 @@ def main(argv: list[str] | None = None) -> int:
                 class_counts=class_counts,
                 errors=errors,
                 allowed_situations=allowed_situations,
+                keep_empty_situations=keep_empty_situations,
+                situation_counts=situation_counts,
+                so22_candidates=so22_candidates,
                 max_images=args.max_aihub_images,
             )
         else:
@@ -638,17 +693,34 @@ def main(argv: list[str] | None = None) -> int:
         encoding="utf-8",
     )
 
+    so22_out = None
+    if so22_candidates:
+        so22_path = args.out_dir / "review_candidates_so22.jsonl"
+        so22_path.write_text(
+            "\n".join(json.dumps(c, ensure_ascii=False) for c in so22_candidates) + "\n",
+            encoding="utf-8",
+        )
+        so22_out = so22_path.as_posix()
+
+    negative_bg_count = sum(1 for r in records if r.get("is_negative_background"))
     split_image_counts = dict(collections.Counter(r["split"] for r in records))
     report = {
         "total_images": len(records),
         "split_image_counts": split_image_counts,
+        "negative_background_count": negative_bg_count,
         "class_box_counts": {
             sp: {canonical[cid]: cnt for cid, cnt in sorted(counter.items())}
             for sp, counter in class_counts.items()
         },
+        "aihub_situation_counts": dict(situation_counts.most_common()),
         "dropped_classes": dict(dropped_classes.most_common()),
         "include_aihub_group_boxes": args.include_aihub_group_boxes,
         "aihub_situations_filter": sorted(allowed_situations) if allowed_situations else None,
+        "keep_empty_for_situations": sorted(keep_empty_situations) if keep_empty_situations else None,
+        "review_candidates": {
+            "SO-22_count": len(so22_candidates),
+            "SO-22_jsonl": so22_out,
+        },
         "error_count": len(errors),
         "errors_sample": errors[:50],
         "dataset_yaml": yaml_path.as_posix(),

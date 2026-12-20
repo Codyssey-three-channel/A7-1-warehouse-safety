@@ -1,0 +1,424 @@
+"""보고서(F-10) · 교육(F-11) · 로컬 LLM(F-12) · 관리/감사/보존(F-14) API."""
+
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import io
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import AuthContext, get_current_user, require_roles
+from app.core.database import get_db, get_llm_ro_db
+from app.core.security import utcnow
+from app.models import (
+    ApprovalSnapshot,
+    AuditLog,
+    Event,
+    EvidenceAsset,
+    LLMDraft,
+    NotificationPolicy,
+    Report,
+    SystemSetting,
+    TrainingRecord,
+    User,
+    UserRole,
+    ZoneRule,
+)
+from app.services.adapters import get_llm_adapter, get_storage_adapter
+from app.services.approval_service import create_and_submit_request, write_audit
+from app.services.inspection_service import compute_report_summary, run_retention_sweep
+from app.services.llm_query import validate_and_execute_plan
+
+router = APIRouter()
+KST = ZoneInfo("Asia/Seoul")
+
+
+def _resolve_period(granularity: str, year: int, month: int | None) -> tuple[dt.date, dt.date]:
+    today = utcnow().astimezone(KST).date()
+    g = granularity.lower()
+    if g == "yearly":
+        return dt.date(year, 1, 1), dt.date(year, 12, 31)  # CALENDAR_YEAR (Q10/Q31)
+    if g == "monthly":
+        m = month or today.month
+        start = dt.date(year, m, 1)
+        nxt = dt.date(year + (1 if m == 12 else 0), 1 if m == 12 else m + 1, 1)
+        return start, nxt - dt.timedelta(days=1)
+    return today - dt.timedelta(days=6), today
+
+
+# ---------------------------------------------------------------------------
+# Reports (F-10)
+# ---------------------------------------------------------------------------
+@router.get("/reports/summary")
+def reports_summary(
+    granularity: str = Query(default="weekly", pattern="^(weekly|monthly|yearly)$"),
+    year: int = Query(default=2026),
+    month: int | None = Query(default=None, ge=1, le=12),
+    data_type: str = Query(default="INTERNAL_5S", pattern="^(INTERNAL_5S|LEGAL_REF)$"),
+    zone_id: str | None = None,
+    ctx: AuthContext = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    start, end = _resolve_period(granularity, year, month)
+    summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=data_type, zone_id=zone_id)
+    summary["granularity"] = granularity.upper()
+    summary["annual_report_basis"] = "CALENDAR_YEAR"
+    saved = list(db.scalars(select(Report).where(Report.site_id == ctx.site_id).order_by(Report.created_at.desc()).limit(10)).all())
+    snaps = {s.id: s.sha256_hash for s in db.scalars(select(ApprovalSnapshot).where(ApprovalSnapshot.site_id == ctx.site_id)).all()}
+    summary["saved_reports"] = [
+        {
+            "id": r.id,
+            "title": r.title,
+            "granularity": r.granularity,
+            "data_type": r.data_type,
+            "status": r.status,
+            "revision_no": r.revision_no,
+            "snapshot_sha256": snaps.get(r.snapshot_id or ""),
+            "pdf_asset_id": r.pdf_asset_id,
+            "approval_request_id": r.approval_request_id,
+        }
+        for r in saved
+    ]
+    return summary
+
+
+@router.get("/reports/{report_id}/pdf")
+def download_official_report_pdf(
+    report_id: str,
+    ctx: AuthContext = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    rep = db.scalar(select(Report).where(Report.id == report_id, Report.site_id == ctx.site_id))
+    if not rep:
+        raise HTTPException(status_code=404, detail="보고서를 찾을 수 없습니다.")
+    if not rep.pdf_asset_id:
+        raise HTTPException(status_code=404, detail="확정된 PDF 스냅샷이 아직 없습니다(결재 승인 후 생성).")
+    asset = db.scalar(
+        select(EvidenceAsset).where(EvidenceAsset.id == rep.pdf_asset_id, EvidenceAsset.site_id == ctx.site_id)
+    )
+    if not asset:
+        raise HTTPException(status_code=404, detail="PDF 증빙 메타데이터를 찾을 수 없습니다.")
+    data = get_storage_adapter().read_bytes(asset.storage_key, bucket=asset.bucket)
+    if data is None:
+        raise HTTPException(status_code=404, detail="PDF 저장소 파일을 찾을 수 없습니다.")
+    write_audit(
+        db,
+        site_id=ctx.site_id,
+        actor_user_id=ctx.user.id,
+        action="REPORT_EXPORT_PDF",
+        resource_type="REPORT",
+        resource_id=rep.id,
+        after_json={"pdf_asset_id": asset.id, "sha256": asset.sha256_hash},
+    )
+    db.commit()
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="official_report_{rep.id[:8]}_v{rep.revision_no}.pdf"',
+            "X-Asset-Sha256": asset.sha256_hash,
+        },
+    )
+
+
+@router.get("/reports/export.csv")
+def export_report_csv(
+    granularity: str = Query(default="weekly"),
+    year: int = Query(default=2026),
+    month: int | None = None,
+    data_type: str = Query(default="INTERNAL_5S"),
+    ctx: AuthContext = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    start, end = _resolve_period(granularity, year, month)
+    summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=data_type)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["# 법정 점검 미대체 고지", summary["disclaimer"]])
+    w.writerow(["지표", "값"])
+    for k in (
+        "period_start",
+        "period_end",
+        "data_type",
+        "total_inspections",
+        "normal_count",
+        "unavailable_count",
+        "boundary_count",
+        "normal_rate_pct",
+        "total_events",
+        "provisional_alerts",
+        "confirmed_violations",
+        "boundary_events_excluded_from_violations",
+        "closed_events",
+        "avg_ack_minutes",
+        "avg_resolve_minutes",
+    ):
+        w.writerow([k, summary.get(k)])
+    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="REPORT_EXPORT_CSV", resource_type="REPORT", resource_id=None, after_json={"data_type": data_type, "period": f"{start}~{end}"})
+    db.commit()
+    return Response(
+        content="\ufeff" + buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="safety_report_{data_type}_{start}_{end}.csv"'},
+    )
+
+
+class ReportSubmitBody(BaseModel):
+    granularity: str = "WEEKLY"
+    year: int = 2026
+    month: int | None = None
+    data_type: str = "INTERNAL_5S"
+    title: str | None = None
+
+
+@router.post("/reports/submit-official")
+def submit_official_report(
+    body: ReportSubmitBody,
+    ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    start, end = _resolve_period(body.granularity, body.year, body.month)
+    summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=body.data_type)
+    rep = Report(
+        site_id=ctx.site_id,
+        title=body.title or f"{start}~{end} 공식 {body.data_type} 보고서",
+        granularity=body.granularity.upper(),
+        period_start=start,
+        period_end=end,
+        data_type=body.data_type,
+        status="DRAFT",
+        summary_json=summary,
+        created_by=ctx.user.id,
+    )
+    db.add(rep)
+    db.flush()
+    req = create_and_submit_request(
+        db,
+        site_id=ctx.site_id,
+        requester=ctx.user,
+        doc_type="REPORT_OFFICIAL",
+        target_type="REPORT",
+        target_id=rep.id,
+        title=rep.title,
+        reason="공식 보고서 확정 결재 상신 (불변 SHA-256 스냅샷 생성)",
+        draft_payload=summary,
+    )
+    db.commit()
+    return {"report_id": rep.id, "approval_request_id": req.id, "status": rep.status}
+
+
+# ---------------------------------------------------------------------------
+# Training Records (F-11, P1 — 즉시 반영 + 사후 통보)
+# ---------------------------------------------------------------------------
+@router.get("/training-records")
+def list_training(ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    rows = list(db.scalars(select(TrainingRecord).where(TrainingRecord.site_id == ctx.site_id).order_by(TrainingRecord.trained_at.desc())).all())
+    evs = {e.id: e.title for e in db.scalars(select(Event).where(Event.site_id == ctx.site_id)).all()}
+    return [
+        {
+            "id": r.id,
+            "target_group": r.target_group,
+            "related_event_id": r.related_event_id,
+            "related_event_title": evs.get(r.related_event_id or "", None),
+            "trained_at": r.trained_at.isoformat(),
+            "summary": r.summary,
+            "attendees_json": r.attendees_json,
+        }
+        for r in rows
+    ]
+
+
+class TrainingCreateBody(BaseModel):
+    target_group: str
+    summary: str
+    related_event_id: str | None = None
+    attendees_json: list[str] = []
+
+
+@router.post("/training-records")
+def create_training(
+    body: TrainingCreateBody,
+    ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    rec = TrainingRecord(
+        site_id=ctx.site_id,
+        target_group=body.target_group,
+        summary=body.summary,
+        related_event_id=body.related_event_id or None,
+        attendees_json=body.attendees_json,
+        trained_at=utcnow(),
+        acknowledged_by=ctx.user.id,
+    )
+    db.add(rec)
+    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="TRAINING_RECORD_NOTIFY_ONLY", resource_type="TRAINING_RECORD", resource_id=rec.id, after_json={"target_group": body.target_group})
+    db.commit()
+    return {"id": rec.id, "policy_mode": "NOTIFY_ONLY"}
+
+
+# ---------------------------------------------------------------------------
+# Local Small LLM (F-12a 조회 / F-12b 설정 초안 -> F-15 결재)
+# ---------------------------------------------------------------------------
+class LLMPromptBody(BaseModel):
+    prompt: str
+
+
+@router.post("/llm/query")
+def llm_query(
+    body: LLMPromptBody,
+    ctx: AuthContext = Depends(get_current_user),
+    ro_db: Session = Depends(get_llm_ro_db),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    adapter = get_llm_adapter()
+    try:
+        plan, model_used = adapter.generate_query_plan(body.prompt)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    result = validate_and_execute_plan(ro_db, ctx.site_id, body.prompt, plan)
+    draft = LLMDraft(
+        site_id=ctx.site_id,
+        requested_by=ctx.user.id,
+        draft_type="QUERY_PLAN",
+        prompt_text=body.prompt,
+        proposed_json=plan,
+        validation_result_json={"valid": result["valid"], "error": result["error"]},
+    )
+    db.add(draft)
+    db.commit()
+    return {"model_used": model_used, "egress_bytes": 0, **result}
+
+
+@router.post("/llm/config-drafts")
+def llm_config_draft(
+    body: LLMPromptBody,
+    ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    adapter = get_llm_adapter()
+    try:
+        proposed, model_used = adapter.generate_config_draft(body.prompt)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    draft = LLMDraft(
+        site_id=ctx.site_id,
+        requested_by=ctx.user.id,
+        draft_type="CONFIG_CHANGE",
+        prompt_text=body.prompt,
+        proposed_json=proposed,
+        validation_result_json={"valid": True, "requires_approval": True},
+    )
+    db.add(draft)
+    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="LLM_CONFIG_DRAFT_CREATED", resource_type="LLM_DRAFT", resource_id=draft.id, after_json=proposed)
+    db.commit()
+    return {"draft_id": draft.id, "model_used": model_used, "egress_bytes": 0, "proposed_json": proposed, "direct_save_allowed": False}
+
+
+class LLMDraftSubmitBody(BaseModel):
+    target_rule_id: str | None = None
+
+
+@router.post("/llm/config-drafts/{draft_id}/submit-approval")
+def submit_llm_draft(
+    draft_id: str,
+    body: LLMDraftSubmitBody | None = None,
+    ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    draft = db.scalar(select(LLMDraft).where(LLMDraft.id == draft_id, LLMDraft.site_id == ctx.site_id))
+    if not draft:
+        raise HTTPException(status_code=404, detail="LLM 초안을 찾을 수 없습니다.")
+    payload = dict(draft.proposed_json or {})
+    if body and body.target_rule_id:
+        rule = db.scalar(select(ZoneRule).where(ZoneRule.id == body.target_rule_id, ZoneRule.site_id == ctx.site_id))
+        if not rule:
+            raise HTTPException(status_code=404, detail="대상 구역 규칙을 찾을 수 없습니다.")
+        payload["target_rule_id"] = rule.id
+        payload["target_rule_version"] = rule.version
+    req = create_and_submit_request(
+        db,
+        site_id=ctx.site_id,
+        requester=ctx.user,
+        doc_type="LLM_CONFIG",
+        target_type="LLM_DRAFT",
+        target_id=draft.id,
+        title=f"[LLM 초안] {draft.prompt_text[:40]}",
+        reason="로컬 LLM 설정 초안 — F-15 결재(4-eyes) 승인 요청",
+        draft_payload=payload,
+    )
+    draft.approval_request_id = req.id
+    db.commit()
+    return {"approval_request_id": req.id, "status": req.status}
+
+
+# ---------------------------------------------------------------------------
+# Admin · Notification Policies · Settings · Audit Logs · Retention
+# ---------------------------------------------------------------------------
+@router.get("/users")
+def list_users(ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    users = list(db.scalars(select(User).where(User.site_id == ctx.site_id).order_by(User.created_at.asc())).all())
+    roles_all = list(db.scalars(select(UserRole)).all())
+    rmap: dict[str, list[str]] = {}
+    for r in roles_all:
+        rmap.setdefault(r.user_id, []).append(r.role_code)
+    return [
+        {"id": u.id, "email": u.email, "name": u.name, "is_active": u.is_active, "roles": rmap.get(u.id, []), "failed_login_count": u.failed_login_count}
+        for u in users
+    ]
+
+
+@router.get("/notification-policies")
+def list_notification_policies(ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    rows = db.scalars(select(NotificationPolicy).where(NotificationPolicy.site_id == ctx.site_id)).all()
+    return [
+        {
+            "id": p.id,
+            "alert_level": p.alert_level,
+            "channels_json": p.channels_json,
+            "remind_interval_sec": p.remind_interval_sec,
+            "escalate_after_sec": p.escalate_after_sec,
+            "escalation_target_role": p.escalation_target_role,
+            "is_enabled": p.is_enabled,
+            "version": p.version,
+        }
+        for p in rows
+    ]
+
+
+@router.get("/settings")
+def get_settings_all(ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    rows = db.scalars(select(SystemSetting).where(SystemSetting.site_id == ctx.site_id)).all()
+    return {r.key: r.value_json for r in rows}
+
+
+@router.get("/audit-logs")
+def list_audit_logs(ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    users = {u.id: u.name for u in db.scalars(select(User).where(User.site_id == ctx.site_id)).all()}
+    rows = db.scalars(select(AuditLog).where(AuditLog.site_id == ctx.site_id).order_by(AuditLog.created_at.desc()).limit(100)).all()
+    return [
+        {
+            "id": r.id,
+            "actor_name": users.get(r.actor_user_id or "", "시스템"),
+            "action": r.action,
+            "resource_type": r.resource_type,
+            "resource_id": r.resource_id,
+            "before_json": r.before_json,
+            "after_json": r.after_json,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]
+
+
+@router.post("/retention/run")
+def run_retention(ctx: AuthContext = Depends(require_roles("SITE_ADMIN")), db: Session = Depends(get_db)) -> dict[str, int]:
+    res = run_retention_sweep(db, site_id=ctx.site_id, actor_user_id=ctx.user.id)
+    db.commit()
+    return res
+
