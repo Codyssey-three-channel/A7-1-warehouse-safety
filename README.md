@@ -24,6 +24,7 @@
 - **2026-12-22 팀 회의 준비 자료:** [`docs/meeting_2026-12-22_pack.md`](./docs/meeting_2026-12-22_pack.md)
 - **`Q40` 실촬영 `test` 평가셋 촬영 가이드:** [`docs/q40_test_capture_guide.md`](./docs/q40_test_capture_guide.md)
 - **통합 명세·결정 로그:** [`docs/mvp_spec_v1.md`](./docs/mvp_spec_v1.md), [`docs/decisions_2026-12-20.md`](./docs/decisions_2026-12-20.md), [`docs/design/README.md`](./docs/design/README.md), [`docs/production_readiness_recommendations.md`](./docs/production_readiness_recommendations.md), [`docs/fine_tuning_and_continual_learning_plan.md`](./docs/fine_tuning_and_continual_learning_plan.md)
+- **초기 인수인계 아카이브(`main` 보존본):** `01_product_brief.md`, `02_functional_spec.md`, `03_architecture_pipeline.md`, `04_project_plan.md`, `05_decisions_open_questions.md`, `06_handover.md`
 
 ## 빠른 실행 및 전체 테스트 (총 112건 자동 검증)
 
