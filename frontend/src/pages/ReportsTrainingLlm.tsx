@@ -1,0 +1,326 @@
+import { FormEvent, useEffect, useState } from 'react';
+import { Bot, Download, Printer } from 'lucide-react';
+import { apiFetch, formatKST, getToken } from '../lib/api';
+import { StatusBadge } from '../components/Common';
+
+export function ReportsPage() {
+  const [gran, setGran] = useState<'weekly' | 'monthly' | 'yearly'>('weekly');
+  const [dataType, setDataType] = useState<'INTERNAL_5S' | 'LEGAL_REF'>('INTERNAL_5S');
+  const [data, setData] = useState<any | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function load() {
+    setData(await apiFetch(`/reports/summary?granularity=${gran}&year=2026&data_type=${dataType}`));
+  }
+
+  useEffect(() => {
+    load();
+  }, [gran, dataType]);
+
+  async function downloadCsv() {
+    const token = getToken();
+    const resp = await fetch(`/api/v1/reports/export.csv?granularity=${gran}&year=2026&data_type=${dataType}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `safety_report_${dataType}_${gran}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function downloadPdf(reportId: string, revisionNo: number) {
+    const token = getToken();
+    const resp = await fetch(`/api/v1/reports/${reportId}/pdf`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!resp.ok) {
+      setMsg(`PDF 다운로드 실패 (HTTP ${resp.status})`);
+      return;
+    }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `official_report_${reportId.slice(0, 8)}_v${revisionNo}.pdf`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function submitOfficial() {
+    try {
+      const r = await apiFetch('/reports/submit-official', {
+        method: 'POST',
+        body: JSON.stringify({ granularity: gran.toUpperCase(), year: 2026, data_type: dataType }),
+      });
+      setMsg(`공식 보고서 결재 상신 완료 (${r.approval_request_id.slice(0, 8)}…) — 승인 시 SHA-256 불변 잠금`);
+      load();
+    } catch (e: any) {
+      setMsg(`오류: ${e.message}`);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">보고서 (SCR-08 · F-10)</h1>
+          <p className="text-xs text-slate-500">정상률 = 정상 / (총점검 - 점검불가 - 걸침) · 연간 = 달력연도(1~12월, Q31)</p>
+        </div>
+        <div className="no-print flex flex-wrap gap-2 text-xs">
+          <select className="rounded border border-slate-300 bg-white px-2.5 py-1.5" value={gran} onChange={(e) => setGran(e.target.value as any)}>
+            <option value="weekly">주간</option>
+            <option value="monthly">월간</option>
+            <option value="yearly">연간 (달력연도 1~12월)</option>
+          </select>
+          <select className="rounded border border-slate-300 bg-white px-2.5 py-1.5" value={dataType} onChange={(e) => setDataType(e.target.value as any)}>
+            <option value="INTERNAL_5S">내부 3정5S</option>
+            <option value="LEGAL_REF">법정 참고 (초안)</option>
+          </select>
+          <button onClick={downloadCsv} className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-3 py-1.5 font-medium hover:bg-slate-50"><Download className="h-3.5 w-3.5" /> CSV</button>
+          <button onClick={() => window.print()} className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-3 py-1.5 font-medium hover:bg-slate-50"><Printer className="h-3.5 w-3.5" /> PDF 인쇄</button>
+          <button onClick={submitOfficial} className="rounded bg-sky-600 px-3 py-1.5 font-semibold text-white hover:bg-sky-700">공식 보고서 결재 상신</button>
+        </div>
+      </div>
+
+      {dataType === 'LEGAL_REF' && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900 font-medium">
+          ※ 법정 참고 초안입니다. 안전 담당자의 최신 법령 검증이 필수이며, 법정 안전 점검을 대체하지 않습니다.
+        </div>
+      )}
+      {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
+
+      {data && (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            {[
+              { k: '총 점검', v: data.total_inspections },
+              { k: '정상률 (%)', v: data.normal_rate_pct !== null ? `${data.normal_rate_pct}%` : 'N/A' },
+              { k: '걸침 (위반 제외)', v: data.boundary_count },
+              { k: '점검 불가 (정상 제외)', v: data.unavailable_count },
+              { k: '확정 위반 / 잠정', v: `${data.confirmed_violations} / ${data.provisional_alerts}` },
+              { k: '총 이벤트', v: data.total_events },
+              { k: '종결 건수', v: data.closed_events },
+              { k: '조치 완료율', v: data.closure_rate_pct !== null ? `${data.closure_rate_pct}%` : 'N/A' },
+              { k: '평균 확인 시간', v: data.avg_ack_minutes !== null ? `${data.avg_ack_minutes}분` : 'N/A' },
+              { k: '평균 처리 시간', v: data.avg_resolve_minutes !== null ? `${data.avg_resolve_minutes}분` : 'N/A' },
+            ].map((item) => (
+              <div key={item.k} className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+                <div className="text-[11px] text-slate-500">{item.k}</div>
+                <div className="text-xl font-bold text-slate-900 mt-0.5">{item.v}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <h2 className="text-sm font-bold text-slate-800 mb-3">일자별 발생 추이 (captured_at KST · {data.period_start} ~ {data.period_end})</h2>
+            <div className="flex items-end gap-3 h-36">
+              {(data.daily_trend || []).length === 0 ? (
+                <div className="text-xs text-slate-400 m-auto">집계 기간 내 이벤트 없음</div>
+              ) : (
+                data.daily_trend.map((pt: any) => (
+                  <div key={pt.date} className="flex flex-col items-center gap-1 flex-1 max-w-20">
+                    <span className="text-[11px] font-bold text-sky-700">{pt.count}</span>
+                    <div className="w-full rounded-t bg-sky-500" style={{ height: `${Math.max(12, pt.count * 22)}px` }} />
+                    <span className="text-[10px] text-slate-500">{pt.date.slice(5)}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <h2 className="text-sm font-bold text-slate-800 mb-2">저장된 보고서 · 공식 확정 스냅샷</h2>
+            <div className="space-y-2 text-xs">
+              {(data.saved_reports || []).map((r: any) => (
+                <div key={r.id} className="flex flex-wrap items-center justify-between border border-slate-200 rounded-lg px-3 py-2">
+                  <div>
+                    <span className="font-bold">{r.title}</span> <span className="text-slate-400">v{r.revision_no} · {r.data_type}</span>
+                    {r.snapshot_sha256 && (
+                      <div className="text-[10px] font-mono text-emerald-700">SHA-256: {r.snapshot_sha256}</div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {r.pdf_asset_id && (
+                      <button
+                        type="button"
+                        onClick={() => downloadPdf(r.id, r.revision_no)}
+                        className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                      >
+                        <Download className="h-3 w-3" /> PDF
+                      </button>
+                    )}
+                    <StatusBadge status={r.status} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function TrainingPage() {
+  const [rows, setRows] = useState<any[]>([]);
+  const [group, setGroup] = useState('');
+  const [summary, setSummary] = useState('');
+  const [attendees, setAttendees] = useState('김구역, 박안전');
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function load() {
+    setRows(await apiFetch<any[]>('/training-records'));
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch('/training-records', {
+        method: 'POST',
+        body: JSON.stringify({
+          target_group: group,
+          summary,
+          attendees_json: attendees.split(',').map((s) => s.trim()).filter(Boolean),
+        }),
+      });
+      setMsg('교육 이력 즉시 반영 완료 (NOTIFY_ONLY 사후 통보)');
+      setGroup('');
+      setSummary('');
+      load();
+    } catch (err: any) {
+      setMsg(`오류: ${err.message}`);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-bold text-slate-900">교육 · 개선 관리 (SCR-09 · F-11, P1)</h1>
+      {msg && <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800">{msg}</div>}
+      <div className="grid lg:grid-cols-3 gap-4">
+        <form onSubmit={onSubmit} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5 text-xs">
+          <h2 className="text-sm font-bold text-slate-800">교육 이력 등록 (사후 통보)</h2>
+          <label className="block">대상 그룹<input required className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={group} onChange={(e) => setGroup(e.target.value)} placeholder="예: 라인 A 야간조" /></label>
+          <label className="block">교육 내용<textarea required rows={3} className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={summary} onChange={(e) => setSummary(e.target.value)} /></label>
+          <label className="block">참석자 (쉼표 구분)<input className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={attendees} onChange={(e) => setAttendees(e.target.value)} /></label>
+          <button className="w-full rounded-lg bg-sky-600 py-2 font-semibold text-white">등록 (즉시 반영)</button>
+        </form>
+        <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2">
+          <h2 className="text-sm font-bold text-slate-800">등록된 교육 이력</h2>
+          {rows.map((r) => (
+            <div key={r.id} className="rounded-lg border border-slate-200 p-3 text-xs">
+              <div className="flex justify-between font-bold">
+                <span>{r.target_group}</span>
+                <span className="text-slate-500 font-normal">{formatKST(r.trained_at)}</span>
+              </div>
+              <p className="text-slate-700 mt-1">{r.summary}</p>
+              <div className="text-[11px] text-slate-500 mt-1">참석: {(r.attendees_json || []).join(', ')}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AssistantPage() {
+  const [tab, setTab] = useState<'query' | 'draft'>('query');
+  const [prompt, setPrompt] = useState('우선 확인 미완료 알림 보여줘');
+  const [queryRes, setQueryRes] = useState<any | null>(null);
+  const [draftRes, setDraftRes] = useState<any | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function runQuery(e: FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    setQueryRes(await apiFetch('/llm/query', { method: 'POST', body: JSON.stringify({ prompt }) }));
+  }
+
+  async function runDraft(e: FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    try {
+      setDraftRes(await apiFetch('/llm/config-drafts', { method: 'POST', body: JSON.stringify({ prompt }) }));
+    } catch (err: any) {
+      setMsg(`오류: ${err.message}`);
+    }
+  }
+
+  async function submitDraft() {
+    if (!draftRes) return;
+    try {
+      const r = await apiFetch(`/llm/config-drafts/${draftRes.draft_id}/submit-approval`, { method: 'POST' });
+      setMsg(`LLM 설정 초안 F-15 결재 상신 완료 (${r.approval_request_id.slice(0, 8)}…) — 승인 전 DB 반영 0건`);
+    } catch (err: any) {
+      setMsg(`오류: ${err.message}`);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Bot className="h-6 w-6 text-sky-600" />
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">내부 소형 LLM 어시스턴트 (SCR-10 · F-12)</h1>
+            <span className="inline-block rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold">
+              외부 전송 0건 · 로컬 allowlist 읽기 전용
+            </span>
+          </div>
+        </div>
+        <div className="flex gap-1 bg-white border border-slate-200 rounded-lg p-1 text-xs">
+          <button onClick={() => { setTab('query'); setPrompt('우선 확인 미완료 알림 보여줘'); }} className={`px-3 py-1 rounded font-semibold ${tab === 'query' ? 'bg-sky-600 text-white' : 'text-slate-600'}`}>F-12a 자연어 조회</button>
+          <button onClick={() => { setTab('draft'); setPrompt('비상구 안전 마진을 65cm로, 쿨다운을 5분으로 조정하는 초안 만들어줘'); }} className={`px-3 py-1 rounded font-semibold ${tab === 'draft' ? 'bg-sky-600 text-white' : 'text-slate-600'}`}>F-12b 설정 초안</button>
+        </div>
+      </div>
+
+      {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
+
+      <form onSubmit={tab === 'query' ? runQuery : runDraft} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm flex gap-2">
+        <input className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+        <button className="rounded-lg bg-sky-600 px-5 py-2 text-sm font-semibold text-white">실행</button>
+      </form>
+
+      {tab === 'query' && queryRes && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 text-xs">
+          <div className="flex flex-wrap gap-2 items-center">
+            <span className={`rounded px-2 py-0.5 font-bold ${queryRes.valid ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>
+              {queryRes.valid ? 'allowlist 검증 통과' : '보안 정책 차단'}
+            </span>
+            <span className="text-slate-500">모델: {queryRes.model_used} · egress: {queryRes.egress_bytes} bytes</span>
+          </div>
+          {queryRes.error && <div className="text-red-700 font-medium">{queryRes.error}</div>}
+          {queryRes.applied_plan && (
+            <pre className="rounded bg-slate-900 text-slate-100 p-3 text-[11px] overflow-x-auto">{JSON.stringify(queryRes.applied_plan, null, 2)}</pre>
+          )}
+          {queryRes.rows?.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-t border-slate-200">
+                <thead><tr className="bg-slate-50">{Object.keys(queryRes.rows[0]).map((k) => <th key={k} className="px-2 py-1.5">{k}</th>)}</tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {queryRes.rows.map((r: any, idx: number) => (
+                    <tr key={idx}>{Object.values(r).map((v: any, i: number) => <td key={i} className="px-2 py-1.5">{String(v ?? '-')}</td>)}</tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'draft' && draftRes && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 text-xs">
+          <div className="font-bold text-slate-800">생성된 설정 초안 (직접 저장 버튼 없음 — 결재라인 필수)</div>
+          <pre className="rounded bg-slate-900 text-amber-200 p-3 text-[11px] overflow-x-auto">{JSON.stringify(draftRes.proposed_json, null, 2)}</pre>
+          <button onClick={submitDraft} className="rounded-lg bg-sky-600 px-4 py-2 font-semibold text-white">F-15 결재라인으로 상신 (4-eyes)</button>
+        </div>
+      )}
+    </div>
+  );
+}
