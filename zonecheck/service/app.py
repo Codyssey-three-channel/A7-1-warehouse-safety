@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+import cv2
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
@@ -40,10 +41,11 @@ from zonecheck.core.types import (
     ZoneKind,
 )
 from zonecheck.service.clock import Clock, to_local_naive
-from zonecheck.service.evidence import EVIDENCE_KIND_LABELS, SCOPE_LABELS, decode_image, describe_path
+from zonecheck.service.evidence import EVIDENCE_KIND_LABELS, SCOPE_LABELS, decode_image, describe_path, encode_image
 from zonecheck.service.ingest import IMAGE_SUFFIXES
 from zonecheck.service.notify import NOTICE_KIND_LABELS, notice_text
-from zonecheck.service.report import NO_RECORD, NO_RECORD_LABEL, build_report
+from zonecheck.service.report import GROUPS, NO_RECORD, NO_RECORD_LABEL, build_report
+from zonecheck.service.report import group_of as report_group
 from zonecheck.service.runner import FEEDBACK_ZONE_DELETED, InspectionLoop, ReplayError
 from zonecheck.service.settings import ServiceSettings
 from zonecheck.service.store import (
@@ -60,6 +62,15 @@ from zonecheck.service.store import (
 )
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
+
+
+class WebFiles(StaticFiles):
+    """화면 파일. 서버를 고친 뒤 옛 화면 파일이 남지 않도록 브라우저가 매번 바뀌었는지 묻게 한다."""
+
+    async def get_response(self, path: str, scope: Any) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 # ---------------------------------------------------------------- 화면에 쓰는 이름. ref: D-10의 결정 1번
 
@@ -91,6 +102,9 @@ NOT_READY_LABELS = {
     "no_zones": "등록한 구역이 없습니다. 구역을 그려야 점검을 시작합니다.",
 }
 LOCKED_MESSAGE = "시연판에서는 등록, 삭제, 재생 조작이 잠겨 있습니다."
+# 값의 다섯 묶음. 리포트의 띠와 현황판의 색·모양이 이 묶음을 쓴다
+GROUP_LABELS = {"normal": "정상", "abnormal": "정상 아님", "unseen": "볼 수 없음", "no_photo": "사진 없음", NO_RECORD: NO_RECORD_LABEL}
+assert tuple(GROUP_LABELS) == GROUPS
 
 
 # ---------------------------------------------------------------- JSON으로 바꾸기
@@ -121,6 +135,46 @@ def zone_json(z: Zone) -> dict[str, Any]:
     }
 
 
+def duration_ko(seconds: float) -> str:
+    """초를 '30초', '5분', '1분 30초', '1시간 30분'처럼 적는다."""
+    total = int(round(seconds))
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    parts = [f"{hours}시간"] if hours else []
+    if minutes:
+        parts.append(f"{minutes}분")
+    if secs and not hours:
+        parts.append(f"{secs}초")
+    return " ".join(parts) or "0초"
+
+
+def cadence_json(zone: Zone, photo_interval_s: float | None, no_photo_after_checks: int, slack: float) -> dict[str, Any]:
+    """사진이 들어오는 간격과 구역의 점검 주기를 견준다. 간격이 더 길면 사용자에게 알릴 말을 만든다.
+
+    규칙은 그대로다. 사진 간격이 주기의 n배(사건 규칙의 값)보다 길면 사진 사이마다 '사진 없음'이 된다는 것을 알려 준다.
+    """
+    check = zone.check_interval.total_seconds()
+    slow = photo_interval_s is not None and photo_interval_s > check * (1.0 + slack)
+    gaps = slow and photo_interval_s > check * no_photo_after_checks  # type: ignore[operator]
+    message = None
+    if slow:
+        message = f"이 구역은 {duration_ko(check)}마다 보도록 되어 있는데 사진은 약 {duration_ko(photo_interval_s)}마다 들어옵니다."  # type: ignore[arg-type]
+        if gaps:
+            message += " 그래서 사진 사이에 '사진 없음'으로 바뀝니다. 점검 주기를 사진 간격에 맞추면 사라집니다."
+    return {
+        "photo_interval_s": photo_interval_s,
+        "check_interval_s": check,
+        "slower_than_check": bool(slow),
+        "causes_no_photo": bool(gaps),
+        "message": message,
+    }
+
+
+def group_of_value(value: Value | None) -> str:
+    """값이 드는 다섯 묶음(normal, abnormal, unseen, no_photo, no_record). 화면의 색과 모양은 이 묶음으로 정한다."""
+    return report_group(value)
+
+
 def observation_json(o: Observation | None) -> dict[str, Any] | None:
     if o is None:
         return None
@@ -130,6 +184,7 @@ def observation_json(o: Observation | None) -> dict[str, Any] | None:
     return {
         "value": o.value.value,
         "label": VALUE_LABELS[o.value],
+        "group": group_of_value(o.value),
         "reason": None if o.reason is None else o.reason.value,
         "reason_label": None if o.reason is None else REASON_LABELS[o.reason],
         "confidence": o.confidence,
@@ -362,9 +417,23 @@ def parse_zone(payload: Any, existing: Zone | None, zone_id: str) -> Zone:
     return Zone(zone_id, name.strip(), kind, importance, polygon, check_interval, grace, expected, occupied)
 
 
-def _image_response(data: bytes, path: Path, headers: dict[str, str] | None = None) -> Response:
+def _image_response(
+    data: bytes, path: Path, headers: dict[str, str] | None = None, width: int | None = None, quality: int = 85
+) -> Response:
+    """사진 파일의 바이트를 그대로 내준다. width를 주면 그 너비보다 큰 사진을 줄여 JPEG로 내준다(화면 표시용)."""
     media = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
+    if width is not None:
+        image = decode_image(data)
+        if image is not None:
+            h, w = image.shape[:2]
+            if w > width:
+                image = cv2.resize(image, (width, max(1, round(h * width / w))), interpolation=cv2.INTER_AREA)
+            data, media = encode_image(image, ".jpg", quality), "image/jpeg"
     return Response(content=data, media_type=media, headers={"Cache-Control": "no-store", **(headers or {})})
+
+
+# 화면 표시용으로 줄일 너비(화소). 비우면 원본 그대로다
+WidthQuery = Query(default=None, ge=16, le=8192, alias="w")
 
 
 # ---------------------------------------------------------------- 앱
@@ -460,6 +529,7 @@ def create_app(
         # 중요한 구역, 확인 필요, 오래된 순. ref: D-10의 결정 1번
         opened.sort(key=lambda e: (e["importance"] != "high", e["state"] != "needs_check", e["opened_at"]))
         zone_rows = []
+        checks, slack = loop.event_settings.no_photo_after_checks, settings.interval_slack
         for z in sorted(zones, key=lambda z: z.importance is not Importance.HIGH):
             live = st["zones"].get(z.id, {})
             zone_rows.append(
@@ -471,6 +541,7 @@ def create_app(
                     "unseen_since": _iso(live.get("unseen_since")),
                     "unseen_count": live.get("unseen_count", 0),
                     "next_check_at": _iso(live.get("next_check_at")),
+                    "cadence": cadence_json(z, st.get("photo_interval_s"), checks, slack),
                     "open_events": [e for e in opened if e["zone_id"] == z.id],
                 }
             )
@@ -499,6 +570,8 @@ def create_app(
         return {
             "labels": {
                 "value": {**{v.value: label for v, label in VALUE_LABELS.items()}, NO_RECORD: NO_RECORD_LABEL},
+                "group": dict(GROUP_LABELS),
+                "value_group": {**{v.value: group_of_value(v) for v in VALUE_LABELS}, NO_RECORD: NO_RECORD},
                 "reason": {k.value: v for k, v in REASON_LABELS.items()},
                 "zone_kind": {k.value: v for k, v in ZONE_KIND_LABELS.items()},
                 "importance": {k.value: v for k, v in IMPORTANCE_LABELS.items()},
@@ -601,13 +674,15 @@ def create_app(
             "error": info.get("error"),
         }
 
+    quality = settings.display_jpeg_quality
+
     @app.get("/api/baseline/image")
-    def get_baseline_image() -> Response:
+    def get_baseline_image(w: int | None = WidthQuery) -> Response:
         b = store.current_baseline(cam)
         if b is None:
             raise _fail("기준 사진이 없습니다.", 404)
         path = loop.data_path(b.path)
-        return _image_response(read_file(path, "기준 사진"), path)
+        return _image_response(read_file(path, "기준 사진"), path, None, w, quality)
 
     @app.get("/api/baselines")
     def list_baselines() -> dict[str, Any]:
@@ -615,11 +690,11 @@ def create_app(
         return {"baselines": [baseline_json(b, baseline_size(b)) for b in store.list_baselines(cam)]}
 
     @app.get("/api/baselines/{baseline_id}/image")
-    def get_baseline_image_by_id(baseline_id: int) -> Response:
+    def get_baseline_image_by_id(baseline_id: int, w: int | None = WidthQuery) -> Response:
         for b in store.list_baselines(cam):
             if b.id == baseline_id:
                 path = loop.data_path(b.path)
-                return _image_response(read_file(path, "기준 사진"), path)
+                return _image_response(read_file(path, "기준 사진"), path, None, w, quality)
         raise _fail(f"없는 기준 사진입니다: {baseline_id}", 404)
 
     @app.post("/api/baseline/from-latest", status_code=201, dependencies=[Depends(unlocked)])
@@ -665,12 +740,12 @@ def create_app(
         return {"photo": None if not info else {**info, "url": "/api/photos/latest"}}
 
     @app.get("/api/photos/latest")
-    def latest_photo() -> Response:
+    def latest_photo(w: int | None = WidthQuery) -> Response:
         """가장 최근에 처리한 사진(JPEG). 촬영 시각은 X-Captured-At 머리에 있다."""
         info = loop.status().get("latest_photo") or {}
         path = settings.latest_path
         headers = {"X-Captured-At": info.get("captured_at") or "", "X-Photo-Name": quote(info.get("name") or "")}
-        return _image_response(read_file(path if path.is_file() else None, "최근 사진"), path, headers)
+        return _image_response(read_file(path if path.is_file() else None, "최근 사진"), path, headers, w, quality)
 
     # ============================================================ 사건
 
@@ -710,12 +785,12 @@ def create_app(
         }
 
     @app.get("/api/events/{event_id}/evidence/{evidence_id}")
-    def get_evidence(event_id: str, evidence_id: int) -> Response:
+    def get_evidence(event_id: str, evidence_id: int, w: int | None = WidthQuery) -> Response:
         """증거 사진 한 장(JPEG)."""
         for r in store.list_evidence(event_id):
             if r.id == evidence_id:
                 path = loop.evidence.resolve(r.path)
-                return _image_response(read_file(path, "증거 사진"), path or Path("x.jpg"))
+                return _image_response(read_file(path, "증거 사진"), path or Path("x.jpg"), None, w, quality)
         raise _fail(f"없는 증거 사진입니다: {evidence_id}", 404)
 
     @app.post("/api/events/{event_id}/ack")
@@ -928,5 +1003,5 @@ def create_app(
         raise _fail(f"없는 API입니다: /api/{rest}", 404)
 
     if WEB_DIR.is_dir():
-        app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
+        app.mount("/", WebFiles(directory=str(WEB_DIR), html=True), name="web")
     return app

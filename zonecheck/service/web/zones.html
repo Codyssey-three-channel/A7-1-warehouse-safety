@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>구역 등록 · 구역 점검</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="zc-header"></header>
+<div id="zc-banners"></div>
+<main>
+  <h1 class="hidden">구역 등록</h1>
+  <div id="lock-note"></div>
+  <div class="row">
+    <div class="grow stack">
+      <section class="panel">
+        <h2>구역 선 그리기</h2>
+        <ol class="steps" id="steps">
+          <li>'새 구역 그리기'를 누르고, 사진에서 구역의 모서리를 둘레를 따라 차례로 누릅니다.</li>
+          <li>처음 찍은 점을 다시 누르거나 '선 닫기'를 누르면 구역이 닫힙니다. 점은 끌어서 옮길 수 있습니다.</li>
+          <li>오른쪽에 이름과 종류를 적고 '등록'을 누릅니다.</li>
+        </ol>
+        <div class="toolbar" style="margin-bottom: 0.5rem">
+          <button type="button" class="primary" id="draw-new">새 구역 그리기</button>
+          <button type="button" id="draw-undo">되돌리기</button>
+          <button type="button" id="draw-close">선 닫기</button>
+          <button type="button" id="draw-clear">다시 그리기</button>
+        </div>
+        <!-- 안내 줄의 자리를 늘 잡아 둔다. 글이 생기며 사진이 밀리면 누르려던 자리가 어긋난다 -->
+        <div id="draw-status" class="muted" aria-live="polite" style="min-height: 1.5em; margin-bottom: 0.4rem"></div>
+        <div id="photo"></div>
+        <div id="caption" class="photo-caption"></div>
+      </section>
+      <section class="panel" id="baseline">
+        <h2>기준 사진</h2>
+        <p class="muted">구역이 비어 있고 물건이 제자리에 있을 때의 사진입니다. 점검은 새 사진을 이 사진과 견주어 봅니다. 카메라가 움직였거나 배치가 바뀌었으면 다시 잡습니다.</p>
+        <div id="baseline-current"></div>
+        <div class="field">
+          <label for="baseline-memo">메모 <span class="hint">(안 적어도 됩니다)</span></label>
+          <input type="text" id="baseline-memo" size="40" maxlength="200" placeholder="예: 선반 옮긴 뒤">
+        </div>
+        <div class="toolbar">
+          <button type="button" class="primary" id="baseline-latest">지금 사진으로 기준 잡기</button>
+          <button type="button" id="baseline-pick">사진 파일 올리기</button>
+          <input type="file" id="baseline-file" accept="image/jpeg,image/png,image/bmp,.jpg,.jpeg,.png,.bmp" class="hidden">
+        </div>
+        <div id="baseline-message"></div>
+        <h3 style="margin: 1rem 0 0.5rem">지난 기준 사진</h3>
+        <div id="baseline-list" class="thumbs"></div>
+      </section>
+    </div>
+    <aside class="side stack">
+      <section class="panel hidden" id="form-panel">
+        <h2 id="form-title">새 구역</h2>
+        <form id="zone-form" novalidate>
+          <div class="field">
+            <label for="zone-name">이름</label>
+            <input type="text" id="zone-name" maxlength="200" size="28" placeholder="예: 비상구 앞">
+          </div>
+          <fieldset class="field">
+            <legend>종류</legend>
+            <div class="choices" id="zone-kind"></div>
+            <div class="hint" id="kind-hint"></div>
+          </fieldset>
+          <fieldset class="field">
+            <legend>중요도</legend>
+            <div class="choices" id="zone-importance"></div>
+          </fieldset>
+          <div class="field">
+            <label for="zone-interval">점검 주기 <span class="hint">(분)</span></label>
+            <input type="number" id="zone-interval" min="0" step="any" inputmode="decimal">
+            <div class="hint" id="interval-hint"></div>
+          </div>
+          <div class="field">
+            <label for="zone-grace">허용 시간 <span class="hint">(분. 이 시간이 지나도 그대로면 알립니다)</span></label>
+            <input type="number" id="zone-grace" min="0" step="any" inputmode="decimal">
+            <div class="hint" id="grace-hint"></div>
+          </div>
+          <div id="home-fields" class="hidden">
+            <fieldset class="field">
+              <legend>기준 사진에서 이 자리에 물건이 놓여 있나요?</legend>
+              <div class="choices">
+                <label><input type="radio" name="occupied" value="yes"> 예, 놓여 있습니다</label>
+                <label><input type="radio" name="occupied" value="no"> 아니요, 비어 있습니다</label>
+              </div>
+              <div class="hint">놓여 있다고 하면 그 물건이 빠져 바닥이 보일 때 '자리 비움'으로 봅니다.</div>
+            </fieldset>
+            <fieldset class="field">
+              <legend>있어야 할 것 <span class="hint">(안 적어도 됩니다)</span></legend>
+              <div class="toolbar">
+                <input type="text" id="expected-item" size="12" maxlength="100" placeholder="예: 소화기" aria-label="있어야 할 것의 종류">
+                <label class="hint" for="expected-min">최소</label>
+                <input type="number" id="expected-min" min="0" step="1" style="width: 4.5rem">
+                <label class="hint" for="expected-max">최대</label>
+                <input type="number" id="expected-max" min="0" step="1" style="width: 4.5rem">
+                <span class="hint">개</span>
+              </div>
+            </fieldset>
+          </div>
+          <div id="form-error"></div>
+          <div class="toolbar">
+            <button type="submit" class="primary" id="form-save">등록</button>
+            <button type="button" id="form-cancel">그만두기</button>
+          </div>
+        </form>
+      </section>
+      <section class="panel">
+        <h2>등록한 구역</h2>
+        <div id="zone-message"></div>
+        <div id="zone-list"></div>
+      </section>
+    </aside>
+  </div>
+</main>
+<script src="common.js"></script>
+<script src="zones.js"></script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>사건 · 구역 점검</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="zc-header"></header>
+<div id="zc-banners"></div>
+<main>
+  <h1 class="hidden">사건</h1>
+  <div class="row">
+    <section class="panel" style="width: 34rem; flex: none; max-width: 100%">
+      <h2>사건 목록</h2>
+      <div class="toolbar" style="margin-bottom: 0.5rem">
+        <span role="group" aria-label="보일 사건">
+          <button type="button" id="filter-open" aria-pressed="true">열린 것만</button>
+          <button type="button" id="filter-all" aria-pressed="false">전체</button>
+        </span>
+        <label for="filter-zone" class="hint">구역</label>
+        <select id="filter-zone"><option value="">모든 구역</option></select>
+      </div>
+      <div class="toolbar" style="margin-bottom: 0.6rem">
+        <label for="filter-start" class="hint">기간</label>
+        <input type="datetime-local" id="filter-start" aria-label="기간의 시작">
+        <span>–</span>
+        <input type="datetime-local" id="filter-end" aria-label="기간의 끝">
+        <button type="button" class="small" id="filter-reset">기간 지우기</button>
+      </div>
+      <div id="list-note" class="muted"></div>
+      <div id="list"></div>
+    </section>
+    <section class="panel grow" id="detail">
+      <div class="empty">왼쪽 목록에서 사건을 고르면 내용이 보입니다.</div>
+    </section>
+  </div>
+</main>
+<script src="common.js"></script>
+<script src="events.js"></script>
+</body>
+</html>

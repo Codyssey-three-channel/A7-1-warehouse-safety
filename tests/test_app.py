@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import warnings
 from datetime import datetime, timedelta
@@ -85,6 +86,7 @@ class ListSource:
 
 class Ctx:
     def __init__(self, tmp_path: Path, **settings):
+        settings.setdefault("bundles_dir", None)  # 이 PC의 묶음 폴더를 읽지 않게 한다
         self.settings = ServiceSettings(data_dir=tmp_path / "자료", **settings)
         self.settings.data_dir.mkdir(parents=True)
         self.store = SqlStore(self.settings.database_url)
@@ -178,6 +180,7 @@ def test_state_shows_latest_values_and_open_events(ctx):
     assert first["latest"] == {
         "value": "object_present",
         "label": "물건 있음",
+        "group": "abnormal",
         "reason": None,
         "reason_label": None,
         "confidence": 0.8,
@@ -201,11 +204,45 @@ def test_meta_gives_labels_and_defaults(ctx):
     body = ctx.client.get("/api/meta").json()
     labels = body["labels"]
     assert labels["value"]["object_present"] == "물건 있음" and labels["value"]["no_record"] == "기록 없음"
+    assert labels["group"] == {"normal": "정상", "abnormal": "정상 아님", "unseen": "볼 수 없음", "no_photo": "사진 없음", "no_record": "기록 없음"}
+    assert labels["value_group"]["over_line"] == "abnormal" and labels["value_group"]["no_photo"] == "no_photo"
+    assert set(labels["value_group"]) == set(labels["value"])
     assert labels["event_state"] == {"watching": "지켜보는 중", "needs_check": "확인 필요", "resolved": "해소", "brief": "잠깐"}
     assert labels["review"] == {"confirmed": "실제로 맞음", "false_alarm": "잘못 잡음", "occlusion_only": "가림일 뿐"}
     assert {"kind": "keep_clear", "importance": "high", "check_interval_s": 60.0, "grace_s": 0.0} in body["zone_defaults"]
     assert body["settings"]["evidence_retention_days"] == 30 and body["settings"]["evidence_scope"] == "both"
     assert "위반" not in json.dumps(body, ensure_ascii=False)
+
+
+def test_state_explains_photos_slower_than_check_interval(ctx):
+    exit_zone = ctx.add_zone()  # 1분 주기
+    aisle = ctx.add_zone(name="통로", importance="normal")  # 5분 주기
+    shelf = ctx.add_zone(name="선반 앞", importance="normal", check_interval_s=120)
+    ctx.add_baseline()
+    before = {z["id"]: z["cadence"] for z in ctx.client.get("/api/state").json()["zones"]}
+    assert before[exit_zone["id"]] == {
+        "photo_interval_s": None, "check_interval_s": 60.0, "slower_than_check": False, "causes_no_photo": False, "message": None,
+    }  # fmt: skip
+
+    ctx.feed(0, 5, 10)  # 사진은 5분마다 들어온다
+    state = ctx.client.get("/api/state").json()
+    assert state["loop"]["photo_interval_s"] == 300
+    cadence = {z["id"]: z["cadence"] for z in state["zones"]}
+    slow = cadence[exit_zone["id"]]
+    assert slow["slower_than_check"] and slow["causes_no_photo"] and slow["photo_interval_s"] == 300
+    assert "1분마다 보도록" in slow["message"] and "약 5분마다 들어옵니다" in slow["message"] and "사진 없음" in slow["message"]
+    assert cadence[aisle["id"]]["message"] is None and not cadence[aisle["id"]]["slower_than_check"]
+    mild = cadence[shelf["id"]]  # 주기보다 느리지만 점검 3번(6분) 안이라 '사진 없음'까지는 가지 않는다
+    assert mild["slower_than_check"] and not mild["causes_no_photo"]
+    assert "2분마다" in mild["message"] and "사진 없음" not in mild["message"]
+
+
+def test_duration_words():
+    from zonecheck.service.app import duration_ko
+
+    assert [duration_ko(s) for s in (0, 30, 60, 90, 300, 3600, 5400, 86400)] == [
+        "0초", "30초", "1분", "1분 30초", "5분", "1시간", "1시간 30분", "24시간",
+    ]  # fmt: skip
 
 
 # ---------------------------------------------------------------- 구역
@@ -393,6 +430,16 @@ def test_latest_photo(ctx):
     assert res.status_code == 200 and res.headers["content-type"] == "image/jpeg"
     assert res.headers["x-captured-at"] == iso(2) and res.headers["cache-control"] == "no-store"
     assert res.content[:2] == b"\xff\xd8" and decode(res.content).shape == (H, W, 3)
+    # 화면 표시용: w를 주면 그 너비로 줄인 JPEG를 준다. 더 작은 사진은 키우지 않는다
+    small = ctx.client.get("/api/photos/latest", params={"w": 80})
+    assert small.headers["content-type"] == "image/jpeg" and decode(small.content).shape == (H // 2, 80, 3)
+    assert decode(ctx.client.get("/api/photos/latest", params={"w": 4000}).content).shape == (H, W, 3)
+    base = ctx.client.get("/api/baseline/image", params={"w": 80})
+    assert base.headers["content-type"] == "image/jpeg" and decode(base.content).shape == (H // 2, 80, 3)
+    assert ctx.client.get("/api/photos/latest", params={"w": 1}).status_code == 422
+    event = ctx.client.get("/api/state").json()["open_events"][0]
+    shot = ctx.client.get(event["url"]).json()["evidence"][0]
+    assert decode(ctx.client.get(shot["url"], params={"w": 40}).content).shape == (H // 4, 40, 3)
     info = ctx.client.get("/api/photos/latest/info").json()["photo"]
     assert info == {"captured_at": iso(2), "name": "mem-2.png", "width": W, "height": H, "url": "/api/photos/latest"}
 
@@ -531,7 +578,7 @@ def test_observation_list(ctx):
         (iso(1), "object_present", zone["id"]),
         (iso(0), "normal", zone["id"]),
     ]
-    assert set(body["observations"][0]) == {"zone_id", "value", "label", "reason", "reason_label", "confidence", "judge", "captured_at", "note", "evidence"}
+    assert set(body["observations"][0]) == {"zone_id", "value", "label", "group", "reason", "reason_label", "confidence", "judge", "captured_at", "note", "evidence"}
     asc = ctx.client.get("/api/observations", params={"zone_id": zone["id"], "start": iso(1), "end": iso(2), "order": "asc"}).json()
     assert [o["captured_at"] for o in asc["observations"]] == [iso(1)]  # 끝은 포함하지 않는다
     assert ctx.client.get("/api/observations", params={"zone_id": "z-none"}).json() == {"total": 0, "observations": []}
@@ -759,6 +806,7 @@ def test_replay_bundles_and_scene_import(tmp_path):
 
 def test_replay_bundles_without_setting(ctx):
     assert ctx.client.get("/api/replay/bundles").json() == {"bundles_dir": None, "bundles": []}
+    assert ServiceSettings().bundles_dir.parts[-2:] == ("runs", "bundles")  # 초기값은 저장소의 runs/bundles
 
 
 # ---------------------------------------------------------------- 화면 파일과 서버의 수명
@@ -767,8 +815,23 @@ def test_replay_bundles_without_setting(ctx):
 def test_static_page_and_unknown_api(ctx):
     res = ctx.client.get("/")
     assert res.status_code == 200 and "text/html" in res.headers["content-type"]
-    assert "/api/state" in res.text
-    assert "http://" not in res.text and "https://" not in res.text  # 외부 주소에서 불러오는 것이 없다
+    assert 'src="dashboard.js"' in res.text
+    # 네 쪽과 그 쪽이 부르는 파일이 모두 있고, 외부 주소에서 불러오는 것이 없다
+    pages = ["index.html", "zones.html", "events.html", "report.html"]
+    files = set(pages)
+    for page in pages:
+        html = ctx.client.get(f"/{page}").text
+        files.update(re.findall(r'(?:src|href)="([\w.-]+\.(?:js|css|html))"', html))
+    for name in sorted(files):
+        res = ctx.client.get(f"/{name}")
+        assert res.status_code == 200, name
+        text = res.text.replace("http://www.w3.org/2000/svg", "")  # SVG의 이름표는 불러오는 주소가 아니다
+        assert "http://" not in text and "https://" not in text, name
+        for word in ("위반", "폴리곤", "베이스라인", "임계값"):  # 화면에 개발 용어를 내지 않는다
+            assert word not in res.text, (name, word)
+    assert {"common.js", "dashboard.js", "zones.js", "events.js", "report.js", "replay.js", "app.css"} <= files
+    assert "/api/state" in ctx.client.get("/common.js").text
+    assert ctx.client.get("/common.js").headers["cache-control"] == "no-cache"  # 고친 화면 파일이 바로 보인다
     res = ctx.client.get("/api/nothing/here")
     assert res.status_code == 404 and res.json() == {"detail": "없는 API입니다: /api/nothing/here"}
     assert ctx.client.get("/docs").status_code == 404 and ctx.client.get("/redoc").status_code == 404

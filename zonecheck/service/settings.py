@@ -85,8 +85,12 @@ class ServiceSettings:
     replay_freeze_at_end: bool = True
     # 기준 사진이나 구역이 없으면 첫 사진만 내주고 재생을 세워 둔다. 등록을 마치면 이어 간다. AI 초기값
     replay_wait_for_setup: bool = True
-    # 화면에서 고를 수 있는 사진 묶음들이 놓인 폴더. 비워 두면 목록 없이 경로를 직접 받는다. AI 초기값
-    bundles_dir: Path | None = None
+    # 화면에서 고를 수 있는 사진 묶음들이 놓인 폴더. None이면 목록 없이 경로를 직접 받는다. AI 초기값
+    bundles_dir: Path | None = REPO_ROOT / "runs" / "bundles"
+    # 사진이 들어오는 간격을 어림할 때 보는 최근 사진의 수. AI 초기값
+    cadence_window: int = 12
+    # 화면에 보여 주려고 줄인 사진의 JPEG 품질. 원본과 증거 사진 파일은 그대로다. AI 초기값
+    display_jpeg_quality: int = 85
 
     def __post_init__(self) -> None:
         if self.evidence_scope not in EVIDENCE_SCOPES:

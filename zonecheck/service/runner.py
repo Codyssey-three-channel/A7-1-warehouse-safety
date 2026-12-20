@@ -207,6 +207,7 @@ class InspectionLoop:
         self.clock: Clock = clock
 
         self._source: FrameSource | None = None
+        self._frame_times: deque[datetime] = deque(maxlen=max(2, settings.cadence_window))
         self._skipped_seen = 0
         self._replay: dict[str, Any] | None = None
 
@@ -425,6 +426,8 @@ class InspectionLoop:
             return 0
 
     def _keep_latest(self, frame: Frame) -> None:
+        if not self._frame_times or frame.captured_at > self._frame_times[-1]:
+            self._frame_times.append(frame.captured_at)
         self._last_frame = frame
         h, w = frame.image.shape[:2]
         self._latest_info = {"captured_at": _iso(frame.captured_at), "name": frame.name, "width": w, "height": h}
@@ -628,6 +631,15 @@ class InspectionLoop:
 
     # ================================================================ 화면이 읽는 요약
 
+    def _photo_interval(self) -> float | None:
+        """사진이 들어오는 간격(초)의 어림: 최근 사진들의 촬영 시각 차이의 중앙값. 두 장이 안 되면 None."""
+        times = list(self._frame_times)
+        gaps = sorted((b - a).total_seconds() for a, b in zip(times, times[1:]))
+        if not gaps:
+            return None
+        mid = len(gaps) // 2
+        return gaps[mid] if len(gaps) % 2 else (gaps[mid - 1] + gaps[mid]) / 2
+
     def _not_ready(self) -> str | None:
         if self._baseline is None:
             return NOT_READY_BASELINE
@@ -704,6 +716,7 @@ class InspectionLoop:
             "steps": self._steps,
             "last_step_at": self._last_step_at,
             "last_captured_at": self._last_captured_at,
+            "photo_interval_s": self._photo_interval(),
             "latest_photo": dict(self._latest_info) if self._latest_info else None,
             "has_baseline": base is not None,
             "baseline": None
@@ -885,6 +898,7 @@ class InspectionLoop:
         self._source = source
         self._skipped_seen = 0
         self._replay = None
+        self._frame_times.clear()  # 입력이 바뀌면 사진 간격을 다시 어림한다
 
     def set_source(self, source: FrameSource | None, clock: Clock | None = None) -> None:
         """사진 가져오기(와 시계)를 바꾼다."""

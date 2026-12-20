@@ -208,6 +208,21 @@ def test_one_event_from_photo_to_evidence(env):
     assert st["zones"]["z-exit"]["latest"].value is Value.NORMAL
     assert st["source"]["kind"] == "replay" and st["source"]["remaining"] == 0 and st["source"]["total"] == 4
     assert st["counts"]["processed"] == 4 and not st["running"]
+    assert st["photo_interval_s"] == 60  # 사진이 들어오는 간격의 어림
+
+
+def test_photo_interval_is_median_of_recent_gaps(env):
+    loop = env.loop(zones=[make_zone()], source=ListSource([frame(0)]))
+    assert loop.status()["photo_interval_s"] is None
+    env.run_to(loop, 0)
+    assert loop.status()["photo_interval_s"] is None  # 한 장으로는 알 수 없다
+    loop._source = ListSource([frame(5), frame(10), frame(40), frame(45)])  # 한 번 길게 끊겨도 어림은 흔들리지 않는다
+    env.run_to(loop, 45)
+    assert loop.status()["photo_interval_s"] == 300
+    loop.set_source(ListSource([frame(50), frame(51)]))  # 입력을 바꾸면 다시 어림한다
+    assert loop.status()["photo_interval_s"] is None
+    env.run_to(loop, 51)
+    assert loop.status()["photo_interval_s"] == 60
 
 
 def test_same_bundle_twice_does_not_duplicate(env):
