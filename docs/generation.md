@@ -1,6 +1,6 @@
 # 생성 이미지 지시문과 뽑은 기록
 
-마지막 갱신: 2026-12-20 19:52 · 상태: 첫 시험을 마쳤다('조금 다름'). 묶음 1의 지시문을 만들었고 아직 뽑지 않았다
+마지막 갱신: 2026-12-20 20:01 · 상태: 첫 시험을 마쳤다('조금 다름'). 묶음 1의 지시문을 만들었고 아직 뽑지 않았다
 
 이미지 생성 서비스로 같은 카메라의 전후 사진을 만들 때 쓰는 지시문과, 뽑은 결과의 기록을 둔다. 생성 이미지를 평가에 쓰려면 어떤 지시문으로 어떤 모델에서 뽑았는지 남아 있어야 한다([evaluation.md](evaluation.md)의 자료 종류 3). 사진마다의 기록은 [generation-log.csv](generation-log.csv)에 한 줄씩 적는다.
 
@@ -63,17 +63,18 @@ data/scenes/gen-<번호>-<서비스>/   번호는 기준 사진마다 하나, �
 | `gen-04-ais` | B04 | 평가용 | 창으로 드는 햇빛과 진한 그림자, 검은 철제 통 |
 | `gen-05-ais` | B05 | 평가용 | 밝은 회색 바닥, 흰 테이프, 회색 대차(바닥과 색이 비슷함) |
 | `gen-06-ais` | B06 | 평가용 | 어두운 창고, 낮은 카메라, 강한 광각 왜곡 |
+| `gen-07-ais` | B07 | 평가용 | 주황 나트륨등, 노랑·검정 줄무늬 테이프, 흰 통, 주황 대차 |
 
 - 나누기는 결과를 보기 전에 정한 것이다. 평가용 장면은 부품 설정과 지시문 다듬기에 쓰지 않는다.
-- 네 평가용 장면은 구역 배치가 같다(왼쪽 통로, 가운데 대차 자리, 오른쪽 통 세 칸). 편집 지시문을 그대로 쓰기 위해서다. 대신 바닥, 조명, 카메라 각도, 물건의 색을 바꿨다.
+- 다섯 평가용 장면은 구역 배치가 같다(왼쪽 통로, 가운데 대차 자리, 오른쪽 통 세 칸). 편집 지시문을 그대로 쓰기 위해서다. 대신 바닥, 조명, 카메라 각도, 물건의 색을 바꿨다.
 
 ### 뽑는 순서와 장 수
 
 1. **연습용으로 편집 지시문 시험**: `gen-01-ais/before.jpg`에 E02–E12를 하나씩 돌린다(11장). E01은 이미 있다. 지시대로 안 되는 편집은 지시문을 고쳐 새 번호를 준다. 이 단계에서만 지시문을 고친다.
-2. **평가용 기준 사진**: B03–B06을 뽑는다(4장과 다시 뽑은 횟수).
-3. **평가용 편집**: 평가용 기준 사진마다 E01–E12를 돌린다(48장). 1단계에서 고친 지시문이 있으면 고친 쪽을 쓴다.
+2. **평가용 기준 사진**: B03–B07을 뽑는다(5장과 다시 뽑은 횟수).
+3. **평가용 편집**: 평가용 기준 사진마다 E01–E12를 돌린다(60장). 1단계에서 고친 지시문이 있으면 고친 쪽을 쓴다.
 
-모두 약 63장이다. 2K 한 장에 1–2분이면 손으로 2시간 안쪽이다.
+모두 약 76장이다. 2K 한 장에 1–2분이면 손으로 2–2.5시간이다. 평가용 장면이 다섯이라 질문마다 문제 있는 쪽이 10쌍 이상이 된다(질문 2와 6이 가장 적어 각 10쌍, E04·E05).
 
 ### 편집 지시문의 의도
 
@@ -212,6 +213,28 @@ Lighting: dim, a few warm overhead lamps, darker corners, visible sensor noise i
 No people, no forklifts, no vehicles. Nothing on the floor outside the three taped zones. No text, no signs, no timestamp overlay, no watermark, no logos.
 
 Natural colors, CCTV softness, noticeable sensor noise.
+```
+
+### B07: 주황 조명과 줄무늬 테이프
+
+```text
+A photorealistic still frame from a fixed, ceiling-mounted CCTV camera inside an older industrial hall. The camera is mounted high on a steel beam, about 5 meters above the floor, looking diagonally down at roughly 45 degrees. Wide-angle lens with only slight distortion. 16:9 aspect ratio.
+
+Floor: old concrete with hairline cracks, oil stains and faded paint marks. The floor fills most of the frame.
+
+Three floor zones are marked with yellow-and-black diagonal striped hazard tape about 5 cm wide. All three zones are fully visible, with bare floor visible around each of them:
+
+1. Left side: a straight walkway running from the foreground toward the back wall, marked by two parallel striped tape lines about 1.2 meters apart. The walkway is completely empty.
+2. Center: one rectangular striped tape outline, about 1 m by 1.5 m. Exactly one orange platform hand truck (a flat cart with a push handle) is parked fully inside it.
+3. Right side: one long rectangular striped tape outline divided by tape into three equal squares in a row. Exactly one white 200-liter plastic drum stands in each square, three drums in total.
+
+Background: brick wall with large closed metal doors and a few gas pipes, well away from the taped zones.
+
+Lighting: high-bay sodium lamps giving a warm orange cast, moderately even, soft shadows.
+
+No people, no forklifts, no vehicles. Nothing on the floor outside the three taped zones. No text, no signs, no timestamp overlay, no watermark, no logos.
+
+Natural colors under the lamps, slight CCTV softness, mild sensor noise.
 ```
 
 ## 편집 지시문
