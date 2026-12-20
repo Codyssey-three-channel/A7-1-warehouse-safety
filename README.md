@@ -1,60 +1,240 @@
-# A7-1-Kim_giyeop — 현장 안전선 CV 점검 시스템 (MVP v1.4)
+<div align="center">
 
-현장 3정5S 및 안전선(비상구·통로·소화기·말통 등)을 스냅샷 기반으로 점검하고, **3단계 `"안전 알림"`**과 **`F-15` 공통 전자결재(`4-eyes`, SHA-256 불변 스냅샷)**, **로컬 소형 LLM(`allowlist` 읽기 전용 + 설정 초안 결재)**을 제공하는 온프레미스 지원 시스템입니다.
+# A7-1 · 현장 안전선 CV 점검 시스템
+
+**AI 가중치나 실장비 없이도 E2E 검증이 먼저 돌아가고, 모든 변경·배포·LLM 호출이 결재와 보안 가드를 거치는 온프레미스 안전선 점검 플랫폼 (MVP v1.4)**
+
+[![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](backend/requirements.txt)
+[![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)](backend/app/)
+[![React](https://img.shields.io/badge/React%20%2B%20TS-Frontend%201.4.0-61DAFB?logo=react&logoColor=black)](frontend/package.json)
+[![Tests](https://img.shields.io/badge/tests-117%20passed-3fb950)](#-검증)
+[![CI](https://img.shields.io/badge/CI-3%2F3%20pass-3fb950)](.github/workflows/ci.yml)
+[![Alembic](https://img.shields.io/badge/Alembic-4%20revisions-58a6ff)](backend/alembic/versions/)
+[![LLM%20Gold](https://img.shields.io/badge/LLM%20gold%20set-100%20cases-8957e5)](scripts/bench/llm_gold_v1.jsonl)
+[![Docs](https://img.shields.io/badge/docs-23개-58a6ff)](docs/)
+
+[**실행 런북**](docs/external_execution_runbook.md) · [**문서**](docs/design/README.md) · [**LLM 계획**](docs/llm_selection_and_training_plan.md) · [**브랜치 전략**](docs/branch_strategy.md) · [**검증**](#-검증)
+
+</div>
+
+---
 
 > **중요 고지:** 본 시스템의 자동 스냅샷 점검은 **법정 안전 점검 및 사람의 현장 확인을 대체하지 않습니다.**
 
-## Demo vs 실제 운영(Production) 완전 분리
+## 프로젝트 소개
 
-| 구분 | `DEMO` (시연/모의 시뮬레이션) | `PRODUCTION` (실제 운영) |
+**현장 3정5S · 안전선(비상구 · 통로 · 소화기 · 말통 · 대차 등) 스냅샷 자동 점검 시스템**
+
+현장 전용 **Tier 1 온프레미스 서버(`32GB RAM`, `RTX 3060 12GB` / `4060 8GB+`)** 안에서 외부 AI API 전송 **`0 bytes`** 원칙으로 동작하며, 세 가지 축을 하나로 묶습니다.
+
+| 축 | 역할 | 핵심 원칙 |
 |---|---|---|
-| 환경변수 예시 | `.env.demo.example` (`APP_MODE=demo`) | `.env.prod.example` (`APP_MODE=production`) |
-| Docker Compose | `docker compose --profile central --profile edge up -d` | `docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile central --profile edge up -d` |
-| 시드 계정 | `ensure_demo_seed()` 자동 생성 (5계정) | **비활성화** (`POST /api/v1/system/bootstrap-admin` 최초 1회) |
-| `/api/v1/demo/*` 라우터 | 마운트됨 (`accounts`, `run/{uc}`) | **미마운트 (`404`, OpenAPI 미노출)** |
+| **CV 안전선 점검** | `YOLOv8n`(+ONNX) · `MobileSAM` · 4점 Homography 접지점 판정 | **`'걸침'`(`BOUNDARY`)은 위반 제외**, 2단계 비동기 재확인(`AMBIGUOUS`) |
+| **전자결재 · 거버넌스** | `F-15` 공통 전자결재(`4-eyes`), SHA-256 불변 스냅샷, 감사 로그 | 규칙/모델/LLM 설정 변경은 **직접 저장 불가, 승인 후 반영** |
+| **로컬 소형 LLM** | `Ollama` `qwen3:4b` (`think: false`, `temperature: 0`) | 엄격 JSON Schema + `v_llm_*` 읽기 전용 뷰 + **`reject` 이중 차단** |
+
+### 이 시스템이 어려운 이유
+
+| 난점 | 수치 · 제약 | 설계 대응 |
+|---|---|---|
+| **외부 데이터 미확보** | AI-Hub `510` (`522.61 GB`) 승인·다운로드 대기 | `Mock ↔ Real` 어댑터 완전 분리, `production`에서 조용한 폴백 **fail-fast 차단** |
+| **폐쇄망 보안** | 외부 LLM/클라우드 전송 **`0 bytes`** | 로컬 `Ollama` + `ai_net` egress 차단 + DB `app_rw`/`llm_ro` 권한 분리 |
+| **오탐 · 과알림 피로** | 경계 걸침·잠깐 가림·저조도 | `ALERT_OPEN → POST_ACTION_PENDING → RESOLVED`, `CAUTION`만 자동 종결 선택 |
+| **실제 현장 변경 통제** | 임계값·모델 무단 교체 사고 위험 | `F-15` **`4-eyes` 전자결재** + `ZoneRule` 낙관적 락 + 직전 2버전 롤백 보관 |
+| **테스트 누수** | 합성·공개셋이 `test`에 섞이면 가짜 성능 | `Q40` 실촬영 `test v1.0` 분리, `validate_splits.py` 혼입·중복 자동 차단 |
+
+<br>
+
+## 왜 이 레포를 봐야 하는가
+
+대부분의 CV 프로젝트는 "모델 `mAP` 먼저, 운영·보안·결재는 나중에" 접근합니다. 이 레포는 반대로 시작합니다.
+
+> **"실제 가중치와 카메라가 아직 없어도, 운영 환경에서 잘못 동작하지 않도록 안전장치를 먼저 코드와 테스트로 증명한다."**
+
+| 구분 | `DEMO` (시연 / 개발) | `PRODUCTION` (현장 운영) |
+|---|---|---|
+| 환경변수 | `.env.demo.example` (`APP_MODE=demo`) | `.env.prod.example` (`APP_MODE=production`) |
+| 시드 계정 | `ensure_demo_seed()` 자동 5계정 | **비활성화** (`bootstrap-admin` 최초 1회) |
+| `/api/v1/demo/*` | 마운트됨 (`accounts`, `run/{uc}`) | **미마운트 (`404`, OpenAPI 미노출)** |
 | `/api/v1/edge/ingest` | 모의 `scene`/`hint_detections` 허용 | **`image_base64` 필수, 모의 필드 `403` 차단** |
-| 보안 가드 | 로컬 편의 기본값 | **`validate_runtime_safety()` fail-fast** (시크릿/SQLite/Mock 폴백 차단) |
-| 프론트엔드 UI | `[DEMO]` 배지 + 시연 빠른 로그인 + `DemoControlBar` | **`[LIVE · 운영 환경]` 배지, 데모 요소·비밀번호 힌트 0건** |
+| 보안·AI 가드 | 로컬 편의 기본값 | **`validate_runtime_safety()` fail-fast** (약한 시크릿·SQLite·Mock 폴백 차단) |
+| UI 표시 | `[DEMO]` 배지 + 빠른 로그인 | **`[LIVE · 운영 환경]` 배지, 데모 요소 0건** |
 
-## 주요 문서
+아직 외부에서 실행하지 않은 CV 학습 수치(`mAP`)나 실제 GPU LLM 정확도는 **추정치로 적지 않고 비워 두었으며**, 실행 명령과 승격 게이트만 고정해 두었습니다.
 
-- **TDD 테스트 계획·추적성 매트릭스:** [`docs/test_plan_tdd.md`](./docs/test_plan_tdd.md)
-- **외부 환경 단계별 실행 런북(데이터 → 파인튜닝 → 배포 → 추가 학습):** [`docs/external_execution_runbook.md`](./docs/external_execution_runbook.md)
-- **데모 실행 가이드:** [`docs/demo_runbook.md`](./docs/demo_runbook.md)
-- **참고 법령 및 `cm` 기준표 초안:** [`docs/legal_reference_table.md`](./docs/legal_reference_table.md)
-- **2026-12-22 팀 회의 준비 자료:** [`docs/meeting_2026-12-22_pack.md`](./docs/meeting_2026-12-22_pack.md)
-- **`Q40` 실촬영 `test` 평가셋 촬영 가이드:** [`docs/q40_test_capture_guide.md`](./docs/q40_test_capture_guide.md)
-- **통합 명세·결정 로그:** [`docs/mvp_spec_v1.md`](./docs/mvp_spec_v1.md), [`docs/decisions_2026-12-20.md`](./docs/decisions_2026-12-20.md), [`docs/design/README.md`](./docs/design/README.md), [`docs/production_readiness_recommendations.md`](./docs/production_readiness_recommendations.md), [`docs/fine_tuning_and_continual_learning_plan.md`](./docs/fine_tuning_and_continual_learning_plan.md)
-- **초기 인수인계 아카이브(`main` 보존본):** `01_product_brief.md`, `02_functional_spec.md`, `03_architecture_pipeline.md`, `04_project_plan.md`, `05_decisions_open_questions.md`, `06_handover.md`
+<br>
 
-## 빠른 실행 및 전체 테스트 (총 112건 자동 검증)
+## 시스템 파이프라인
 
-```bash
-# 1) Backend / Edge / Mock 드라이브 / Alembic / 운영 하드닝 / Wave 3 TDD 테스트 (85건)
-.venv/bin/pytest backend/tests -v
-
-# 2) Frontend TDD 테스트 (13건) + 타입체크 + 빌드
-cd frontend && npm test && npx tsc --noEmit && npm run build
-
-# 3) Dataset 파이프라인 테스트 (10건) + 학습/평가/Replay Buffer 테스트 (4건)
-python3 -m unittest scripts/dataset/test_dataset_pipeline.py -v
-python3 -m unittest scripts/training/test_training_pipeline.py -v
-
-# 4) DB 마이그레이션 (Alembic 0004_revoked_tokens head)
-DATABASE_URL="sqlite:///./data/demo.db" .venv/bin/alembic -c backend/alembic.ini upgrade head
-
-# 5) 운영 배포 사전 검증 (+ docker-compose :latest 금지 검사)
-.venv/bin/python scripts/ops/preflight_check.py --env-file .env.prod --check-compose docker-compose.yml
-
-# 6) 일일 백업 / 무결성 검증 / 복구 리허설
-DRY_RUN=1 BACKUP_ROOT=./backups bash scripts/ops/backup_restore.sh backup
-
-# 7) 전용 서버 추론·Ollama 벤치마크
-PYTHONPATH=backend .venv/bin/python scripts/bench/benchmark_inference.py --runs 20
+```
+RTSP 카메라 / Edge 노드 (edge_outbox 로컬 버퍼 · fail-closed)
+      │  POST /api/v1/edge/ingest  (X-Edge-Token)
+      ▼
+FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
+      │
+      ├──► [CV 파이프라인]  YOLOv8n / ONNX ─► Homography 접지점 ─► 판정
+      │       ├─ NORMAL / BOUNDARY('걸침') / VIOLATION_CANDIDATE / ABSENCE_CANDIDATE
+      │       └─ AMBIGUOUS(0.20~0.60) ─► worker-cv 2단계 비동기 재확인
+      │
+      ├──► [알림 · 조치]    CAUTION / NEEDS_REVIEW / PRIORITY ("안전 알림" 3단계)
+      │       └─ Alert ─► Ack ─► In Progress ─► Post-Action Pending ─► Resolved
+      │
+      ├──► [F-15 전자결재]  4-eyes · 불변 스냅샷(SHA-256) · 감사 로그(append-only)
+      │       └─ 구역 규칙 / 모델 승격 / LLM 설정 / 공식 PDF 보고서
+      │
+      └──► [로컬 소형 LLM]  Ollama qwen3:4b (egress 0 bytes)
+              ├─ F-12a 조회: 엄격 JSON Schema ─► v_llm_* 읽기 전용 뷰
+              └─ F-12b 초안: CONFIG_DRAFT_JSON_SCHEMA ─► F-15 결재 상신
 ```
 
-## 외부 환경이 필요한 잔여 실작업
+<details>
+<summary><b>모듈 구성 보기</b></summary>
 
-- **AI-Hub `dataSetSn=510` (522.61 GB):** 승인 완료 및 국내 IP PC에서 `bash scripts/dataset/run_aihub_510_pipeline.sh list` → `run "KEY1,KEY2" "UA-02,UA-04,UC-18,UC-19,UC-20" 5000` 실행 (`UC-04` 미존재 → `UA-02`/`UA-04` 및 `UC-18`/`19`/`20` 반영)
-- **Roboflow 4종:** `2026-12-20` 라이선스(CC BY 4.0) 및 `projet-3a` v3 / `jerrycans` v2 확인 완료 (`z5atr`/`cart-detection`은 Export UI에서 버전 번호 확인 후 `--version` 지정)
-- **현장 실측:** `Q40` 직접 촬영 `test` 평가셋, 전용 서버 GPU/Ollama 실기 벤치마크, `SAFETY_OFFICER` 법령 최종 검증, 실제 NVR 연동
+| 경로 | 규모 | 역할 |
+|---|---|---|
+| `backend/app/` | 23개 `.py` · DB 35개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
+| `backend/alembic/versions/` | 4개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` |
+| `backend/tests/` | 12개 파일 · **86 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
+| `frontend/src/` | 19개 TS/TSX · **13 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
+| `scripts/dataset/` | 파이프라인 + **10 passed** | AI-Hub `510` / Roboflow 매핑·병합·`test` 혼입 검증 |
+| `scripts/training/` | 학습/변환/게이트 + **4 passed** | `train_yolo.py`(`freeze` 지원), `export_onnx.py`, `eval_on_q40.py` |
+| `scripts/bench/` | 벤치/골드셋 + **4 passed** | `llm_gold_v1.jsonl` (`100건`), `eval_llm_json.py`, `benchmark_inference.py` |
+| `scripts/ops/` | 운영 도구 | `preflight_check.py`, `backup_restore.sh` |
+| `infra/` | Postgres · Nginx · Systemd | `post_migrate_hardening.sql`, TLS/리버스 프록시, Edge 워치독 |
+| `docs/` | **23개** `.md` | 명세·결정 로그(`Q1~Q42`)·설계 8편·런북·LLM 계획·브랜치 전략 |
+| `01_*.md` ~ `06_*.md` | 6개 | 초기 인수인계 아카이브(`main` 보존본) |
+
+</details>
+
+<br>
+
+## 현재 상태 한눈에 보기
+
+<table>
+<tr>
+<td width="25%" align="center">
+
+**자동 검증 테스트**
+### 117 passed
+<sub>Backend 86 · FE 13 · Bench/Data/Train 18</sub>
+
+</td>
+<td width="25%" align="center">
+
+**GitHub Actions CI**
+### 3 / 3 pass
+<sub>backend · frontend · gitleaks MIT</sub>
+
+</td>
+<td width="25%" align="center">
+
+**DB 마이그레이션**
+### 4 revisions
+<sub>Alembic 0001~0004 · 테이블 35개</sub>
+
+</td>
+<td width="25%" align="center">
+
+**LLM 골드 평가셋**
+### 100 cases
+<sub>조회 50 · 설정 20 · 레드팀 30 (PII 0)</sub>
+
+</td>
+</tr>
+</table>
+
+> **아직 미실측(외부 GPU·현장 장비 필요):** CV 모델 `mAP50-95` / 클래스별 Recall, `qwen3:4b` vs `gemma3:4b` 실기 Ollama 정확도·지연(`p90`), 실 RTSP 72시간 소크 테스트. → [외부 실행 런북](docs/external_execution_runbook.md)
+
+<br>
+
+## 검증
+
+| 검사 | 명령 | 결과 |
+|---|---|---|
+| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **86 passed** |
+| Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **13 passed** · 0 error |
+| Dataset 파이프라인 | `.venv/bin/python -m unittest scripts/dataset/test_dataset_pipeline.py -v` | **10 passed** |
+| 학습 · 승격 게이트 | `.venv/bin/python -m unittest scripts/training/test_training_pipeline.py -v` | **4 passed** |
+| LLM 골드셋 무결성 · 스코어러 | `python3 scripts/bench/eval_llm_json.py --validate-only && .venv/bin/python -m unittest scripts/bench/test_eval_llm_json.py -v` | **100건 valid · 4 passed** |
+| LLM Mock 기준선 | `PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode mock` | parse `1.0` · block `1.0` · table `0.90` · filter `0.16` |
+| 시크릿 스캔 (CI) | `gitleaks v8.30.1` (`--redact`, SHA-256 검증) | **pass** |
+| 운영 사전 검증 | `.venv/bin/python scripts/ops/preflight_check.py --env-file .env.prod --check-compose docker-compose.yml` | 예시 파일 5개 플레이스홀더 정상 탐지 |
+
+<br>
+
+## 퀵스타트
+
+### 로컬 Demo 실행 (AI 가중치 없이 즉시 구동)
+
+```bash
+# 1) DB 마이그레이션 (Alembic 0004_revoked_tokens head)
+DATABASE_URL="sqlite:///./data/demo.db" .venv/bin/alembic -c backend/alembic.ini upgrade head
+
+# 2) Docker Compose (Demo)
+docker compose --profile central --profile edge up -d
+```
+
+<details>
+<summary><b>Tier 1 현장 운영(Production) & 외부 GPU 실행 보기</b></summary>
+
+```bash
+# 운영 환경변수 작성 후 사전 검증 (0 오류 필수)
+cp .env.prod.example .env.prod && vi .env.prod
+.venv/bin/python scripts/ops/preflight_check.py --env-file .env.prod --check-compose docker-compose.yml
+
+# 운영 스택 기동 (Tier 1: 32GB RAM + RTX 3060 12GB / 4060 8GB+)
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod \
+  --profile central --profile llm up -d --build
+
+# PostgreSQL 권한 강화 (append-only, v_llm_* 뷰, llm_ro 계정)
+psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/postgres/post_migrate_hardening.sql
+
+# Ollama 기본 모델 반입 & 100건 골드셋 실측 비교
+docker compose exec local-llm ollama pull qwen3:4b
+PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode ollama --model qwen3:4b --no-think --report-out runs/eval_qwen3_4b.json
+```
+
+전체 Step 0~9 절차는 [외부 실행 런북](docs/external_execution_runbook.md) 참고.
+</details>
+
+<br>
+
+## 알려진 제약 및 외부 실행 대기
+
+| 항목 | 현재 상태 | 다음 조치 |
+|---|---|---|
+| **AI-Hub `510` (522.61 GB)** | 국내 IP·승인 미완료 | `run_aihub_510_pipeline.sh list` → 선택 다운로드 (`UC-04` 미존재 확인 반영) |
+| **Roboflow 4종** | CC BY 4.0 확인(`projet-3a` v3 / `jerrycans` v2) | `z5atr`/`cart-detection` 버전 확정 후 병합 |
+| **`Q40` 실촬영 `test v1.0`** | 미촬영 | [촬영 가이드](docs/q40_test_capture_guide.md) 기준 확보 후 Stage 0~4 실행 |
+| **`qwen3:4b` vs `gemma3:4b`** | 스키마·코드·평가셋 반영 완료, 실측 대기 | Tier 1 GPU 서버에서 `eval_llm_json.py --mode ollama` 비교 |
+| **`minio/minio` 아카이브** | 공식 저장소 `2026-04-25` 아카이브됨 | `RELEASE.2025-10-15T17-29-55Z` 소스 빌드 또는 `Garage`/`SeaweedFS` 검토 |
+| **일부 설계 문서 모델 표기** | `docs/design/` 등에 구 `gemma3` 표기 잔존 | `qwen3:4b`(기본)·`qwen3:1.7b`/`qwen2.5:3b`(Tier 2 폴백) 일괄 동기화 |
+
+<br>
+
+## 문서 안내
+
+| 분류 | 문서 | 내용 |
+|---|---|---|
+| **실행 · 운영** | [외부 실행 런북](docs/external_execution_runbook.md) · [데모 런북](docs/demo_runbook.md) | 데이터 → 학습 → 배포 → 롤백 · 로컬 시연 |
+| **LLM · CV** | [LLM 선정·평가·학습 계획](docs/llm_selection_and_training_plan.md) · [파인튜닝 계획](docs/fine_tuning_and_continual_learning_plan.md) · [Q40 촬영 가이드](docs/q40_test_capture_guide.md) | Tier 1 `qwen3:4b` 기준선, `freeze`/단일 파일 배포, 평가셋 규칙 |
+| **기획 · 설계** | [결정 로그(`Q1~Q42`)](docs/decisions_2026-12-20.md) · [MVP 명세 v1.4](docs/mvp_spec_v1.md) · [설계 문서 8편](docs/design/README.md) | 기능·화면·시스템·네트워크·DB·파이프라인·워크플로우 |
+| **검증 · 감사** | [TDD 테스트 계획](docs/test_plan_tdd.md) · [운영 권장안 감사](docs/production_readiness_recommendations.md) · [법령 참고표](docs/legal_reference_table.md) | 추적성 매트릭스, 16건 감사, 법령 참고 고지 |
+| **협업 · 브랜치** | [브랜치 전략](docs/branch_strategy.md) · [회의 준비 자료](docs/meeting_2026-12-22_pack.md) | `main` / `release` / `development` 운영안 및 README 템플릿 |
+| **초기 아카이브** | `01_product_brief.md` ~ `06_handover.md` | 초기 인수인계 문서 보존본 |
+
+<br>
+
+## 브랜치 운영
+
+본 저장소의 **권장 3브랜치 전략(`main` / `release` / `development`)**과 각 브랜치용 README 템플릿은 [브랜치 전략](docs/branch_strategy.md)에 정리되어 있습니다.
+
+- `main` *(현재 기본 브랜치)* — 검증 완료·발표/기준 스냅샷 ([`README.md`](README.md))
+- `release` — 현장 Tier 1 배포·릴리즈 체크리스트 ([`docs/readme_templates/README.release.md`](docs/readme_templates/README.release.md))
+- `development` — 일상 기능 통합·CI 검증 ([`docs/readme_templates/README.development.md`](docs/readme_templates/README.development.md))
+
+<br>
+
+<div align="center">
+<sub>자동 스냅샷 점검은 법정 안전 점검을 대체하지 않습니다 · 모든 수치는 실제 테스트·CI·코드에서 확인된 값만 기재했습니다</sub>
+</div>
