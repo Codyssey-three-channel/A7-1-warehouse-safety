@@ -20,6 +20,8 @@ gen-01-ais,after-08.jpg,dev,ais-1,E08,before.jpg,no,0,JPEG 2720x1530,feelosophys
 gen-01-ais,after-12b.jpg,dev,ais-1,E12b,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,테이프는 지워지지 않았다. 더미 바닥이 통로의 오른쪽 선 바로 옆에 붙어 있고(30cm 띄우라는 지시보다 가깝다) 화면에서 통로를 가리는 부분은 작다
 gen-01-ais,after-12c.jpg,dev,ais-1,E12c,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,지시와 다름. 더미가 E12b와 거의 같은 자리에 더 높게 섰고 아래쪽이 통로 오른쪽 선에 걸쳤다. 화면에서 통로를 가리는 부분은 여전히 작다. 받은 이름 after-13c.jpg를 고침
 gen-01-ais,after-13.jpg,dev,ais-1,E13,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,더미가 대차 칸의 카메라 쪽 바닥에 섰고 화면에서 칸의 앞쪽 절반과 대차의 짐판을 가린다. 더미 바닥은 칸 밖이고 보이는 테이프는 그대로다
-gen-03-ais,before.jpg,eval,ais-1,B03,,,unknown,JPEG 2720x1530,feelosophysics,2026-12-21,초록 에폭시 바닥과 형광등. 빨간 대차 하나와 파란 통 셋이 칸 안에 있다. 가장자리의 광각 왜곡이 지시('slight')보다 뚜렷하다
-gen-04-ais,before.jpg,eval,ais-1,B04,,,unknown,JPEG 2720x1530,feelosophysics,2026-12-21,오른쪽 창으로 든 햇빛이 바닥과 통 칸에 밝은 조각을 만든다. 파란 대차 하나와 검은 철제 통 셋이 칸 안에 있다
-gen-05-ais,before.jpg,eval,ais-1,B05,,,unknown,JPEG 2720x1530,feelosophysics,2026-12-21,밝은 회색 바닥과 흰 테이프. 회색 대차가 바닥과 색이 비슷하다. 통은 뚜껑을 고리로 조이는 파란 통이다
+gen-03-ais,before.jpg,eval,ais-1,B03,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,초록 에폭시 바닥과 형광등. 빨간 대차 하나와 파란 통 셋이 칸 안에 있다. 가장자리의 광각 왜곡이 지시('slight')보다 뚜렷하다
+gen-04-ais,before.jpg,eval,ais-1,B04,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,오른쪽 창으로 든 햇빛이 바닥과 통 칸에 밝은 조각을 만든다. 파란 대차 하나와 검은 철제 통 셋이 칸 안에 있다
+gen-05-ais,before.jpg,eval,ais-1,B05,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,밝은 회색 바닥과 흰 테이프. 회색 대차가 바닥과 색이 비슷하다. 통은 뚜껑을 고리로 조이는 파란 통이다
+gen-06-ais,before.jpg,eval,ais-1,B06,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,어두운 창고와 뚜렷한 술통형 왜곡. 카메라가 지시(2.5m, 약 25도)보다 높고 가파르게 내려다본 화면이다. 뒤쪽 선반 상자에 작은 표가 붙어 있다
+gen-07-ais,before.jpg,eval,ais-1,B07,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,주황 조명과 노랑·검정 줄무늬 테이프. 주황 대차 하나와 흰 통 셋이 칸 안에 있다. 통로 안 뒤쪽에 옅은 흰 칠 자국이 있다
