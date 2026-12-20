@@ -55,4 +55,10 @@
 
 - Python 3.12.13, 패키지와 실행은 uv로 관리한다(`uv sync`, `uv run`). 버전은 패치까지 고정한다.
 - 시연 환경은 Intel CPU의 iMac(macOS 15)이고 GPU 가속을 쓰지 않는다. 개발은 Windows 노트북이다. 서비스가 도는 데 필요한 꾸러미는 두 곳에서 모두 설치되는 버전만 고른다(A-02, A-11). 서비스 형태와 기술 스택은 D-12에 있다.
-- 실행, 테스트, 평가 명령은 코드가 생길 때 이 절에 적는다.
+- 명령은 모두 저장소 폴더에서 친다. `python`은 PATH에 없으니 `uv run`을 앞에 붙인다.
+  - 설치: `uv sync`
+  - 테스트: `uv run pytest -q`
+  - 판정 부품 재기: `uv run python -m zonecheck.evalkit --split practice --count 40`. 연습용 시드로만 조정한다. `--split evaluation`은 조정을 끝낸 뒤 숫자를 낼 때만 쓴다. `--scenes <폴더>`로 장면 폴더를 잰다.
+  - 저장소 밖에 둔 스크립트에서 `zonecheck`을 불러 쓰려면 `PYTHONPATH=.`을 준다.
+- Windows의 기본 출력 인코딩은 en-dash 같은 글자를 쓰지 못한다. 결과를 화면에 찍는 명령은 출력 인코딩을 UTF-8로 맞춘다.
+- Windows에서 한글이 든 경로의 사진은 `cv2.imread`와 `cv2.imwrite`가 읽고 쓰지 못한다. `np.fromfile`과 `cv2.imdecode`, `cv2.imencode`와 `tofile`을 쓴다.
