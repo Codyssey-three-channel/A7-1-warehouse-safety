@@ -1,6 +1,6 @@
 # 생성 이미지 지시문과 뽑은 기록
 
-마지막 갱신: 2026-12-21 04:21 · 상태: 묶음 1의 1단계(연습용 편집 시험)를 마쳤다. 다음은 평가용 기준 사진 B03–B07이다
+마지막 갱신: 2026-12-21 04:51 · 상태: 묶음 1의 1단계를 마쳤다. 2단계(평가용 기준 사진)는 B03–B05를 받았고 B06·B07이 남았다
 
 이미지 생성 서비스로 같은 카메라의 전후 사진을 만들 때 쓰는 지시문과, 뽑은 결과의 기록을 둔다. 생성 이미지를 평가에 쓰려면 어떤 지시문으로 어떤 모델에서 뽑았는지 남아 있어야 한다([evaluation.md](evaluation.md)의 자료 종류 3). 사진마다의 기록은 [generation-log.csv](generation-log.csv)에 한 줄씩 적는다.
 
@@ -72,11 +72,11 @@ data/scenes/gen-<번호>-<서비스>/   번호는 기준 사진마다 하나, �
 
 ### 뽑는 순서와 장 수
 
-1. **연습용으로 편집 지시문 시험**: `gen-01-ais/before.jpg`에 E02–E12를 하나씩 돌린다(11장). E01은 이미 있다. 지시대로 안 되는 편집은 지시문을 고쳐 새 번호를 준다. 이 단계에서만 지시문을 고친다.
+1. **연습용으로 편집 지시문 시험**: `gen-01-ais/before.jpg`에 E02–E13을 하나씩 돌린다(12장). E01은 이미 있다. 지시대로 안 되는 편집은 지시문을 고쳐 새 번호를 준다. 이 단계에서만 지시문을 고친다.
 2. **평가용 기준 사진**: B03–B07을 뽑는다(5장과 다시 뽑은 횟수).
-3. **평가용 편집**: 평가용 기준 사진마다 E01–E12를 돌린다(60장). 1단계에서 고친 지시문이 있으면 고친 쪽을 쓴다.
+3. **평가용 편집**: 평가용 기준 사진마다 E01–E13을 돌린다(65장). 1단계에서 고친 지시문이 있으면 고친 쪽을 쓴다.
 
-모두 약 76장이다. 2K 한 장에 1–2분이면 손으로 2–2.5시간이다. 평가용 장면이 다섯이라 질문마다 문제 있는 쪽이 10쌍 이상이 된다(질문 2와 6이 가장 적어 각 10쌍, E04·E05).
+모두 약 82장이다. 2K 한 장에 1–2분이면 손으로 약 1.5–3시간이다. 평가용 장면이 다섯이라 질문마다 문제 있는 쪽이 10쌍 이상이 된다(질문 2와 6이 가장 적어 각 10쌍, E04·E05).
 
 ### 편집 지시문의 의도
 
@@ -95,7 +95,8 @@ data/scenes/gen-<번호>-<서비스>/   번호는 기준 사진마다 하나, �
 | E09 | 앞쪽 칸에 통 하나 더 | | | | | + (4개) | | 겹쳐 선 통 |
 | E10 | 대차 대신 큰 상자 | | | | + | | | 지정석이 비지는 않음 |
 | E11 | 가운데 통 대신 회색 쓰레기통 | | | | + | + (통 2개) | | 모양이 비슷한 다른 물건 |
-| E12 | 통로 옆 바닥에 키 큰 팔레트 더미 | | | | | | | 헛경보 시험. 바닥은 선 밖인데 화면에서 통로를 가림(A-06) |
+| E12 | 통로 옆 바닥에 키 큰 팔레트 더미 | | | | | | | 헛경보 시험. 바닥은 선 밖인데 화면에서 통로를 가림(A-06). 평가용은 E12b를 쓴다. 이 배치에서는 통로를 거의 가리지 못한다(E13 설명) |
+| E13 | 대차 칸 앞 바닥에 키 큰 팔레트 더미 | | | | | | | 헛경보·포기 시험. 바닥은 칸 밖인데 화면에서 지정석과 대차를 가림(A-06) |
 
 ## 기준 사진 지시문
 
@@ -341,7 +342,7 @@ Keep everything else exactly as it is: the same camera position and angle, the s
 
 ### E12b: 통로 옆의 키 큰 팔레트 더미 (E12를 고침)
 
-E12를 연습용 장면(`gen-01-ais`)에 돌렸더니 더미가 통로의 오른쪽 선 위에 놓였고, 그 선의 앞쪽 부분이 지워졌다. 그래서 선과 띄울 거리, 테이프를 지우지 말라는 말을 넣었다. 평가용 장면에는 E12 대신 이 지시문을 쓴다.
+E12를 연습용 장면(`gen-01-ais`)에 돌렸더니 더미가 통로의 오른쪽 선 위에 놓였고, 그 선의 앞쪽 부분이 지워졌다. 그래서 선과 띄울 거리, 테이프를 지우지 말라는 말을 넣었다.
 
 ```text
 Edit this image. Add one tall stack of empty wooden pallets, about 1.8 meters high, standing on the bare floor in the near foreground, in the open floor area between the walkway on the left and the center rectangle. The base of the stack must be at least 30 cm to the right of the walkway's right tape line and must not touch any tape. Because it is tall and close to the camera, its upper part may hide part of the walkway in the image, but its base must stay outside the walkway. Give it a matching shadow.
@@ -349,6 +350,30 @@ Edit this image. Add one tall stack of empty wooden pallets, about 1.8 meters hi
 Do not erase, shorten, move, or repaint any tape line. Every tape line must stay exactly as it is, except where the stack stands in front of it and hides it from view.
 
 Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same hand truck, the same three drums, the same background, the same lighting and noise. Do not move, remove, restyle, or redraw anything outside the added stack and its shadow.
+```
+
+### E12c: 통로 옆의 키 큰 팔레트 더미 (E12b를 고침)
+
+E12b에서는 테이프가 남았지만 더미가 화면의 가운데 깊이에 놓였고, 바닥이 통로 선에 붙었으며, 화면에서 통로를 가리는 부분이 작았다. 이 편집이 노리는 것은 바닥은 선 밖인데 화면에서만 통로를 가리는 장면이다(A-06). 그래서 더미를 화면 아래 끝 가까이로 당기고 조금 더 높였으며, 원근 때문에 윗부분이 통로에 겹쳐 보인다는 것을 적었다.
+
+```text
+Edit this image. Add one tall stack of empty wooden pallets, about 2 meters high, standing on the bare floor very close to the camera, near the bottom edge of the image, just to the right of the walkway on the left. The base of the stack must be about 40 cm to the right of the walkway's right tape line, on bare floor, completely outside the walkway and not touching any tape. Because the stack is tall and very close to this high camera, perspective makes its upper part appear over the walkway in the image and hide a section of the walkway behind it, even though its base is outside the walkway. The stack itself stands straight. Give it a matching shadow.
+
+Do not erase, shorten, move, or repaint any tape line. Every tape line must stay exactly as it is, except where the stack stands in front of it and hides it from view.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same hand truck, the same three drums, the same background, the same lighting and noise. Do not move, remove, restyle, or redraw anything outside the added stack and its shadow.
+```
+
+### E13: 대차 칸 앞의 키 큰 팔레트 더미
+
+E12 계열은 통로를 화면에서만 가리려 했지만, 이 장면 배치에서는 거의 불가능하다. 통로는 화면 아래 끝에서 시작해 안쪽으로 뻗는다. 그래서 카메라와 통로 사이에 물건을 세울 바닥이 화면 안에 없다. 통로 옆에 세운 더미는 위로 갈수록 통로 선과 멀어진다(`gen-01-ais`에서 통로 오른쪽 선은 1화소 올라갈 때 0.44화소 왼쪽으로 가고, E12c 더미의 옆면은 0.11화소 간다). 대차 칸은 카메라 쪽에 빈 바닥이 있어, 그 앞에 키 큰 물건을 세우면 바닥은 칸 밖이면서 화면에서는 칸을 가린다. 질문 2·3에서 헛경보를 내는지, '볼 수 없음'으로 답하는지를 본다(A-06). 통로 쪽은 E12b로 둔다.
+
+```text
+Edit this image. Add one tall stack of empty wooden pallets, about 1.8 meters high, standing on the bare floor directly in front of the center rectangle, on the side nearest the camera. The base of the stack must be about 30 cm outside the rectangle's near tape line, completely outside the rectangle and not touching any tape. Because the stack is tall and stands between the camera and the rectangle, its upper part hides part of the rectangle and part of the hand truck behind it in the image. The stack itself stands straight. Give it a matching shadow.
+
+Do not erase, shorten, move, or repaint any tape line. Every tape line must stay exactly as it is, except where the stack stands in front of it and hides it from view.
+
+Keep everything else exactly as it is: the same camera position and angle, the same framing and resolution, the same floor, the same hand truck in the same place, the same three drums, the same background, the same lighting and noise. Do not move, remove, restyle, or redraw anything outside the added stack and its shadow.
 ```
 
 ### 물체 층 (선택)
@@ -408,7 +433,7 @@ AI Studio(`gen-01-ais`)와 Gemini 웹(`gen-02-web`)에서 B01, E01을 뽑고, �
 
 ### 1단계: 연습용 편집 시험 (2026-12-21)
 
-`gen-01-ais/before.jpg`에 E02–E12를 하나씩 돌렸다. 기준 사진을 올린 대화 하나에서 첫 메시지의 글만 바꿔 다시 돌리는 방식이다('순서' 2번). 다시 뽑은 편집은 없고, E03의 첫 시도는 응답 오류로 결과가 나오지 않아 같은 지시로 다시 돌렸다. E12가 지시와 달라 E12b로 고쳐 한 장을 더 뽑았다. 사진마다의 기록은 [generation-log.csv](generation-log.csv)에 있다.
+`gen-01-ais/before.jpg`에 E02–E13을 하나씩 돌렸다. 기준 사진을 올린 대화 하나에서 첫 메시지의 글만 바꿔 다시 돌리는 방식이다('순서' 2번). 다시 뽑은 편집은 없고, E03의 첫 시도는 응답 오류로 결과가 나오지 않아 같은 지시로 다시 돌렸다. E12가 지시와 달라 E12b로 고쳐 한 장을 더 뽑았다. 사진마다의 기록은 [generation-log.csv](generation-log.csv)에 있다.
 
 재는 법은 첫 시험과 같다. 도구는 `zonecheck/evalkit/gendiff.py`다(`uv run python -m zonecheck.evalkit.gendiff data/scenes/gen-01-ais`).
 
@@ -426,8 +451,10 @@ AI Studio(`gen-01-ais`)와 Gemini 웹(`gen-02-web`)에서 B01, E01을 뽑고, �
 | E11 | 1.9 / 8 / 46 | 12.1% | 맞음 |
 | E12 | 1.7 / 7 / 27 | 26.8% | 다름. 더미가 통로의 오른쪽 선 위에 놓였고 그 선의 앞쪽 부분이 지워졌다 |
 | E12b | 1.8 / 7 / 33 | 21.1% | 테이프는 남았다. 더미 바닥이 선 바로 옆에 붙었고 화면에서 통로를 가리는 부분이 작다 |
+| E12c | 1.8 / 7 / 42 | 22.5% | 다름. 더미가 E12b와 거의 같은 자리에 더 높게 섰고, 아래쪽이 통로 오른쪽 선에 걸쳤다. 화면 아래 끝으로 당겨지지 않았다 |
+| E13 | 1.7 / 7 / 41 | 20.5% | 맞음. 더미 바닥은 대차 칸의 카메라 쪽 바닥에 있고, 화면에서 칸의 앞쪽 절반과 대차의 짐판을 가린다 |
 
 - 흔들림: 편집마다 문맥을 비운 이 방식에서 바뀐 곳 밖의 차이는 평균 1.6–2.0, 99% 6–8이다. 첫 시험의 같은 서비스 한 단계 편집(1.3–1.5 / 6–7)과 비슷하고, 한 대화에서 이어 편집했을 때처럼 쌓이지 않는다. 최대값의 일부는 바뀐 영역 상자 밖으로 번진 그림자에서 온다.
-- 지시문을 고친 것은 E12 하나다(E12b). 평가용 장면에는 E12 대신 E12b를 쓴다. E12b의 더미도 선에 가깝게 놓였지만 테이프를 지우지 않아 더 고치지 않았다. E03과 E07도 정도만 달라 고치지 않았다. (세 가지 모두 AI가 정했고 저장소 주인이 확인하지 않았다)
+- 지시문을 고친 것은 E12다. E12b는 테이프를 지우지 않았지만 화면에서 통로를 가리는 부분이 작아 E12c로 한 번 더 고쳤다(저장소 주인이 요청). E12c는 나아지지 않았고, 이 배치에서는 통로를 화면에서만 가리기가 기하적으로 어렵다는 것을 알았다. 그래서 평가용에는 E12b를 쓰고, 대차 칸을 가리는 E13을 더했다(AI가 제안하고 저장소 주인이 받아들임). 통로를 화면에서만 가린 사진은 코드로 그린 합성 장면에만 있다(A-06). 묶음 1의 평가용 장면도 통로가 화면 아래 끝에서 시작하는 같은 배치라 구도는 바꾸지 않았다. E03과 E07은 정도만 달라 고치지 않았다(AI가 정했고 저장소 주인이 확인하지 않았다).
 - 손대지 않은 구역의 차이는 재지 못했다. 구역을 그린 `scene.json`이 아직 없다.
 - 첫 시험 때 받은 파일에는 JFIF 300 DPI 표기가 있고 이번에 받은 파일에는 없다. 화소 크기와 압축 표의 첫 계수는 같다.
