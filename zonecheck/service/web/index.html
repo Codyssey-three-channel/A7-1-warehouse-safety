@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>구역 점검 · API 확인용 임시 화면</title>
+<style>
+  body { font-family: system-ui, "Malgun Gothic", sans-serif; margin: 1.5rem; color: #222; }
+  h1 { font-size: 1.2rem; }
+  .row { display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: flex-start; }
+  table { border-collapse: collapse; }
+  td, th { border: 1px solid #ccc; padding: .3rem .6rem; text-align: left; font-size: .9rem; }
+  img { max-width: 480px; border: 1px solid #ccc; }
+  pre { background: #f5f5f5; padding: 1rem; overflow: auto; max-height: 60vh; font-size: .8rem; }
+  .note { color: #666; font-size: .85rem; }
+  .warn { color: #a40; }
+</style>
+</head>
+<body>
+<h1>구역 점검 · API 확인용 임시 화면</h1>
+<p class="note">서버의 API가 살아 있는지 보여 주는 쪽입니다. 정식 화면이 이 파일을 대신합니다. 2초마다 <code>/api/state</code>를 다시 읽습니다.</p>
+<p id="summary">읽는 중…</p>
+<p id="warn" class="warn"></p>
+<div class="row">
+  <div>
+    <table id="zones"><thead><tr><th>구역</th><th>종류</th><th>중요도</th><th>지금 값</th><th>촬영 시각</th><th>열린 사건</th></tr></thead><tbody></tbody></table>
+  </div>
+  <div><img id="latest" alt="가장 최근 사진" hidden></div>
+</div>
+<h2 style="font-size:1rem">/api/state</h2>
+<pre id="raw"></pre>
+<script>
+"use strict";
+let lastPhoto = null;
+
+function cell(text) {
+  const td = document.createElement("td");
+  td.textContent = text == null ? "" : String(text);
+  return td;
+}
+
+async function refresh() {
+  let state;
+  try {
+    const res = await fetch("/api/state", { cache: "no-store" });
+    state = await res.json();
+  } catch (error) {
+    document.getElementById("summary").textContent = "서버에 닿지 않습니다: " + error;
+    return;
+  }
+  const loop = state.loop;
+  document.getElementById("summary").textContent =
+    "지금 " + state.now + " · 점검 루프 " + (loop.running ? "도는 중" : "멈춤") +
+    " · 입력: " + loop.source.label + " · 마지막 사진: " + (loop.last_captured_at || "없음") +
+    " · 안 본 알림 " + state.unseen_notices + "건" + (state.locked ? " · 등록 잠김" : "");
+  const warn = [];
+  if (loop.not_ready_message) warn.push(loop.not_ready_message);
+  if (loop.suggest_rebaseline.active) warn.push(loop.suggest_rebaseline.message);
+  document.getElementById("warn").textContent = warn.join(" ");
+
+  const body = document.querySelector("#zones tbody");
+  body.replaceChildren();
+  for (const z of state.zones) {
+    const tr = document.createElement("tr");
+    const latest = z.latest;
+    const value = latest ? latest.label + (latest.reason_label ? " (" + latest.reason_label + ")" : "") : "아직 점검 전";
+    const events = z.open_events.map((e) => e.state_label + " · " + e.value_label).join(", ");
+    tr.append(cell(z.name), cell(z.kind_label), cell(z.importance_label), cell(value), cell(latest && latest.captured_at), cell(events));
+    body.append(tr);
+  }
+
+  const photo = loop.latest_photo;
+  const img = document.getElementById("latest");
+  if (photo && photo.captured_at !== lastPhoto) {
+    lastPhoto = photo.captured_at;
+    img.src = "/api/photos/latest?t=" + encodeURIComponent(photo.captured_at);
+    img.hidden = false;
+  }
+  document.getElementById("raw").textContent = JSON.stringify(state, null, 2);
+}
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
