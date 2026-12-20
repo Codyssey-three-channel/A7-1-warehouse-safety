@@ -290,6 +290,10 @@ class EventTracker:
             ev.history.append((ev.closed_at, Value.NORMAL))  # 닫혔던 틈을 기록에 남긴다
         ev.closed_at = None
         ev.state = EventState.NEEDS_CHECK if ev.notified_at is not None else EventState.WATCHING
+        if ev.notified_at is None:
+            # 알리기 전에 '잠깐'으로 닫혔던 사건은 정상 아닌 사진 수를 처음부터 다시 센다. 시간은 처음 열린 때부터 그대로다
+            # (3분 사이에 통로를 두 번 지나간 지게차가 알림이 되지 않게 한다). ref: D-10의 결정 3번
+            ev.abnormal_count = 0
         st.open_ids[kind.value] = eid
         del st.last_closed_ids[kind.value]
         rec.mark("reopened", eid)

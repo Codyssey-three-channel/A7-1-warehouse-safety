@@ -545,10 +545,11 @@ def test_acknowledge_needs_a_notified_event(env):
 
 
 def test_reopened_event_gets_its_own_evidence_kind(env):
-    script = {at(0): Value.OBJECT_PRESENT, at(2): Value.OBJECT_PRESENT}
+    # 이어 붙인 뒤에는 사진 수를 다시 세므로 두 장(2분, 3분)째에 알린다. ref: D-10의 결정 3번
+    script = {at(0): Value.OBJECT_PRESENT, at(2): Value.OBJECT_PRESENT, at(3): Value.OBJECT_PRESENT}
     env.inspector.script = script
-    loop = env.loop(zones=[make_zone()], source=ListSource([frame(0), frame(1), frame(2)]))
-    env.run_to(loop, 2)
+    loop = env.loop(zones=[make_zone()], source=ListSource([frame(0), frame(1), frame(2), frame(3)]))
+    env.run_to(loop, 3)
     (event,) = env.store.list_events()
     kinds = [r.kind for r in env.store.list_evidence(event.id)][::2]
     assert kinds == [EVIDENCE_OPENED, EVIDENCE_CLOSED, EVIDENCE_REOPENED, EVIDENCE_NOTIFIED]

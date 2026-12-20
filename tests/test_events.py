@@ -197,13 +197,22 @@ def test_reopen_outside_merge_window_opens_new_event():
     assert tr.event(old).state is EventState.RESOLVED
 
 
-def test_reopened_brief_event_keeps_photo_count_and_start_time():
-    """해석: '잠깐'으로 닫힌 사건도 이어 붙이면 사진 수와 처음 시각이 이어진다.
-    그래서 허용 시간 0인 구역에서 3분 안에 지나간 사람 둘은 알림이 된다."""
+def test_reopened_brief_event_recounts_photos_but_keeps_start_time():
+    """'잠깐'으로 닫힌 사건을 이어 붙이면 정상 아닌 사진 수는 처음부터 다시 세고, 처음 시각은 그대로 둔다(주인, 2026-12-21).
+    그래서 허용 시간 0인 구역에서 3분 안에 지나간 사람 둘은 알림이 되지 않고, 이어서 한 장 더 보이면 알린다."""
     tr = tracker(EXIT)
-    ch = feed(tr, EXIT, [(0, OBJ), (1, OK), (3, OBJ)])
-    assert ch[2].reopened and ch[2].reopened[0].abnormal_count == 2
-    assert [(n.kind, n.at) for n in ch[2].notices] == [(NoticeKind.FIRST, m(3))]
+    ch = feed(tr, EXIT, [(0, OBJ), (1, OK), (3, OBJ), (4, OBJ)])
+    assert ch[2].reopened and ch[2].reopened[0].abnormal_count == 1 and ch[2].notices == []
+    ev = tr.event("exit#1")
+    assert ev.opened_at == m(0) and ev.abnormal_count == 2
+    assert [(n.kind, n.at) for n in ch[3].notices] == [(NoticeKind.FIRST, m(4))]
+
+
+def test_reopened_notified_event_is_not_recounted():
+    """이미 알린 사건은 이어 붙여도 다시 알리지 않는다. 사진 수는 그대로 이어 간다."""
+    tr = tracker(EXIT)
+    ch = feed(tr, EXIT, [(0, OBJ), (1, OBJ), (2, OK), (3, OBJ)])
+    assert ch[1].notices and ch[3].reopened[0].abnormal_count == 3 and ch[3].notices == []
 
 
 def test_flicker_inside_long_event_does_not_restart_grace():
@@ -443,6 +452,7 @@ def test_export_and_restore_then_continue():
     assert back.to_dict() == tr.to_dict()
     # 되살린 쪽에서 이어 붙이기, 순서 확인, 다음 id가 그대로 동작한다
     assert back.observe(obs(AISLE, 10, OBJ)).reopened[0].id == "aisle#1"
+    back.observe(obs(AISLE, 15, OBJ))  # 이어 붙인 뒤 두 번째 장
     assert back.observe(obs(EXIT, 1, OK)).ignored
     later = back.tick(m(200)).notices
     assert [n.event_id for n in later if n.zone_id == EXIT.id] == []  # 확인함이 남아 있다
@@ -551,13 +561,13 @@ def test_day_scenario_matches_event_check_table():
     tr, changes = _run_day()
     got = _day_metrics(tr, changes)
     assert got["caught"] == [("exit", 400), ("exit", 450), ("aisle", 60), ("ext", 180), ("cart", 60)]
-    # 헛알림 1: 3분 안에 지나간 두 사람이 '잠깐' 사건의 이어 붙이기로 사진 두 장이 되었다(해석한 곳)
-    assert got["false_alarms"] == [("exit#4", m(300))]
+    # 3분 안에 지나간 두 사람은 '잠깐' 사건에 이어 붙지만 사진 수를 다시 세므로 알림이 되지 않는다(주인, 2026-12-21)
+    assert got["false_alarms"] == []
     assert got["split"] == []  # 팔레트 사이의 잘못 본 정상 한 장은 이어 붙여 쪼개지지 않았다
     # 두 번째 상자는 두 번째 장을 판정하지 못해 점검 한 번(1분) 늦었다
     assert got["delay_min"] == {("exit", 400): 0, ("exit", 450): 1, ("aisle", 60): 0, ("ext", 180): 0, ("cart", 60): 0}
-    # 첫 알림: 비상구 4(헛알림 1, 볼 수 없음 1 포함), 통로 1, 소화기 1, 대차 1. 다시 알림: 소화기 1
-    assert got["first_notices"] == 7
+    # 첫 알림: 비상구 3(볼 수 없음 1 포함), 통로 1, 소화기 1, 대차 1. 다시 알림: 소화기 1
+    assert got["first_notices"] == 6
     assert got["repeat_notices"] == 1
     assert got["open_at_end"] == 0  # 입력 없이 모두 닫혔다
     assert [z for z, _ in got["no_photo"]] == ["ext"]
