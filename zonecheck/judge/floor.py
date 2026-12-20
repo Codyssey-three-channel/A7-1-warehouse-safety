@@ -26,7 +26,7 @@ import cv2
 import numpy as np
 
 from zonecheck.core.geometry import polygon_area, polygon_mask, signed_distance
-from zonecheck.core.types import UnseenReason, Value, Zone, ZoneKind
+from zonecheck.core.types import Importance, UnseenReason, Value, Zone, ZoneKind
 from zonecheck.judge.base import Change, Question, Verdict
 from zonecheck.judge.params import FloorParams, ScreenParams, SeatParams
 
@@ -224,6 +224,13 @@ def _is_occupied_seat(zone: Zone) -> bool:
     return zone.kind is ZoneKind.HOME and zone.baseline_occupied
 
 
+def _reseated_is_normal(zone: Zone, seat: SeatParams) -> bool:
+    """달라졌지만 비지도 선을 넘지도 않은 지정석을 정상으로 읽는가. 중요 구역은 따로 정한다. ref: D-08의 결정 3번"""
+    if zone.importance is Importance.HIGH:
+        return seat.reseated_is_normal and seat.reseated_is_normal_in_high
+    return seat.reseated_is_normal
+
+
 def _unchanged_evidence(zone: Zone) -> dict:
     if _is_occupied_seat(zone):
         return {"branch": "unchanged", "note": "기준 사진과 같다: 물건이 그대로 있다"}
@@ -373,7 +380,7 @@ class BottomEdgeJudge:
                 return still
         blobs, covered, scale = find_blobs(change.mask, zone, self.params)
         if _is_occupied_seat(zone):
-            return self._moved_out(blobs, covered, scale)
+            return self._moved_out(blobs, covered, scale, zone)
         if zone.kind is ZoneKind.HOME:
             return self._over_line(blobs, covered, scale, zone)
         return self._floor_inside(blobs, covered, scale)
@@ -504,7 +511,7 @@ class BottomEdgeJudge:
         evidence = {**base, **_describe(blob, scale), "note": "바닥에 닿은 곳을 찾지 못했다"}
         return Verdict(Value.UNSEEN, UnseenReason.UNDECIDED, None, evidence)
 
-    def _moved_out(self, blobs: list[_Blob], covered: float, scale: float) -> Verdict:
+    def _moved_out(self, blobs: list[_Blob], covered: float, scale: float, zone: Zone) -> Verdict:
         """기준 사진에서 물건이 놓여 있던 지정석이 달라졌고 비지는 않았다: 물건이 선 밖으로 밀려났는가.
 
         달라진 덩어리의 바닥이 선 밖에 충분히 있으면 선 걸침이다. 아니면 옮겨졌는지 다른 것이 놓였는지 가르지 않는다.
@@ -519,7 +526,7 @@ class BottomEdgeJudge:
         evidence = {**base}
         if blobs:
             evidence.update(_describe(max(blobs, key=lambda b: b.overlap), scale))
-        if self.seat.reseated_is_normal:
+        if _reseated_is_normal(zone, self.seat):
             evidence.update(branch="reseated", note="자리에 무언가 있고 선 밖으로 나간 바닥이 없다. 설정에 따라 정상으로 본다")
             return Verdict(Value.NORMAL, None, None, evidence)
         evidence.update(branch="undecided", note="기준 사진의 물건과 다르다. 자리 안에서 옮겨졌는지 다른 것이 놓였는지 가르지 않는다")
@@ -573,7 +580,7 @@ class ScreenJudge:
             evidence["branch"] = "over_line" if spill >= self.params.spill_ratio else "undecided"
         if spill >= self.params.spill_ratio:
             return Verdict(Value.OVER_LINE, None, round(0.5 + 0.5 * spill, 3), evidence)
-        if _is_occupied_seat(zone) and self.seat.reseated_is_normal:
+        if _is_occupied_seat(zone) and _reseated_is_normal(zone, self.seat):
             evidence.update(branch="reseated", note="자리에 무언가 있고 화면에서 구역 밖으로 나가지 않았다. 설정에 따라 정상으로 본다")
             return Verdict(Value.NORMAL, None, None, evidence)
         if _is_occupied_seat(zone):  # 달라졌고 비지 않았는데 밖으로 나가지도 않았다: 가르지 않는다

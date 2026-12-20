@@ -551,6 +551,20 @@ def test_occupied_seat_with_a_different_box_reads_as_reseated():
     assert final.value is Value.NORMAL and final.evidence["branch"] == "reseated"
 
 
+def test_high_importance_seat_leaves_a_reseated_item_undecided():
+    """중요 구역(소화기 자리 등)은 다른 물건으로 바뀐 것을 놓치지 않게 판단을 미룬다. 이어지면 사건 규칙이 알린다."""
+    other = block(300, 140, 360, 205)
+    now = with_block(plain_floor(1), other, RED)
+    high = replace(OCCUPIED_SEAT, importance=Importance.HIGH)
+    for judge, change in ((BottomEdgeJudge(), drawn(ITEM, other)), (ScreenJudge(), drawn(block(290, 155, 370, 210)))):
+        final = judge.judge(with_block(plain_floor(0), ITEM, BLUE), now, high, replace(change, aligned=now), Question.FLOOR_INSIDE)
+        assert (final.value, final.reason) == (Value.UNSEEN, UnseenReason.UNDECIDED)
+    lenient = replace(SeatParams(), reseated_is_normal_in_high=True)
+    final = BottomEdgeJudge(seat=lenient).judge(
+        with_block(plain_floor(0), ITEM, BLUE), now, high, replace(drawn(ITEM, other), aligned=now), Question.FLOOR_INSIDE)
+    assert final.value is Value.NORMAL and final.evidence["branch"] == "reseated"
+
+
 def test_occupied_seat_strict_setting_leaves_a_reseated_item_undecided():
     """설정을 끄면 억지로 답하지 않고 '볼 수 없음(판단 못 함)'으로 두어 담당자가 정리한다."""
     other = block(300, 140, 360, 205)
