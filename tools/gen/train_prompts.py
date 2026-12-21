@@ -5,7 +5,10 @@
 배경에 상관없이 쓰는 편집 지시문(TE1–TE3) 셋을 쓴다. ref: D-08
 
 모든 배경에 탐지 종류 넷(상자, 통, 대차, 팔레트)을 하나 이상 넣고, 정답을 달지 않을 헷갈리는
-물건(쓰레기통, 소화기, 양동이 등)을 섞는다. 사람은 넣지 않는다(D-12).
+물건(쓰레기통, 소화기, 양동이 등)을 섞는다. 홀수 번호 배경(T01, T03, ...)에는 작업자 한두 명, 상자의
+인쇄, 화면 구석의 시각 표시를 넣고 짝수 번호 배경에는 넣지 않는다. 생성된 사람은 실존 인물이 아니고,
+네모를 치지 않으면 탐지 모델이 '사람은 상자가 아니다'를 배운다. 생성기의 표식·로고는 어느 쪽에도 넣지
+않는다(D-08 결정 4번, 저장소 주인이 고름, 2026-12-21).
 
     uv run python tools/gen/train_prompts.py            # runs/gen-train/에 prompts.md, prompts.jsonl
     uv run python tools/gen/train_prompts.py --out <폴더>
@@ -312,9 +315,19 @@ Background: {background}.
 
 Lighting: {lighting}.
 
-No people, no forklifts, no vehicles. No text, no readable labels, no timestamp overlay, no watermark, no logos.
+{people_text}
 
 Natural colors, slight CCTV softness, mild sensor noise."""
+
+WITH_PEOPLE = (
+    "One or two warehouse workers in plain work clothes and safety vests are standing or walking on the open floor, "
+    "fully inside the frame, not hiding most of the objects. The cardboard boxes carry ordinary printed markings "
+    "such as arrows, barcodes and small unreadable shipping labels, with no real brand names. A small CCTV date and "
+    "time overlay in white text sits in the top-left corner. No forklifts, no vehicles. No watermark, no logos."
+)
+WITHOUT_PEOPLE = (
+    "No people, no forklifts, no vehicles. No text, no readable labels, no timestamp overlay, no watermark, no logos."
+)
 
 KEEP = (
     "Keep the same camera position and angle, the same framing and resolution, the same floor, "
@@ -346,7 +359,9 @@ def build() -> list[dict[str, str]]:
     items: list[dict[str, str]] = []
     for i, row in enumerate(ROWS, start=1):
         scene = f"gen-{FIRST_SCENE_NUMBER + i - 1:02d}"
-        items.append({"scene": scene, "file": "before", "prompt_id": f"T{i:02d}", "text": BASE.format(**row)})
+        people_text = WITH_PEOPLE if i % 2 == 1 else WITHOUT_PEOPLE
+        text = BASE.format(**row, people_text=people_text)
+        items.append({"scene": scene, "file": "before", "prompt_id": f"T{i:02d}", "text": text})
         for code, text in EDITS.items():
             items.append({"scene": scene, "file": f"after-{code.lower()}", "prompt_id": code, "text": text})
     return items

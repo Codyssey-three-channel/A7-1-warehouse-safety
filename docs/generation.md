@@ -13,6 +13,9 @@
 | `ais-1` | Google AI Studio, Nano Banana 3(`gemini-nano-banana-3`) | Output format Images only, Aspect ratio 16:9, Resolution 2K, Background Opaque, Thinking level High, Grounding with Google Search 끔, Image search 끔, 시스템 지시문 비움 |
 | `ais-1t` | 같음 | `ais-1`에서 Background만 Transparent (물체 층을 받을 때) |
 | `web-1` | Gemini 웹, Nano Banana 3 | 16:9, 이미지(GIF 아님), 2K. 고를 수 있는 것은 이 셋뿐이다. 오른쪽 아래에 Gemini 표식이 붙어 앞으로는 쓰지 않는다 |
+| `edu-1` | 교육 과정이 지원하는 API, 모델은 기록의 `notes`에 모델 ID로 적는다 | `size` 1536x1024를 먼저 보내고, 거절되면 1024x1024. `response_format` b64_json. 지시문만 보내고 시스템 지시문은 없다. 스크립트는 `tools/gen/edu_images.py` |
+
+교육 과정이 지원하는 API의 이미지 모델 ID [2026-12-21, 교육 과정 화면]: `gpt-image-2`(GPT Image 2), `gpt-image-1.5`, `gpt-image-1-mini`, `imagen-4`(Imagen 4 Standard), `imagen-4-fast`, `imagen-4-ultra`, `gemini-2.5-flash-image`(Gemini 2.5 Flash Image, Nano Banana). 모두 사용 가능, 차감 배수 1이다. Nano Banana 3는 목록에 없다. 이미지 한 장이 토큰을 얼마나 깎는지는 재지 않았다.
 
 저장소 주인이 AI Studio 화면에서 손으로 뽑는다(2026-12-20). 브라우저 자동화로 화면을 조작하는 안은 버렸다. AI Studio의 robots.txt가 작업 화면 경로(`/app`, `/prompts/`)를 일반 봇에 막아 두었고, Google 서비스 약관은 이를 어기는 자동화 접근을 금지한다. API 스크립트는 약관상 깔끔하지만 무료 등급이 Nano Banana 3를 지원하지 않아 쓰지 않았다.
 
