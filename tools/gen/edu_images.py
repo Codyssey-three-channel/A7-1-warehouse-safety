@@ -7,6 +7,7 @@
 
     uv run python tools/gen/edu_images.py --models gpt-image-2 imagen-4 --prompts T01 T02   # 모델 ID는 docs/generation.md
     uv run python tools/gen/edu_images.py --sizes 1536x1024 1024x1024   # 앞 크기가 거절되면 다음 크기
+    uv run python tools/gen/edu_images.py --prompts T06-T25              # 범위로 줄 수 있다
 
 결과는 runs/gen-train/edu/<실행 시각>/<모델>/<지시문>.png 와 같은 폴더의 run.json이다.
 쓸 사진은 키 없이 장면 폴더로 옮긴다. 사진 한 장이 장면 폴더 하나(gen-<배경 번호>-<모델 약어>/before.png)가 되고,
@@ -57,6 +58,15 @@ def load_url() -> str:
     CONFIG.write_text(json.dumps({"image_url": url}), encoding="utf-8")
     print("주소를 runs/edu-api.local.json 에 저장했다(git 밖).")
     return url
+
+
+def expand(ids: list[str]) -> list[str]:
+    """'T06-T25'처럼 쓴 범위를 T06, T07, ..., T25로 푼다."""
+    out = []
+    for i in ids:
+        a, _, b = i.partition("-")
+        out += [f"T{n:02d}" for n in range(int(a[1:]), int(b[1:]) + 1)] if b else [i]
+    return out
 
 
 def load_prompts(ids: list[str]) -> dict[str, str]:
@@ -199,7 +209,7 @@ def main() -> None:
     if unknown:
         raise SystemExit(f"MODEL_CODES에 약어가 없는 모델: {unknown}")
 
-    prompts = load_prompts(args.prompts)
+    prompts = load_prompts(expand(args.prompts))
     url = load_url()
     key = getpass.getpass("교육 과정 API 키(입력이 화면에 보이지 않는다): ").strip()
     if not key:
