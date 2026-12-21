@@ -639,3 +639,5 @@ AI Studio(`gen-01-ais`)와 Gemini 웹(`gen-02-web`)에서 B01, E01을 뽑고, �
 - 차감 토큰은 응답의 `usage`와 교육 과정 화면의 사용량이 같았다. 실패한 요청은 차감되지 않았다.
 - 다시 잰 것(T02 한 장씩): 2048x1152는 Imagen 셋과 `gpt-image-2` 모두 400 `invalid_media_request`로 거절됐다. 1024x1024에서 Imagen 셋(`imagen-4`, `imagen-4-fast`, `imagen-4-ultra`)은 다시 503이었고 `gpt-image-2`는 받았다(17,667토큰). 정해진 크기만 받는 것으로 보이고, Imagen은 크기와 상관없이 교육 과정 쪽에서 실패한다. Imagen은 쓰지 않는다.
 - 저장소 주인의 판정: `gpt-image-2`와 `gemini-2.5-flash-image` 모두 쓸 만하다. 어안 화면도 실제 카메라에 있고, 학습용은 화풍이 다양한 편이 낫다고 봤다. 그래서 배경 25개를 두 모델로 한 장씩 뽑아 50장을 만든다. `gpt-image-1.5`와 `gpt-image-1-mini`는 T01–T05로 품질을 먼저 본다(2026-12-21).
+- 대량 생성: T06–T25를 두 모델로 한 장씩 보내 40장을 모두 받았다. 한 장 토큰은 `gpt-image-2` 13,667, `gemini-2.5-flash-image` 13,000으로 매번 같았고 합계 533,340이다. 시간은 `gpt-image-2` 20–35초, `gemini-2.5-flash-image` 8–12초. 앞의 10장과 합쳐 `gen-10`–`gen-34`에 두 모델씩 50장이다.
+- `gpt-image-1.5`와 `gpt-image-1-mini`는 T01–T05를 1536x1024와 1024x1024로 보내 20번 모두 503 `media_provider_error`였다(0.3–0.6초). Imagen과 같은 실패여서, 교육 과정에서 지금 돌아가는 이미지 모델은 `gpt-image-2`와 `gemini-2.5-flash-image` 둘로 본다.
