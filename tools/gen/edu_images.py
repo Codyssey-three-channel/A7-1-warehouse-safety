@@ -2,6 +2,7 @@
 
 키는 실행할 때마다 묻고(getpass, 화면에 찍히지 않음) 요청 머리에만 넣는다. 파일·기록·화면에 남기지 않는다.
 이미지 생성 주소는 처음 실행할 때 묻고 runs/edu-api.local.json(git 밖)에 둔다. 주소도 기록에 남기지 않는다.
+저장소 주인이 직접 연 PowerShell 창에서 실행한다(AGENTS.md). 에이전트가 화면을 읽는 앱 터미널에서는 돌리지 않는다.
 요청 모양은 교육 과정 화면의 예제를 따른다. 응답의 이미지는 result.images[0].b64_json에 있다. ref: D-08
 
     uv run python tools/gen/edu_images.py --models gpt-image-2 imagen-4 --prompts T01 T02   # 모델 ID는 docs/generation.md
@@ -114,7 +115,8 @@ def call(url: str, key: str, model: str, prompt: str, size: str) -> tuple[int, d
 
 
 def one(url: str, key: str, model: str, pid: str, prompt: str, sizes: list[str], folder: Path) -> list[dict]:
-    """크기를 앞에서부터 시도한다. 4xx로 거절되면 다음 크기로, 그 밖의 실패는 그대로 기록한다."""
+    """크기를 앞에서부터 시도한다. 받으면 멈추고, 실패하면 다음 크기로 간다. 키가 거절되면(401·403) 바로 멈춘다.
+    교육 과정 API는 크기를 받지 않을 때도 503(media_provider_error)을 돌려줄 수 있어 4xx만 보지 않는다."""
     records = []
     for size in sizes:
         t0 = time.monotonic()
@@ -134,7 +136,7 @@ def one(url: str, key: str, model: str, pid: str, prompt: str, sizes: list[str],
             rec["error"] = clean(err, [url, key])
         records.append(rec)
         print(f"  {model:>18} {pid} {size:>9} → {status} {rec.get('image', rec.get('error', ''))[:120]} ({rec['seconds']}초)")
-        if "file" in rec or not (400 <= status < 500):
+        if "file" in rec or status in (401, 403):
             break
     return records
 
