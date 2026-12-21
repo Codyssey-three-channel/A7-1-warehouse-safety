@@ -53,8 +53,29 @@ def load(scene: Path) -> dict:
     return {"format": FORMAT, "classes": CLASSES, "images": {}}
 
 
-def save(scene: Path, data: dict) -> None:
+def save(scene: Path, data: dict, name: str = FILE_NAME) -> None:
     text = json.dumps(data, ensure_ascii=False, indent=1) + "\n"
-    tmp = scene / (FILE_NAME + ".tmp")
+    tmp = scene / (name + ".tmp")
     tmp.write_bytes(text.encode("utf-8"))  # 줄끝을 LF로 둔다
-    tmp.replace(scene / FILE_NAME)
+    tmp.replace(scene / name)
+
+
+# 모델의 예측은 정답과 따로 둔다. 주인이 초안을 고쳐 확정하면 boxes.json의 초안이 사라지므로, 같은 사진을
+# 같은 채점으로 견주려면 예측을 남겨 둬야 한다. 형식은 boxes.json과 같고 status 대신 model을 적는다. ref: D-08
+PRED_PREFIX = "pred."
+
+
+def pred_name(model: str) -> str:
+    """예측 파일 이름. 모델 이름의 '/'는 파일 이름에 쓸 수 없어 '_'로 바꾼다."""
+    return PRED_PREFIX + model.replace("/", "_") + ".json"
+
+
+def load_pred(scene: Path, model: str) -> dict:
+    path = scene / pred_name(model)
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return {"format": FORMAT, "classes": CLASSES, "model": model, "images": {}}
+
+
+def save_pred(scene: Path, data: dict) -> None:
+    save(scene, data, pred_name(data["model"]))

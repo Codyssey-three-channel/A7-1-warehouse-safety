@@ -122,6 +122,7 @@ def main() -> None:
     collected: dict[str, list] = {}
     for scene in args.scenes:
         data = store.load(scene)
+        pred = store.load_pred(scene, tag)
         for photo in store.photos_in(scene):
             entry = data["images"].get(photo.name)
             if not args.dry_run and entry and (entry.get("status") == "confirmed" or not args.redraft):
@@ -133,6 +134,9 @@ def main() -> None:
             if not args.dry_run:
                 data["images"][photo.name] = {"status": "draft", "drafted_by": tag, "boxes": out}
                 store.save(scene, data)
+                # 확정하면 초안이 덮이므로 예측을 따로 남겨 채점에서 견준다
+                pred["images"][photo.name] = {"boxes": out}
+                store.save_pred(scene, pred)
             counts = {c: sum(o["cls"] == c for o in out) for c in store.CLASSES}
             print(f"{scene.name}/{photo.name}: {counts} ({time.time() - t1:.1f}초)", flush=True)
     if args.out:
