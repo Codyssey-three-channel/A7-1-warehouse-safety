@@ -50,7 +50,7 @@
      3. RF-DETR 학습 준비. 변환 코드(`tools/train/coco.py`)와 Kaggle 노트북(`tools/train/kaggle_train.ipynb`)을 만들었다. 변환은 코드 시험과 공개 자료 표본으로 확인했고, 노트북은 Kaggle에서 돌려 보지 않았다. 남은 것: 연습용 배경을 학습용과 검증용으로 나누고, `coco.py scenes`와 `pack`으로 zip을 만들어 Kaggle에 비공개로 올린 뒤 돌린다. 모델 크기(노트북 기본값 medium)와 되풀이 횟수(5)는 AI가 정한 값이다.
      4. 채점 도구를 질문 4·5용으로 넓힌다. 사진 단위의 종류별 놓침·헛잡음·개수 맞음은 `python -m zonecheck.evalkit.detscore`로 된다. 정답은 확정한 사진만 쓰고, 예측은 장면 폴더의 `pred.<모델>.json`이다. Grounding DINO 초안은 확정하면 덮이므로 `gen-01-ais`·`gen-08-ais`의 초안을 예측 파일로 따로 남겼다. 구역 단위(지정석의 '다른 물건', '수량 다름')로 세는 것은 아직이다.
      5. 학습한 모델을 ONNX로 바꿔 판정 자리에 꽂는다.
-     6. 교육 과정 API로 학습용 지시문의 품질을 시험한다. 스크립트는 `tools/gen/edu_images.py`다. 실행할 때마다 키를 묻고(화면에 찍히지 않음) 파일이나 기록에 남기지 않는다. 모델 ID는 [generation.md](generation.md)의 '뽑는 법'에 있다. 판정은 결과를 보고 저장소 주인이 눈으로 한다(2026-12-21 주인이 고름). 사진마다 고정 CCTV처럼 보이면 통과, 네 종류가 알아볼 만한지 보고, 생성기 표식이 있으면 탈락이다.
+     6. 교육 과정 API로 학습용 사진을 뽑는다. 첫 시험을 마쳤고 결과는 [generation.md](generation.md)의 '학습용 지시문의 교육 과정 API 시험'에 있다. `gpt-image-2`와 `gemini-2.5-flash-image`로 배경 25개를 한 장씩 뽑아 50장을 만든다(T01–T05의 10장은 장면 폴더로 옮겼다). `gpt-image-1.5`와 `gpt-image-1-mini`는 품질을 먼저 본다. 처음 계획이었던 시험의 설명은 다음과 같다. 스크립트는 `tools/gen/edu_images.py`다. 실행할 때마다 키를 묻고(화면에 찍히지 않음) 파일이나 기록에 남기지 않는다. 모델 ID는 [generation.md](generation.md)의 '뽑는 법'에 있다. 판정은 결과를 보고 저장소 주인이 눈으로 한다(2026-12-21 주인이 고름). 사진마다 고정 CCTV처럼 보이면 통과, 네 종류가 알아볼 만한지 보고, 생성기 표식이 있으면 탈락이다.
    - 개발 노트북은 Windows 애플리케이션 제어 정책이 PyTorch DLL을 막는다. 학습과 ONNX 변환은 클라우드에서 하고, 노트북에서는 ONNX Runtime만 돌린다([models.md](models.md)의 Grounding DINO 줄).
    - 정답 다는 규칙(무엇을 상자로 보는가)은 `tools/label/boxes.py` 맨 위에 있다. AI 제안이고 주인이 확인하지 않았다.
    - 합성 장면은 대차와 통의 모양, 여러 개가 놓인 자리, 사람을 그리지 못한다. 질문 4·5의 측정은 생성 이미지 장면으로 한다.

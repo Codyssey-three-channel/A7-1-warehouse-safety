@@ -13,7 +13,7 @@
 | `ais-1` | Google AI Studio, Nano Banana 3(`gemini-nano-banana-3`) | Output format Images only, Aspect ratio 16:9, Resolution 2K, Background Opaque, Thinking level High, Grounding with Google Search 끔, Image search 끔, 시스템 지시문 비움 |
 | `ais-1t` | 같음 | `ais-1`에서 Background만 Transparent (물체 층을 받을 때) |
 | `web-1` | Gemini 웹, Nano Banana 3 | 16:9, 이미지(GIF 아님), 2K. 고를 수 있는 것은 이 셋뿐이다. 오른쪽 아래에 Gemini 표식이 붙어 앞으로는 쓰지 않는다 |
-| `edu-1` | 교육 과정이 지원하는 API, 모델은 기록의 `notes`에 모델 ID로 적는다 | `size` 1536x1024를 먼저 보내고, 거절되면 1024x1024. `response_format` b64_json. 지시문만 보내고 시스템 지시문은 없다. 스크립트는 `tools/gen/edu_images.py` |
+| `edu-1` | 교육 과정이 지원하는 API, 모델은 기록의 `model` 칸에 모델 ID로 적는다 | `size` 1536x1024를 먼저 보내고, 거절되면 1024x1024. `response_format` b64_json. 지시문만 보내고 시스템 지시문은 없다. 스크립트는 `tools/gen/edu_images.py` |
 
 교육 과정이 지원하는 API의 이미지 모델 ID [2026-12-21, 교육 과정 화면]: `gpt-image-2`(GPT Image 2), `gpt-image-1.5`, `gpt-image-1-mini`, `imagen-4`(Imagen 4 Standard), `imagen-4-fast`, `imagen-4-ultra`, `gemini-2.5-flash-image`(Gemini 2.5 Flash Image, Nano Banana). 모두 사용 가능, 차감 배수 1이다. Nano Banana 3는 목록에 없다. 이미지 한 장이 토큰을 얼마나 깎는지는 재지 않았다.
 
@@ -42,10 +42,13 @@ data/scenes/gen-<번호>-<서비스>/   번호는 기준 사진마다 하나, �
 - 파일 번호는 편집 지시문의 번호다. 그래서 장면이 달라도 같은 번호는 같은 편집이다.
 - 확장자는 받은 그대로 둔다. 바꾸면 다시 압축된다.
 - 같은 편집을 다시 뽑아 둘 다 남길 때는 `after-05b`처럼 뒤에 글자를 붙인다.
+- 교육 과정 API로 뽑은 학습용 사진은 서비스 자리에 모델 약어를 쓴다: `gen-<배경 번호>-<약어>/before.png`. 약어는 `g2`(gpt-image-2), `g15`(gpt-image-1.5), `g1m`(gpt-image-1-mini), `nb25`(gemini-2.5-flash-image)이고 정본은 `tools/gen/edu_images.py`의 `MODEL_CODES`다. 배경 번호는 지시문 번호를 따른다(T01 → `gen-10`). 그래서 같은 번호의 폴더들은 같은 지시문을 다른 모델로 그린 사진이다. 스크립트의 `--import-run`이 폴더를 만들고 기록 표에 적는다.
+- 학습용과 검증용은 배경 번호로 나눈다. 같은 지시문의 사진은 모델이 달라도 구도가 비슷해, 양쪽에 갈리면 검증 점수가 부풀기 때문이다(AI 제안, 저장소 주인이 받아들임, 2026-12-21).
+- 모델·크기·사람 유무 같은 조건으로 골라 볼 때는 폴더를 나누지 않고 [generation-log.csv](generation-log.csv)를 거른다(저장소 주인이 고름, 2026-12-21).
 
 ### 기록 칸
 
-[generation-log.csv](generation-log.csv)의 칸: `scene` 장면 폴더, `file` 파일 이름, `split` 연습용(dev)·평가용(eval), `settings` 위 설정 코드, `prompt` 지시문 번호(B01, E05, layer), `parent` 편집한 원본 파일, `same_chat` 원본을 뽑은 대화에서 이어 편집했는가(yes/no), `retries` 다시 뽑은 횟수(저장소 주인이 따로 말하지 않으면 0이다, 2026-12-21 주인이 정함), `format` 파일 형식과 크기, `maker` 만든 사람의 GitHub 아이디, `date` 날짜, `notes` 눈에 띈 점.
+[generation-log.csv](generation-log.csv)의 칸: `scene` 장면 폴더, `file` 파일 이름, `split` 연습용(dev)·평가용(eval), `settings` 위 설정 코드, `prompt` 지시문 번호(B01, E05, layer), `parent` 편집한 원본 파일, `same_chat` 원본을 뽑은 대화에서 이어 편집했는가(yes/no), `retries` 다시 뽑은 횟수(저장소 주인이 따로 말하지 않으면 0이다, 2026-12-21 주인이 정함), `format` 파일 형식과 크기, `maker` 만든 사람의 GitHub 아이디, `date` 날짜, `notes` 눈에 띈 점, `model` 모델 ID, `seconds` 한 장을 받는 데 걸린 초, `tokens` 응답이 알려 준 차감 토큰. 마지막 세 칸은 2026-12-21에 더했고, 그 전 줄의 `model`은 설정 코드에서 채웠다.
 
 ### 하지 말 것
 
@@ -634,4 +637,5 @@ AI Studio(`gen-01-ais`)와 Gemini 웹(`gen-02-web`)에서 B01, E01을 뽑고, �
 | `imagen-4-ultra` | 0/5 | — | — | 0 | `imagen-4`와 같다 |
 
 - 차감 토큰은 응답의 `usage`와 교육 과정 화면의 사용량이 같았다. 실패한 요청은 차감되지 않았다.
-- Imagen이 크기 지시를 받지 않아 실패했는지, 제공자 쪽 장애인지는 아직 가리지 못했다. 스크립트는 실패하면 다음 크기로 넘어가도록 고쳤다.
+- 다시 잰 것(T02 한 장씩): 2048x1152는 Imagen 셋과 `gpt-image-2` 모두 400 `invalid_media_request`로 거절됐다. 1024x1024에서 Imagen 셋(`imagen-4`, `imagen-4-fast`, `imagen-4-ultra`)은 다시 503이었고 `gpt-image-2`는 받았다(17,667토큰). 정해진 크기만 받는 것으로 보이고, Imagen은 크기와 상관없이 교육 과정 쪽에서 실패한다. Imagen은 쓰지 않는다.
+- 저장소 주인의 판정: `gpt-image-2`와 `gemini-2.5-flash-image` 모두 쓸 만하다. 어안 화면도 실제 카메라에 있고, 학습용은 화풍이 다양한 편이 낫다고 봤다. 그래서 배경 25개를 두 모델로 한 장씩 뽑아 50장을 만든다. `gpt-image-1.5`와 `gpt-image-1-mini`는 T01–T05로 품질을 먼저 본다(2026-12-21).

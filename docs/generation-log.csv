@@ -1,32 +1,42 @@
-scene,file,split,settings,prompt,parent,same_chat,retries,format,maker,date,notes
-gen-01-ais,before.jpg,dev,ais-1,B01,,,unknown,JPEG 2720x1530,feelosophysics,2026-12-20,PNG를 고를 수 없었다. 오른쪽 첫 통이 칸의 뒤쪽 선에 걸쳐 있다
-gen-01-ais,after-01.jpg,dev,ais-1,E01,before.jpg,yes,0,JPEG 2720x1530,feelosophysics,2026-12-20,상자 둘이 두 선 사이에 있고 선에 닿지 않는다
-gen-01-ais,after-01-08.jpg,dev,ais-1,E08,after-01.jpg,yes,0,JPEG 2720x1530,feelosophysics,2026-12-20,가운데 통이 빠지고 칸의 바닥이 새로 그려졌다
-gen-01-ais,after-01.objects.png,dev,ais-1t,layer,after-01.jpg,no,0,PNG RGBA 2720x1530,feelosophysics,2026-12-20,상자 층. 위치는 맞고 그림자가 없다
-gen-02-web,before.png,dev,web-1,B01,,,unknown,PNG RGBA 2720x1530,feelosophysics,2026-12-20,오른쪽 아래에 Gemini 표식이 있다
-gen-02-web,after-01.png,dev,web-1,E01,before.png,yes,0,PNG RGBA 2720x1530,feelosophysics,2026-12-20,상자 둘이 두 선 사이에 있고 선에 닿지 않는다
-gen-02-web,after-01-08.png,dev,web-1,E08,after-01.png,yes,0,PNG RGBA 2720x1530,feelosophysics,2026-12-20,가운데 통이 빠졌다
-gen-01-ais,after-02.jpg,dev,ais-1,E02,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,밝은 회색 상자 하나가 통로 가운데보다 조금 앞쪽에 있고 두 선에 닿지 않는다. 바닥보다 조금 밝다. 왼쪽으로 그림자가 있다
-gen-01-ais,after-03.jpg,dev,ais-1,E03,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,화면 전체가 어둡고 따뜻해졌다(채널 평균 B 119→85 G 128→105 R 129→118). 물체·테이프 위치는 그대로다(윤곽 겹침 95–97%). 그림자가 길어지지는 않았다. 첫 시도는 응답 오류로 결과가 없었다
-gen-01-ais,after-04.jpg,dev,ais-1,E04,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,대차가 사라지고 가운데 칸이 빈 바닥으로 채워졌다. 테이프는 그대로다
-gen-01-ais,after-05.jpg,dev,ais-1,E05,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,대차가 통로 가운데로 옮겨졌고 가운데 칸은 비었다. 바퀴는 두 선 사이인데 짐판이 화면에서 오른쪽 선을 조금 가린다
-gen-01-ais,after-06.jpg,dev,ais-1,E06,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,대차가 카메라 쪽으로 밀려 앞쪽 바퀴와 짐판 일부가 앞쪽 선 밖에 있다. 손잡이는 칸 안이다
-gen-01-ais,after-07.jpg,dev,ais-1,E07,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,앞쪽 통이 카메라 쪽으로 옮겨져 바닥의 절반보다 많이 칸 밖에 있다(지시는 약 절반). 나머지 두 통은 그대로다
-gen-01-ais,after-09.jpg,dev,ais-1,E09,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,앞쪽 칸에 통이 둘이고 서로 맞닿아 있다. 둘 다 칸 안이다
-gen-01-ais,after-10.jpg,dev,ais-1,E10,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,대차 대신 큰 상자가 가운데 칸 안에 있다. 상자가 화면에서 칸의 뒤쪽 선 일부를 가린다
-gen-01-ais,after-11.jpg,dev,ais-1,E11,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,가운데 통 대신 뚜껑 있는 회색 금속 쓰레기통이 칸 안에 있다
-gen-01-ais,after-12.jpg,dev,ais-1,E12,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,지시와 다름. 팔레트 더미가 통로의 오른쪽 선 위에 놓였고 그 선의 앞쪽 부분이 지워졌다. E12b로 다시 뽑는다
-gen-01-ais,after-08.jpg,dev,ais-1,E08,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,가운데 통이 빠지고 그 칸이 빈 바닥으로 채워졌다. 테이프와 나머지 두 통은 그대로다
-gen-01-ais,after-12b.jpg,dev,ais-1,E12b,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,테이프는 지워지지 않았다. 더미 바닥이 통로의 오른쪽 선 바로 옆에 붙어 있고(30cm 띄우라는 지시보다 가깝다) 화면에서 통로를 가리는 부분은 작다
-gen-01-ais,after-12c.jpg,dev,ais-1,E12c,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,지시와 다름. 더미가 E12b와 거의 같은 자리에 더 높게 섰고 아래쪽이 통로 오른쪽 선에 걸쳤다. 화면에서 통로를 가리는 부분은 여전히 작다. 받은 이름 after-13c.jpg를 고침
-gen-01-ais,after-13.jpg,dev,ais-1,E13,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,더미가 대차 칸의 카메라 쪽 바닥에 섰고 화면에서 칸의 앞쪽 절반과 대차의 짐판을 가린다. 더미 바닥은 칸 밖이고 보이는 테이프는 그대로다
-gen-03-ais,before.jpg,eval,ais-1,B03,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,초록 에폭시 바닥과 형광등. 빨간 대차 하나와 파란 통 셋이 칸 안에 있다. 가장자리의 광각 왜곡이 지시('slight')보다 뚜렷하다
-gen-04-ais,before.jpg,eval,ais-1,B04,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,오른쪽 창으로 든 햇빛이 바닥과 통 칸에 밝은 조각을 만든다. 파란 대차 하나와 검은 철제 통 셋이 칸 안에 있다
-gen-05-ais,before.jpg,eval,ais-1,B05,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,밝은 회색 바닥과 흰 테이프. 회색 대차가 바닥과 색이 비슷하다. 통은 뚜껑을 고리로 조이는 파란 통이다
-gen-06-ais,before.jpg,eval,ais-1,B06,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,어두운 창고와 뚜렷한 술통형 왜곡. 카메라가 지시(2.5m, 약 25도)보다 높고 가파르게 내려다본 화면이다. 뒤쪽 선반 상자에 작은 표가 붙어 있다
-gen-07-ais,before.jpg,eval,ais-1,B07,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,주황 조명과 노랑·검정 줄무늬 테이프. 주황 대차 하나와 흰 통 셋이 칸 안에 있다. 통로 안 뒤쪽에 옅은 흰 칠 자국이 있다
-gen-08-ais,before.jpg,dev,ais-1,B08,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,배치 2. 통로가 화면을 비스듬히 가로지르고 그 앞에 빈 바닥이 있다. 통 세 칸은 왼쪽에서 안쪽으로 늘어서고 대차 칸은 오른쪽에 있다
-gen-09-ais,before.jpg,eval,ais-1,B09,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,배치 2. 통로가 화면을 가로지르고 술통형 왜곡으로 선이 휘었다. 통은 빨간 철제 통이다(지시는 플라스틱)
-gen-08-ais,after-01.jpg,dev,ais-1,E01s,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,상자 둘이 통로 가운데쯤에 나란히 있고 두 선 사이에 있다. 선에 닿지 않는다. 상자 윗부분이 화면에서 통로의 뒤쪽 선을 가린다
-gen-08-ais,after-02.jpg,dev,ais-1,E02s,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,뚜껑 있는 밝은 회색 상자 하나가 통로 안에 있고 두 선에 닿지 않는다. 바닥보다 조금 밝고 푸르다. 통로의 오른쪽 끝 쪽(상자 가운데가 화면 가로의 약 3/4 지점)에 있다. 상자가 화면에서 뒤쪽 선을 가린다
-gen-08-ais,after-12.jpg,dev,ais-1,E12s,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,팔레트 13장 더미가 화면 왼쪽 가운데의 통로 앞 빈 바닥에 섰다. 더미 바닥의 뒤쪽 모서리가 통로 앞쪽 선에서 약 40cm 앞이다. 화면에서 통로의 두 선과 그 사이를 약 500화소 폭으로 가리고 통 칸의 오른쪽 긴 변 일부도 가린다. 보이는 테이프는 그대로다
+scene,file,split,settings,prompt,parent,same_chat,retries,format,maker,date,notes,model,seconds,tokens
+gen-01-ais,before.jpg,dev,ais-1,B01,,,unknown,JPEG 2720x1530,feelosophysics,2026-12-20,PNG를 고를 수 없었다. 오른쪽 첫 통이 칸의 뒤쪽 선에 걸쳐 있다,gemini-nano-banana-3,,
+gen-01-ais,after-01.jpg,dev,ais-1,E01,before.jpg,yes,0,JPEG 2720x1530,feelosophysics,2026-12-20,상자 둘이 두 선 사이에 있고 선에 닿지 않는다,gemini-nano-banana-3,,
+gen-01-ais,after-01-08.jpg,dev,ais-1,E08,after-01.jpg,yes,0,JPEG 2720x1530,feelosophysics,2026-12-20,가운데 통이 빠지고 칸의 바닥이 새로 그려졌다,gemini-nano-banana-3,,
+gen-01-ais,after-01.objects.png,dev,ais-1t,layer,after-01.jpg,no,0,PNG RGBA 2720x1530,feelosophysics,2026-12-20,상자 층. 위치는 맞고 그림자가 없다,gemini-nano-banana-3,,
+gen-02-web,before.png,dev,web-1,B01,,,unknown,PNG RGBA 2720x1530,feelosophysics,2026-12-20,오른쪽 아래에 Gemini 표식이 있다,gemini-nano-banana-3,,
+gen-02-web,after-01.png,dev,web-1,E01,before.png,yes,0,PNG RGBA 2720x1530,feelosophysics,2026-12-20,상자 둘이 두 선 사이에 있고 선에 닿지 않는다,gemini-nano-banana-3,,
+gen-02-web,after-01-08.png,dev,web-1,E08,after-01.png,yes,0,PNG RGBA 2720x1530,feelosophysics,2026-12-20,가운데 통이 빠졌다,gemini-nano-banana-3,,
+gen-01-ais,after-02.jpg,dev,ais-1,E02,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,밝은 회색 상자 하나가 통로 가운데보다 조금 앞쪽에 있고 두 선에 닿지 않는다. 바닥보다 조금 밝다. 왼쪽으로 그림자가 있다,gemini-nano-banana-3,,
+gen-01-ais,after-03.jpg,dev,ais-1,E03,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,화면 전체가 어둡고 따뜻해졌다(채널 평균 B 119→85 G 128→105 R 129→118). 물체·테이프 위치는 그대로다(윤곽 겹침 95–97%). 그림자가 길어지지는 않았다. 첫 시도는 응답 오류로 결과가 없었다,gemini-nano-banana-3,,
+gen-01-ais,after-04.jpg,dev,ais-1,E04,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,대차가 사라지고 가운데 칸이 빈 바닥으로 채워졌다. 테이프는 그대로다,gemini-nano-banana-3,,
+gen-01-ais,after-05.jpg,dev,ais-1,E05,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,대차가 통로 가운데로 옮겨졌고 가운데 칸은 비었다. 바퀴는 두 선 사이인데 짐판이 화면에서 오른쪽 선을 조금 가린다,gemini-nano-banana-3,,
+gen-01-ais,after-06.jpg,dev,ais-1,E06,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,대차가 카메라 쪽으로 밀려 앞쪽 바퀴와 짐판 일부가 앞쪽 선 밖에 있다. 손잡이는 칸 안이다,gemini-nano-banana-3,,
+gen-01-ais,after-07.jpg,dev,ais-1,E07,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,앞쪽 통이 카메라 쪽으로 옮겨져 바닥의 절반보다 많이 칸 밖에 있다(지시는 약 절반). 나머지 두 통은 그대로다,gemini-nano-banana-3,,
+gen-01-ais,after-09.jpg,dev,ais-1,E09,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,앞쪽 칸에 통이 둘이고 서로 맞닿아 있다. 둘 다 칸 안이다,gemini-nano-banana-3,,
+gen-01-ais,after-10.jpg,dev,ais-1,E10,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,대차 대신 큰 상자가 가운데 칸 안에 있다. 상자가 화면에서 칸의 뒤쪽 선 일부를 가린다,gemini-nano-banana-3,,
+gen-01-ais,after-11.jpg,dev,ais-1,E11,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,가운데 통 대신 뚜껑 있는 회색 금속 쓰레기통이 칸 안에 있다,gemini-nano-banana-3,,
+gen-01-ais,after-12.jpg,dev,ais-1,E12,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,지시와 다름. 팔레트 더미가 통로의 오른쪽 선 위에 놓였고 그 선의 앞쪽 부분이 지워졌다. E12b로 다시 뽑는다,gemini-nano-banana-3,,
+gen-01-ais,after-08.jpg,dev,ais-1,E08,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,가운데 통이 빠지고 그 칸이 빈 바닥으로 채워졌다. 테이프와 나머지 두 통은 그대로다,gemini-nano-banana-3,,
+gen-01-ais,after-12b.jpg,dev,ais-1,E12b,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,테이프는 지워지지 않았다. 더미 바닥이 통로의 오른쪽 선 바로 옆에 붙어 있고(30cm 띄우라는 지시보다 가깝다) 화면에서 통로를 가리는 부분은 작다,gemini-nano-banana-3,,
+gen-01-ais,after-12c.jpg,dev,ais-1,E12c,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,지시와 다름. 더미가 E12b와 거의 같은 자리에 더 높게 섰고 아래쪽이 통로 오른쪽 선에 걸쳤다. 화면에서 통로를 가리는 부분은 여전히 작다. 받은 이름 after-13c.jpg를 고침,gemini-nano-banana-3,,
+gen-01-ais,after-13.jpg,dev,ais-1,E13,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,더미가 대차 칸의 카메라 쪽 바닥에 섰고 화면에서 칸의 앞쪽 절반과 대차의 짐판을 가린다. 더미 바닥은 칸 밖이고 보이는 테이프는 그대로다,gemini-nano-banana-3,,
+gen-03-ais,before.jpg,eval,ais-1,B03,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,초록 에폭시 바닥과 형광등. 빨간 대차 하나와 파란 통 셋이 칸 안에 있다. 가장자리의 광각 왜곡이 지시('slight')보다 뚜렷하다,gemini-nano-banana-3,,
+gen-04-ais,before.jpg,eval,ais-1,B04,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,오른쪽 창으로 든 햇빛이 바닥과 통 칸에 밝은 조각을 만든다. 파란 대차 하나와 검은 철제 통 셋이 칸 안에 있다,gemini-nano-banana-3,,
+gen-05-ais,before.jpg,eval,ais-1,B05,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,밝은 회색 바닥과 흰 테이프. 회색 대차가 바닥과 색이 비슷하다. 통은 뚜껑을 고리로 조이는 파란 통이다,gemini-nano-banana-3,,
+gen-06-ais,before.jpg,eval,ais-1,B06,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,어두운 창고와 뚜렷한 술통형 왜곡. 카메라가 지시(2.5m, 약 25도)보다 높고 가파르게 내려다본 화면이다. 뒤쪽 선반 상자에 작은 표가 붙어 있다,gemini-nano-banana-3,,
+gen-07-ais,before.jpg,eval,ais-1,B07,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,주황 조명과 노랑·검정 줄무늬 테이프. 주황 대차 하나와 흰 통 셋이 칸 안에 있다. 통로 안 뒤쪽에 옅은 흰 칠 자국이 있다,gemini-nano-banana-3,,
+gen-08-ais,before.jpg,dev,ais-1,B08,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,배치 2. 통로가 화면을 비스듬히 가로지르고 그 앞에 빈 바닥이 있다. 통 세 칸은 왼쪽에서 안쪽으로 늘어서고 대차 칸은 오른쪽에 있다,gemini-nano-banana-3,,
+gen-09-ais,before.jpg,eval,ais-1,B09,,,0,JPEG 2720x1530,feelosophysics,2026-12-21,배치 2. 통로가 화면을 가로지르고 술통형 왜곡으로 선이 휘었다. 통은 빨간 철제 통이다(지시는 플라스틱),gemini-nano-banana-3,,
+gen-08-ais,after-01.jpg,dev,ais-1,E01s,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,상자 둘이 통로 가운데쯤에 나란히 있고 두 선 사이에 있다. 선에 닿지 않는다. 상자 윗부분이 화면에서 통로의 뒤쪽 선을 가린다,gemini-nano-banana-3,,
+gen-08-ais,after-02.jpg,dev,ais-1,E02s,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,뚜껑 있는 밝은 회색 상자 하나가 통로 안에 있고 두 선에 닿지 않는다. 바닥보다 조금 밝고 푸르다. 통로의 오른쪽 끝 쪽(상자 가운데가 화면 가로의 약 3/4 지점)에 있다. 상자가 화면에서 뒤쪽 선을 가린다,gemini-nano-banana-3,,
+gen-08-ais,after-12.jpg,dev,ais-1,E12s,before.jpg,no,0,JPEG 2720x1530,feelosophysics,2026-12-21,팔레트 13장 더미가 화면 왼쪽 가운데의 통로 앞 빈 바닥에 섰다. 더미 바닥의 뒤쪽 모서리가 통로 앞쪽 선에서 약 40cm 앞이다. 화면에서 통로의 두 선과 그 사이를 약 500화소 폭으로 가리고 통 칸의 오른쪽 긴 변 일부도 가린다. 보이는 테이프는 그대로다,gemini-nano-banana-3,,
+gen-10-nb25,before.png,dev,edu-1,T01,,,0,PNG 1024x1024,feelosophysics,2026-12-21,,gemini-2.5-flash-image,12.2,13000
+gen-11-nb25,before.png,dev,edu-1,T02,,,0,PNG 1024x1024,feelosophysics,2026-12-21,,gemini-2.5-flash-image,10.3,13000
+gen-12-nb25,before.png,dev,edu-1,T03,,,0,PNG 1024x1024,feelosophysics,2026-12-21,,gemini-2.5-flash-image,10.3,13000
+gen-13-nb25,before.png,dev,edu-1,T04,,,0,PNG 1024x1024,feelosophysics,2026-12-21,,gemini-2.5-flash-image,9.3,13000
+gen-14-nb25,before.png,dev,edu-1,T05,,,0,PNG 1024x1024,feelosophysics,2026-12-21,,gemini-2.5-flash-image,9.1,13000
+gen-10-g2,before.png,dev,edu-1,T01,,,0,PNG 1536x1024,feelosophysics,2026-12-21,,gpt-image-2,31.6,13667
+gen-11-g2,before.png,dev,edu-1,T02,,,0,PNG 1536x1024,feelosophysics,2026-12-21,,gpt-image-2,28.2,13667
+gen-12-g2,before.png,dev,edu-1,T03,,,0,PNG 1536x1024,feelosophysics,2026-12-21,,gpt-image-2,30.9,13667
+gen-13-g2,before.png,dev,edu-1,T04,,,0,PNG 1536x1024,feelosophysics,2026-12-21,,gpt-image-2,18.3,13667
+gen-14-g2,before.png,dev,edu-1,T05,,,0,PNG 1536x1024,feelosophysics,2026-12-21,,gpt-image-2,31.0,13667

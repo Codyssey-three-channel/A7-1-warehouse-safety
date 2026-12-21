@@ -9,6 +9,10 @@
     uv run python tools/gen/edu_images.py --sizes 1536x1024 1024x1024   # 앞 크기가 거절되면 다음 크기
 
 결과는 runs/gen-train/edu/<실행 시각>/<모델>/<지시문>.png 와 같은 폴더의 run.json이다.
+쓸 사진은 키 없이 장면 폴더로 옮긴다. 사진 한 장이 장면 폴더 하나(gen-<배경 번호>-<모델 약어>/before.png)가 되고,
+docs/generation-log.csv에 한 줄씩 적힌다. 배경 번호는 지시문 번호를 따른다(T01 → gen-10). 이미 있는 폴더는 건너뛴다.
+
+    uv run python tools/gen/edu_images.py --import-run runs/gen-train/edu/<실행 시각>
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ from __future__ import annotations
 import argparse
 import base64
 import concurrent.futures as cf
+import csv
 import getpass
 import json
 import struct
@@ -31,6 +36,15 @@ CONFIG = ROOT / "runs" / "edu-api.local.json"
 PROMPTS = ROOT / "runs" / "gen-train" / "prompts.jsonl"
 OUT = ROOT / "runs" / "gen-train" / "edu"
 TIMEOUT = 300
+SCENES = ROOT / "data" / "scenes"
+LOG = ROOT / "docs" / "generation-log.csv"
+FIRST_SCENE_NUMBER = 10  # tools/gen/train_prompts.py와 같아야 한다
+MAKER = "feelosophysics"  # 저장소 주인이 실행한다
+# 장면 폴더 이름 끝의 모델 약어. 새 모델을 쓰기 전에 여기와 docs/generation.md에 더한다
+MODEL_CODES = {
+    "gpt-image-2": "g2", "gpt-image-1.5": "g15", "gpt-image-1-mini": "g1m",
+    "gemini-2.5-flash-image": "nb25", "imagen-4": "im4", "imagen-4-fast": "im4f", "imagen-4-ultra": "im4u",
+}
 
 
 def load_url() -> str:
@@ -141,13 +155,49 @@ def one(url: str, key: str, model: str, pid: str, prompt: str, sizes: list[str],
     return records
 
 
+def import_run(run: Path) -> None:
+    """실행 기록에서 받은 사진을 장면 폴더로 옮기고 기록 표에 적는다. API를 부르지 않는다."""
+    meta = json.loads((run / "run.json").read_text(encoding="utf-8"))
+    with LOG.open(encoding="utf-8", newline="") as f:
+        header = next(csv.reader(f))
+    date = datetime.strptime(meta["started"][:8], "%Y%m%d").strftime("%Y-%m-%d")
+    rows, skipped = [], []
+    for r in meta["records"]:
+        if "file" not in r:
+            continue
+        number = FIRST_SCENE_NUMBER + int(r["prompt"][1:]) - 1
+        scene = SCENES / f"gen-{number:02d}-{MODEL_CODES[r['model']]}"
+        src = ROOT / r["file"]
+        if scene.exists():
+            skipped.append(scene.name)
+            continue
+        scene.mkdir(parents=True)
+        dst = scene / f"before{src.suffix}"
+        dst.write_bytes(src.read_bytes())
+        usage = (r.get("response") or {}).get("result", {}).get("usage", {})
+        row = {"scene": scene.name, "file": dst.name, "split": "dev", "settings": "edu-1", "prompt": r["prompt"],
+               "parent": "", "same_chat": "", "retries": "0", "format": r["image"], "maker": MAKER, "date": date,
+               "notes": "", "model": r["model"], "seconds": str(r["seconds"]),
+               "tokens": str(usage.get("totalTokens", ""))}
+        rows.append([row[h] for h in header])
+    with LOG.open("a", encoding="utf-8", newline="") as f:
+        csv.writer(f, lineterminator="\n").writerows(rows)
+    print(f"장면 폴더 {len(rows)}개를 만들고 기록 표에 적었다.", f"이미 있어 건너뜀: {skipped}" if skipped else "")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--models", nargs="+", default=["imagen-4", "imagen-4-ultra", "gpt-image-2", "gemini-2.5-flash-image"])
     ap.add_argument("--prompts", nargs="+", default=["T01", "T02", "T03", "T04", "T05"])
     ap.add_argument("--sizes", nargs="+", default=["1536x1024", "1024x1024"])
     ap.add_argument("--workers", type=int, default=3, help="동시에 보내는 요청 수")
+    ap.add_argument("--import-run", type=Path, help="이 실행 기록의 사진을 장면 폴더로 옮긴다(API를 부르지 않음)")
     args = ap.parse_args()
+    if args.import_run:
+        return import_run(args.import_run)
+    unknown = [m for m in args.models if m not in MODEL_CODES]
+    if unknown:
+        raise SystemExit(f"MODEL_CODES에 약어가 없는 모델: {unknown}")
 
     prompts = load_prompts(args.prompts)
     url = load_url()
