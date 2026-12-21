@@ -2,6 +2,8 @@
 
 # A7-1 · 현장 안전선 CV 점검 시스템
 
+[초기화 후 복구 · Windows 데모 실행 · 데이터 재개](docs/recovery.md)
+
 **AI 가중치나 실장비 없이도 E2E 검증이 먼저 돌아가고, 모든 변경·배포·LLM 호출이 결재와 보안 가드를 거치는 온프레미스 안전선 점검 플랫폼 (MVP v1.4)**
 
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](backend/requirements.txt)
