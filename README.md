@@ -7,8 +7,8 @@
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](backend/requirements.txt)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)](backend/app/)
 [![React](https://img.shields.io/badge/React%20%2B%20TS-Frontend%201.4.0-61DAFB?logo=react&logoColor=black)](frontend/package.json)
-[![Tests](https://img.shields.io/badge/tests-117%20passed-3fb950)](#-검증)
-[![CI](https://img.shields.io/badge/CI-3%2F3%20pass-3fb950)](.github/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-119%20local-3fb950)](#-검증)
+[![CI](https://github.com/Codyssey-three-channel/A7-1-Kim_giyeop/actions/workflows/ci.yml/badge.svg)](https://github.com/Codyssey-three-channel/A7-1-Kim_giyeop/actions/workflows/ci.yml)
 [![Alembic](https://img.shields.io/badge/Alembic-4%20revisions-58a6ff)](backend/alembic/versions/)
 [![LLM%20Gold](https://img.shields.io/badge/LLM%20gold%20set-100%20cases-8957e5)](scripts/bench/llm_gold_v1.jsonl)
 [![Docs](https://img.shields.io/badge/docs-23개-58a6ff)](docs/)
@@ -37,7 +37,7 @@
 
 | 난점 | 수치 · 제약 | 설계 대응 |
 |---|---|---|
-| **외부 데이터 미확보** | AI-Hub `510` (`522.61 GB`) 승인·다운로드 대기 | `Mock ↔ Real` 어댑터 완전 분리, `production`에서 조용한 폴백 **fail-fast 차단** |
+| **학습 데이터 준비** | AI-Hub 510 라벨 39,083건 선별, 검증 이미지 4,840장 확인 | [선별 결과와 학습 재개 절차](docs/training_handoff.md) · 실제 학습 및 현장 평가는 보류 |
 | **폐쇄망 보안** | 외부 LLM/클라우드 전송 **`0 bytes`** | 로컬 `Ollama` + `ai_net` egress 차단 + DB `app_rw`/`llm_ro` 권한 분리 |
 | **오탐 · 과알림 피로** | 경계 걸침·잠깐 가림·저조도 | `ALERT_OPEN → POST_ACTION_PENDING → RESOLVED`, `CAUTION`만 자동 종결 선택 |
 | **실제 현장 변경 통제** | 임계값·모델 무단 교체 사고 위험 | `F-15` **`4-eyes` 전자결재** + `ZoneRule` 낙관적 락 + 직전 2버전 롤백 보관 |
@@ -96,7 +96,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 | `backend/alembic/versions/` | 4개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` |
 | `backend/tests/` | 12개 파일 · **86 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
 | `frontend/src/` | 19개 TS/TSX · **13 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
-| `scripts/dataset/` | 파이프라인 + **10 passed** | AI-Hub `510` / Roboflow 매핑·병합·`test` 혼입 검증 |
+| `scripts/dataset/` | 파이프라인 + **12 passed** | AI-Hub `510` / Roboflow 매핑·병합·`test` 혼입 검증 |
 | `scripts/training/` | 학습/변환/게이트 + **4 passed** | `train_yolo.py`(`freeze` 지원), `export_onnx.py`, `eval_on_q40.py` |
 | `scripts/bench/` | 벤치/골드셋 + **4 passed** | `llm_gold_v1.jsonl` (`100건`), `eval_llm_json.py`, `benchmark_inference.py` |
 | `scripts/ops/` | 운영 도구 | `preflight_check.py`, `backup_restore.sh` |
@@ -115,14 +115,14 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 <td width="25%" align="center">
 
 **자동 검증 테스트**
-### 117 passed
-<sub>Backend 86 · FE 13 · Bench/Data/Train 18</sub>
+### 119 passed
+<sub>Backend 86 · FE 13 · Bench/Data/Train 20</sub>
 
 </td>
 <td width="25%" align="center">
 
 **GitHub Actions CI**
-### 3 / 3 pass
+### [실행 결과 확인](https://github.com/Codyssey-three-channel/A7-1-Kim_giyeop/actions/workflows/ci.yml)
 <sub>backend · frontend · gitleaks MIT</sub>
 
 </td>
@@ -153,7 +153,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 |---|---|---|
 | Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **86 passed** |
 | Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **13 passed** · 0 error |
-| Dataset 파이프라인 | `.venv/bin/python -m unittest scripts/dataset/test_dataset_pipeline.py -v` | **10 passed** |
+| Dataset 파이프라인 | `.venv/bin/python -m unittest scripts/dataset/test_dataset_pipeline.py -v` | **12 passed** |
 | 학습 · 승격 게이트 | `.venv/bin/python -m unittest scripts/training/test_training_pipeline.py -v` | **4 passed** |
 | LLM 골드셋 무결성 · 스코어러 | `python3 scripts/bench/eval_llm_json.py --validate-only && .venv/bin/python -m unittest scripts/bench/test_eval_llm_json.py -v` | **100건 valid · 4 passed** |
 | LLM Mock 기준선 | `PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode mock` | parse `1.0` · block `1.0` · table `0.90` · filter `0.16` |
@@ -203,7 +203,7 @@ PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode ollama
 
 | 항목 | 현재 상태 | 다음 조치 |
 |---|---|---|
-| **AI-Hub `510` (522.61 GB)** | 국내 IP·승인 미완료 | `run_aihub_510_pipeline.sh list` → 선택 다운로드 (`UC-04` 미존재 확인 반영) |
+| **AI-Hub `510` (522.61 GB)** | 승인 계정으로 라벨 선별 확인 | [원본 수신 및 분할 검증](docs/training_handoff.md) · 각 사용자는 본인 이용 승인 필요 |
 | **Roboflow 4종** | CC BY 4.0 확인(`projet-3a` v3 / `jerrycans` v2) | `z5atr`/`cart-detection` 버전 확정 후 병합 |
 | **`Q40` 실촬영 `test v1.0`** | 미촬영 | [촬영 가이드](docs/q40_test_capture_guide.md) 기준 확보 후 Stage 0~4 실행 |
 | **`qwen3:4b` vs `gemma3:4b`** | 스키마·코드·평가셋 반영 완료, 실측 대기 | Tier 1 GPU 서버에서 `eval_llm_json.py --mode ollama` 비교 |

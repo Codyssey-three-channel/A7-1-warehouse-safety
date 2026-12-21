@@ -6,6 +6,8 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import tarfile
+import zipfile
 import sys
 import tempfile
 import unittest
@@ -17,6 +19,63 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import download_datasets  # noqa: E402
 import remap_and_merge  # noqa: E402
 import validate_splits  # noqa: E402
+import aihub_labels
+import aihub_selected
+import prepare_selected
+
+
+class SelectedArchiveTests(unittest.TestCase):
+    @staticmethod
+    def bundle(name, files):
+        blob = io.BytesIO()
+        with zipfile.ZipFile(blob, "w") as z:
+            for path, content in files.items():
+                z.writestr(path, content)
+        stream = io.BytesIO()
+        with tarfile.open(fileobj=stream, mode="w") as tar:
+            for offset, content in [(32, blob.getvalue()[32:]), (0, blob.getvalue()[:32])]:
+                header = tarfile.TarInfo(name + ".zip.part" + str(offset))
+                header.size = len(content)
+                tar.addfile(header, io.BytesIO(content))
+        stream.seek(0)
+        return stream
+
+    def test_selected_labels_and_images_keep_only_matching_ids(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            report = root / "report"
+            docs = {}
+            for code in ["UC-18", "UC-09"]:
+                docs[code + ".json"] = json.dumps({
+                    "Raw data Info.": {"situation_ID": code, "resolution": [20, 20], "location_ID": "G02"},
+                    "Source data Info.": {"source_data_ID": code},
+                    "Learning data info.": {"annotation": []},
+                })
+            archive = root / "labels.tar"
+            archive.write_bytes(self.bundle("VL_11_fire", docs).read())
+            aihub_labels.scan(archive, report)
+            jpeg = io.BytesIO()
+            Image.new("RGB", (20, 20)).save(jpeg, "JPEG")
+            images = self.bundle("VS_11_fire", {"UC-18.jpg": jpeg.getvalue(), "UC-09.jpg": b"ignored"})
+            row = ["VL_11", "VS_11", "62680"]
+            with mock.patch.object(aihub_selected, "open_bundle", return_value=images) as request:
+                aihub_selected.fetch(report, row, "test")
+                aihub_selected.fetch(report, row, "test")
+                request.assert_called_once()
+            with zipfile.ZipFile(report / "VS_11.zip") as z:
+                self.assertEqual(z.namelist(), ["UC-18/UC-18.jpg"])
+            records = io.StringIO()
+            with mock.patch.object(prepare_selected, "OUT", root), mock.patch.dict(
+                prepare_selected.EXPECTED, {"VS_11": 1}
+            ):
+                prepare_selected.convert(report, "VS_11", [], {}, set(), records)
+            self.assertEqual(json.loads(records.getvalue())["split"], "val")
+            self.assertEqual((root / "val/labels/UC-18.txt").read_bytes(), b"")
+
+    def test_invalid_filekey_cannot_start_download(self):
+        with self.assertRaises(ValueError):
+            aihub_selected.fetch(Path("."), ["VL_11", "VS_11", "62638"], "test")
 
 
 def _write_fake_image(path: Path, payload: bytes) -> None:
