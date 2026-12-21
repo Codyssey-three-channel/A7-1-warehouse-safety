@@ -9,15 +9,15 @@ dependencies = [
     "fastapi==0.168.3",
     "uvicorn==0.58.0",
     "sqlalchemy==2.1.10",
+    "onnxruntime==1.23.2",
 ]
 
 [dependency-groups]
 dev = ["pytest==9.2.0", "httpx==0.29.0"]
-# 정답 초안(Grounding DINO)과 모델 변환용. 개발 PC(Windows)에만 깐다: `uv sync --group label`. ref: D-08, D-12
+# 정답 초안(Grounding DINO ONNX판)의 전처리용. 개발 PC(Windows)에만 깐다: `uv run --group label ...`.
+# PyTorch는 개발 PC의 Windows 애플리케이션 제어 정책이 DLL을 막아 넣지 않는다. 학습과 변환은 클라우드 GPU에서 한다. ref: D-08, D-12
 label = [
     "pillow==13.0.0 ; sys_platform == 'win32'",
-    "torch==2.16.0 ; sys_platform == 'win32'",
-    "torchvision==0.29.2 ; sys_platform == 'win32'",
     "transformers==5.27.1 ; sys_platform == 'win32'",
 ]
 

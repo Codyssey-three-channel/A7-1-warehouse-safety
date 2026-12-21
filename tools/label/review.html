@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>상자 정답 확인</title>
+<style>
+  :root { --bg:#f6f6f4; --line:#d8d8d2; --ink:#222; --muted:#777; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui, sans-serif; color:var(--ink); background:var(--bg); display:flex; height:100vh; }
+  #side { width:250px; border-right:1px solid var(--line); overflow:auto; padding:10px; background:#fff; }
+  #side h2 { font-size:13px; margin:12px 0 6px; color:var(--muted); font-weight:600; }
+  #side select { width:100%; padding:4px; }
+  .photo { padding:4px 6px; border-radius:4px; cursor:pointer; display:flex; justify-content:space-between; gap:6px; }
+  .photo:hover { background:#eee; }
+  .photo.cur { background:#222; color:#fff; }
+  .st { font-size:11px; padding:0 5px; border-radius:8px; background:#ddd; color:#333; }
+  .st.confirmed { background:#2e7d32; color:#fff; }
+  .st.none { background:#c62828; color:#fff; }
+  #main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  #bar { padding:6px 10px; border-bottom:1px solid var(--line); background:#fff; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  #bar button { padding:4px 9px; border:1px solid var(--line); background:#fff; border-radius:4px; cursor:pointer; }
+  #bar button.on { background:#222; color:#fff; border-color:#222; }
+  #bar .primary { background:#2e7d32; color:#fff; border-color:#2e7d32; font-weight:600; }
+  #bar .sep { width:1px; height:20px; background:var(--line); margin:0 4px; }
+  #wrap { flex:1; overflow:auto; position:relative; }
+  canvas { display:block; cursor:crosshair; }
+  #help { font-size:12px; color:var(--muted); padding:4px 10px; border-top:1px solid var(--line); background:#fff; }
+  #msg { margin-left:auto; color:var(--muted); }
+  .k { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+</style>
+</head>
+<body>
+<div id="side">
+  <h2>장면</h2>
+  <select id="scene"></select>
+  <h2>사진</h2>
+  <div id="photos"></div>
+</div>
+<div id="main">
+  <div id="bar">
+    <span>새 상자 종류</span>
+    <span id="classes"></span>
+    <span class="sep"></span>
+    <button data-zoom="0">창에 맞춤</button>
+    <button data-zoom="1">1배</button>
+    <button data-zoom="0.5">0.5배</button>
+    <span class="sep"></span>
+    <button id="hide">상자 숨기기 (H)</button>
+    <label>점수 <input id="minScore" type="number" min="0" max="1" step="0.05" value="0" style="width:56px"> 미만 <button id="cut">지우기</button></label>
+    <span class="sep"></span>
+    <button id="saveDraft">초안으로 저장</button>
+    <button id="confirm" class="primary">확정하고 다음 (Enter)</button>
+    <span id="msg"></span>
+  </div>
+  <div id="wrap"><canvas id="cv"></canvas></div>
+  <div id="help">빈 곳을 끌면 새 상자 · 상자 안을 끌면 옮김 · 모서리를 끌면 크기 · 1–4 선택한 상자의 종류 바꾸기 · Delete 지우기 · Ctrl+Z 되돌리기 · N / P 다음·이전 사진 · 휠+Ctrl 확대</div>
+</div>
+<script>
+const COLORS = { box:"#e65100", drum:"#1565c0", cart:"#2e7d32", pallet:"#8e24aa" };
+const NAMES = { box:"상자", drum:"통", cart:"대차", pallet:"팔레트" };
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const wrap = document.getElementById("wrap");
+let classes = [], sceneName = null, photos = [], images = {}, idx = 0;
+let img = new Image(), boxes = [], sel = -1, curCls = "box", scale = 1, zoomMode = 0, hidden = false;
+let drag = null, undo = [], dirty = false;
+
+const $ = id => document.getElementById(id);
+const msg = t => { $("msg").textContent = t; };
+const snapshot = () => { undo.push(JSON.stringify(boxes)); if (undo.length > 50) undo.shift(); };
+
+async function api(url, opt) {
+  const r = await fetch(url, opt);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+async function loadScenes() {
+  const list = await api("/api/scenes");
+  $("scene").innerHTML = list.map(s => `<option value="${s.name}">${s.name} (${s.confirmed}/${s.photos})</option>`).join("");
+  if (list.length) await openScene(sceneName && list.some(s => s.name === sceneName) ? sceneName : list[0].name);
+}
+
+async function openScene(name) {
+  sceneName = name; $("scene").value = name;
+  const d = await api(`/api/scene/${name}`);
+  classes = d.classes; photos = d.photos; images = d.images;
+  $("classes").innerHTML = classes.map((c, i) =>
+    `<button data-cls="${c}"><span class="k" style="background:${COLORS[c]}"></span>${i + 1} ${NAMES[c] || c}</button>`).join(" ");
+  document.querySelectorAll("[data-cls]").forEach(b => b.onclick = () => setCls(b.dataset.cls));
+  setCls(curCls);
+  const firstTodo = photos.findIndex(p => (images[p] || {}).status !== "confirmed");
+  await openPhoto(firstTodo >= 0 ? firstTodo : 0);
+}
+
+function renderList() {
+  $("photos").innerHTML = photos.map((p, i) => {
+    const e = images[p]; const st = e ? e.status : "none";
+    const label = st === "confirmed" ? "확정" : st === "draft" ? `초안 ${e.boxes.length}` : "없음";
+    return `<div class="photo ${i === idx ? "cur" : ""}" data-i="${i}"><span>${p}</span><span class="st ${st}">${label}</span></div>`;
+  }).join("");
+  document.querySelectorAll(".photo").forEach(el => el.onclick = () => go(+el.dataset.i));
+}
+
+async function go(i) {
+  if (dirty && !confirm("저장하지 않은 수정이 있습니다. 버리고 넘어갈까요?")) return;
+  await openPhoto(i);
+}
+
+function openPhoto(i) {
+  return new Promise(res => {
+    idx = Math.max(0, Math.min(photos.length - 1, i));
+    const p = photos[idx], e = images[p];
+    boxes = e ? JSON.parse(JSON.stringify(e.boxes)) : [];
+    sel = -1; undo = []; dirty = false;
+    img = new Image();
+    img.onload = () => { fit(); renderList(); msg(`${p} · ${img.width}×${img.height}`); res(); };
+    img.src = `/img/${sceneName}/${encodeURIComponent(p)}`;
+  });
+}
+
+function fit() {
+  scale = zoomMode === 0 ? Math.min((wrap.clientWidth - 4) / img.width, (wrap.clientHeight - 4) / img.height) : zoomMode;
+  cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
+  draw();
+}
+
+function setCls(c) {
+  curCls = c;
+  document.querySelectorAll("[data-cls]").forEach(b => b.classList.toggle("on", b.dataset.cls === c));
+}
+
+function draw() {
+  ctx.drawImage(img, 0, 0, cv.width, cv.height);
+  if (hidden) return;
+  boxes.forEach((b, i) => {
+    const [x1, y1, x2, y2] = b.xyxy.map(v => v * scale);
+    ctx.lineWidth = i === sel ? 3 : 2;
+    ctx.strokeStyle = COLORS[b.cls] || "#000";
+    ctx.setLineDash(b.score !== undefined && b.score < 0.35 ? [6, 4] : []);
+    ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    ctx.setLineDash([]);
+    const tag = `${i + 1} ${NAMES[b.cls] || b.cls}${b.score !== undefined ? " " + b.score.toFixed(2) : ""}`;
+    ctx.font = "12px system-ui"; const w = ctx.measureText(tag).width + 6;
+    ctx.fillStyle = COLORS[b.cls] || "#000"; ctx.fillRect(x1, y1 - 16, w, 16);
+    ctx.fillStyle = "#fff"; ctx.fillText(tag, x1 + 3, y1 - 4);
+    if (i === sel) {
+      ctx.fillStyle = "#fff"; ctx.strokeStyle = "#000"; ctx.lineWidth = 1;
+      for (const [hx, hy] of [[x1, y1], [x2, y1], [x1, y2], [x2, y2]]) { ctx.fillRect(hx - 5, hy - 5, 10, 10); ctx.strokeRect(hx - 5, hy - 5, 10, 10); }
+    }
+  });
+}
+
+function pos(ev) { const r = cv.getBoundingClientRect(); return [(ev.clientX - r.left) / scale, (ev.clientY - r.top) / scale]; }
+
+function hit(x, y) {
+  const tol = 7 / scale;
+  if (sel >= 0) {
+    const [x1, y1, x2, y2] = boxes[sel].xyxy;
+    const corners = [[x1, y1, "tl"], [x2, y1, "tr"], [x1, y2, "bl"], [x2, y2, "br"]];
+    for (const [cx, cy, k] of corners) if (Math.abs(x - cx) < tol && Math.abs(y - cy) < tol) return { i: sel, mode: k };
+  }
+  // 작은 상자를 먼저 고른다(큰 상자 안에 든 작은 상자를 잡을 수 있게)
+  let best = -1, area = Infinity;
+  boxes.forEach((b, i) => {
+    const [x1, y1, x2, y2] = b.xyxy;
+    if (x >= x1 && x <= x2 && y >= y1 && y <= y2 && (x2 - x1) * (y2 - y1) < area) { best = i; area = (x2 - x1) * (y2 - y1); }
+  });
+  return best >= 0 ? { i: best, mode: "move" } : null;
+}
+
+cv.onmousedown = ev => {
+  const [x, y] = pos(ev); const h = hit(x, y);
+  snapshot();
+  if (h) { sel = h.i; drag = { mode: h.mode, x, y, orig: boxes[h.i].xyxy.slice() }; }
+  else { boxes.push({ cls: curCls, xyxy: [x, y, x, y] }); sel = boxes.length - 1; drag = { mode: "new", x, y }; }
+  draw();
+};
+window.onmousemove = ev => {
+  if (!drag) return;
+  const [x, y] = pos(ev); const b = boxes[sel]; const W = img.width, H = img.height;
+  const cx = Math.max(0, Math.min(W, x)), cy = Math.max(0, Math.min(H, y));
+  if (drag.mode === "new") b.xyxy = [Math.min(drag.x, cx), Math.min(drag.y, cy), Math.max(drag.x, cx), Math.max(drag.y, cy)];
+  else if (drag.mode === "move") {
+    const [x1, y1, x2, y2] = drag.orig; const dx = x - drag.x, dy = y - drag.y;
+    b.xyxy = [x1 + dx, y1 + dy, x2 + dx, y2 + dy];
+  } else {
+    const o = drag.orig.slice();
+    if (drag.mode.includes("l")) o[0] = cx; if (drag.mode.includes("r")) o[2] = cx;
+    if (drag.mode.includes("t")) o[1] = cy; if (drag.mode.includes("b")) o[3] = cy;
+    b.xyxy = [Math.min(o[0], o[2]), Math.min(o[1], o[3]), Math.max(o[0], o[2]), Math.max(o[1], o[3])];
+  }
+  delete b.score; dirty = true; draw();
+};
+window.onmouseup = () => {
+  if (!drag) return;
+  const b = boxes[sel];
+  if (drag.mode === "new" && ((b.xyxy[2] - b.xyxy[0]) * scale < 4 || (b.xyxy[3] - b.xyxy[1]) * scale < 4)) {
+    boxes.pop(); sel = -1; undo.pop();  // 클릭만 한 것은 선택 해제
+  } else {
+    b.xyxy = b.xyxy.map(v => Math.round(v * 10) / 10);
+  }
+  drag = null; draw();
+};
+
+window.onkeydown = ev => {
+  if (ev.target.tagName === "INPUT") return;
+  const n = parseInt(ev.key, 10);
+  if (n >= 1 && n <= classes.length) {
+    const c = classes[n - 1];
+    if (sel >= 0) { snapshot(); boxes[sel].cls = c; delete boxes[sel].score; dirty = true; }
+    setCls(c); draw();
+  } else if ((ev.key === "Delete" || ev.key === "Backspace") && sel >= 0) {
+    snapshot(); boxes.splice(sel, 1); sel = -1; dirty = true; draw();
+  } else if (ev.key === "z" && (ev.ctrlKey || ev.metaKey)) {
+    if (undo.length) { boxes = JSON.parse(undo.pop()); sel = -1; dirty = true; draw(); }
+  } else if (ev.key === "h" || ev.key === "H") { hidden = !hidden; draw();
+  } else if (ev.key === "n" || ev.key === "N") { go(idx + 1);
+  } else if (ev.key === "p" || ev.key === "P") { go(idx - 1);
+  } else if (ev.key === "Enter") { save("confirmed", true);
+  } else if (ev.key === "Escape") { sel = -1; draw(); }
+  else return;
+  ev.preventDefault();
+};
+
+wrap.addEventListener("wheel", ev => {
+  if (!ev.ctrlKey) return;
+  ev.preventDefault();
+  zoomMode = Math.max(0.1, Math.min(4, (zoomMode || scale) * (ev.deltaY < 0 ? 1.15 : 1 / 1.15)));
+  fit();
+}, { passive: false });
+
+async function save(status, next) {
+  const p = photos[idx];
+  await api(`/api/scene/${sceneName}/${encodeURIComponent(p)}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status, boxes }),
+  });
+  images[p] = { status, boxes: JSON.parse(JSON.stringify(boxes)) };
+  dirty = false;
+  msg(`${p} ${status === "confirmed" ? "확정" : "초안 저장"} (${boxes.length}개)`);
+  if (next && idx < photos.length - 1) await openPhoto(idx + 1); else renderList();
+  const list = await api("/api/scenes");
+  $("scene").innerHTML = list.map(s => `<option value="${s.name}">${s.name} (${s.confirmed}/${s.photos})</option>`).join("");
+  $("scene").value = sceneName;
+}
+
+$("scene").onchange = e => { if (!dirty || confirm("저장하지 않은 수정을 버릴까요?")) { dirty = false; openScene(e.target.value); } else e.target.value = sceneName; };
+document.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => { zoomMode = +b.dataset.zoom; fit(); });
+$("hide").onclick = () => { hidden = !hidden; draw(); };
+$("cut").onclick = () => {
+  const t = +$("minScore").value; snapshot();
+  const before = boxes.length;
+  boxes = boxes.filter(b => b.score === undefined || b.score >= t); sel = -1; dirty = true; draw();
+  msg(`${before - boxes.length}개 지움`);
+};
+$("saveDraft").onclick = () => save("draft", false);
+$("confirm").onclick = () => save("confirmed", true);
+window.onresize = () => { if (zoomMode === 0) fit(); };
+window.onbeforeunload = e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
+loadScenes().catch(e => msg("불러오지 못함: " + e.message));
+</script>
+</body>
+</html>
