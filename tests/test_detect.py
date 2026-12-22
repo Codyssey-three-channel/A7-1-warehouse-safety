@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from zonecheck.core.types import Expected, Importance, UnseenReason, Value, Zone, ZoneKind
+from zonecheck.evalkit.__main__ import stored_predictions
 from zonecheck.judge.aligned import AlignedFilter
 from zonecheck.judge.base import Change, Question, Verdict
 from zonecheck.judge.detect import DETECTIONS_FORMAT, Detection, DetectionJudge, StoredDetector, kind_of, photo_key
@@ -181,3 +182,15 @@ def test_stored_file_of_another_format_is_refused(tmp_path):
         StoredDetector.load(path)
     with pytest.raises(ValueError, match="읽지 못했습니다"):
         StoredDetector.load(tmp_path / "없음.json")
+
+
+def test_predictions_saved_beside_the_photos_can_be_scored(tmp_path):
+    scene = tmp_path / "장면"
+    scene.mkdir()
+    (scene / "scene.json").write_text("{}", encoding="utf-8")
+    cv2.imencode(".png", PHOTO)[1].tofile(str(scene / "a.png"))
+    with pytest.raises(ValueError, match="하나여야"):
+        stored_predictions(tmp_path, "fake")
+    boxes = [{"cls": "drum", "xyxy": [1, 2, 3, 4], "score": 0.5}]
+    (scene / "pred.fake-1.json").write_text(json.dumps({"images": {"a.png": {"boxes": boxes}}}), encoding="utf-8")
+    assert stored_predictions(tmp_path, "fake").detect(PHOTO) == (Detection("drum", (1, 2, 3, 4), 0.5),)

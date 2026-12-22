@@ -340,6 +340,89 @@ def test_abstain_and_unseen_counting():
     assert {row.photo for row in r.failures()} == {"1", "5", "6", "7"}
 
 
+def _cart(n=1, **kw):
+    return tuple(ObjectFact(item="cart", inside_ratio=1.0, **kw) for _ in range(n))
+
+
+# 이름 → 지정석(대차 1개)의 정답 사실. 기대 값은 _home_value가 낸다
+SEAT_TRUTHS = {
+    "normal": ZoneTruth("s", _cart()),
+    "over": ZoneTruth("s", _cart(crosses_line=True)),
+    "empty": ZoneTruth("s"),
+    "wrong": ZoneTruth("s", (ObjectFact(item="box", inside_ratio=1.0),)),
+    "many": ZoneTruth("s", _cart(2)),
+    "hidden": ZoneTruth("s", unseen=True),
+    "half": ZoneTruth("s", (ObjectFact(item="cart", inside_ratio=0.3),)),  # 반쯤 걸침: 애매함
+}
+
+
+def _score_seat(*pairs, zone=None, source="synthetic", meta=None):
+    """(정답 이름, 부품의 값) 줄을 사진 한 장씩으로 만들어 채점한다."""
+    zone = zone or _zone("s", ZoneKind.HOME)
+    t0 = datetime(2026, 1, 5, 9)
+    photos = [Photo(t0 + timedelta(minutes=i), np.full((8, 8, 3), i, np.uint8), {"s": SEAT_TRUTHS[name]}, name=f"{i}-{name}")
+              for i, (name, _) in enumerate(pairs)]
+    scene = Scene("S", (zone,), [np.zeros((8, 8, 3), np.uint8)], photos, source=source, meta=meta or {})
+    return score(Scripted({i: value for i, (_, value) in enumerate(pairs)}), [scene])
+
+
+def _kn(rate):
+    return rate.k, rate.n
+
+
+def test_wrong_item_question():
+    r = _score_seat(
+        ("wrong", Value.WRONG_ITEM), ("wrong", Value.NORMAL), ("wrong", Value.EMPTY_HOME), ("wrong", Value.UNSEEN),
+        ("normal", Value.NORMAL), ("normal", Value.WRONG_ITEM), ("over", Value.OVER_LINE), ("many", Value.COUNT_MISMATCH),
+        ("empty", Value.WRONG_ITEM), ("half", Value.WRONG_ITEM), ("hidden", Value.UNSEEN), ("hidden", Value.WRONG_ITEM),
+    )
+    q = r.questions[4]
+    assert _kn(q.photo["miss"]) == (2, 3)  # '정상'과 '자리 비움'. 포기는 뺀다
+    assert _kn(q.photo["false_alarm"]) == (1, 4)  # 등록한 물건이 있는 자리: 정상 2, 선 걸침, 수량 다름
+    assert _kn(q.photo["abstain"]) == (1, 8)
+    assert _kn(q.photo["unseen_hit"]) == (1, 2)
+    assert q.positives == 4 and q.negatives == 4 and q.skipped == 1
+    assert not any(row.question == 4 and row.photo.endswith("empty") for row in r.rows)  # 빈 자리는 대상이 아니다
+
+
+def test_count_question():
+    r = _score_seat(
+        ("many", Value.COUNT_MISMATCH), ("many", Value.NORMAL), ("many", Value.OVER_LINE), ("many", Value.UNSEEN),
+        ("normal", Value.NORMAL), ("normal", Value.COUNT_MISMATCH), ("over", Value.OVER_LINE),
+        ("empty", Value.COUNT_MISMATCH), ("wrong", Value.COUNT_MISMATCH), ("half", Value.COUNT_MISMATCH), ("hidden", Value.NO_PHOTO),
+    )
+    q = r.questions[5]
+    assert _kn(q.photo["miss"]) == (2, 3)
+    assert _kn(q.photo["false_alarm"]) == (1, 3)
+    assert _kn(q.photo["abstain"]) == (1, 7)
+    assert _kn(q.photo["unseen_hit"]) == (1, 1)
+    assert q.positives == 4 and q.negatives == 3 and q.skipped == 1
+    assert {row.photo.split("-")[1] for row in r.rows if row.question == 5} == {"many", "normal", "over", "half", "hidden"}
+
+
+def test_count_below_minimum_is_a_mismatch():
+    zone = Zone("s", "s", ZoneKind.HOME, Importance.NORMAL, ((0, 0), (8, 0), (8, 8), (0, 8)),
+                timedelta(minutes=5), timedelta(minutes=30), Expected("cart", 2, 3))
+    r = _score_seat(("normal", Value.NORMAL), ("many", Value.NORMAL), zone=zone)  # 1개는 모자라고 2개는 맞다
+    assert _kn(r.questions[5].photo["miss"]) == (1, 1) and _kn(r.questions[5].photo["false_alarm"]) == (0, 1)
+
+
+def test_seat_questions_skip_keep_clear_zones():
+    scenes, insp = _micro()
+    r = score(insp, scenes)
+    assert set(r.questions) == {1, 2, 3, 4, 5}
+    assert r.questions[4].scenes == 0 and r.questions[5].scenes == 0
+
+
+def test_generated_data_reports_numbers_only():
+    pairs = [("wrong", Value.WRONG_ITEM), ("normal", Value.NORMAL)]
+    r = _score_seat(*pairs, source="generated", meta={"truth_status": "draft"})
+    assert r.questions[4].status == "판정 보류(생성 이미지는 숫자만 적음)"
+    assert "목표 달성" not in r.to_text() and "초안" in r.to_text() and r.data["draft_scenes"] == 1
+    plain = _score_seat(*pairs)
+    assert "목표 달성" in plain.questions[4].status and "초안" not in plain.to_text()
+
+
 def test_missing_observation_counts_as_abstain():
     scenes, _ = _micro()
 

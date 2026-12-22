@@ -1,15 +1,22 @@
 """판정 부품(Inspector)을 장면 묶음으로 채점한다. 규칙의 정본은 docs/evaluation.md 이다.
 
-질문 1–3을 센다. 무엇을 놓침·헛경보로 세는지는 evaluation.md의 표를 따른다.
+질문 1–5를 구역 단위로 센다. 무엇을 놓침·헛경보로 세는지는 evaluation.md의 표를 따른다.
 
 | 질문 | 대상 구역 | 문제 있음(양성) | 문제 없음(음성) |
 | --- | --- | --- | --- |
 | 1 비워 둘 곳에 무언가 있는가 | 비워 둘 곳 | 기대 값 '물건 있음' | '정상' |
 | 2 지정석이 비었는가 | 지정석 | '자리 비움' | 등록한 물건이 있음('정상', '선 걸침', 수량 다름) |
 | 3 물건이 선을 넘었는가 | 지정석 | '선 걸침' | '정상' (비었거나 다른 물건이면 세지 않음) |
+| 4 지정석에 다른 물건이 있는가 | 지정석 | '다른 물건' | 등록한 물건이 있음('정상', '선 걸침', '수량 다름'). 비었으면 세지 않음 |
+| 5 개수가 맞는가 | 지정석 | '수량 다름' | '정상', '선 걸침' (비었거나 다른 물건이면 세지 않음) |
 
 부품의 답은 이렇게 읽는다. 질문 1: '정상'이 아닌 값이면 '있음'. 질문 2: '자리 비움'이면 '비었음'.
-질문 3: '선 걸침'이면 '넘음'. 어느 질문이든 '볼 수 없음'·'사진 없음'은 판단 포기다.
+질문 3: '선 걸침'이면 '넘음'. 질문 4: '다른 물건'이면 '다른 물건'. 질문 5: '수량 다름'이면 '범위 밖'.
+어느 질문이든 '볼 수 없음'·'사진 없음'은 판단 포기다.
+
+- 부품은 구역마다 값을 하나만 낸다. 그래서 질문 2–5는 그 질문의 값을 정확히 냈을 때만 잡은 것으로 센다.
+  다른 물건이 놓인 자리를 '자리 비움'이라고 답하면 질문 4의 놓침이다. (AI 해석, 주인 미확인)
+- 빈 자리는 등록한 물건이 0개지만 질문 5로 세지 않는다. 기대 값이 '자리 비움'이라 질문 2가 센다. (AI 해석, 주인 미확인)
 
 - 정답이 분명한데 '볼 수 없음'이면 포기로 세고 놓침·헛경보에서 뺀다.
 - 정답이 '볼 수 없음'인 사진에서 '볼 수 없음'이면 맞힌 것이다. 단정하면 '볼 수 없음 단정'으로 따로 센다.
@@ -19,8 +26,8 @@
 놓침의 분모는 양성 사진이 하나 이상 답해진 장면 수다. 헛경보, 포기도 같은 방식으로 센다.
 '볼 수 없음' 정답은 장면 안의 해당 사진을 모두 맞혀야 맞힌 장면이다.
 
-목표 달성 여부는 사진 단위 비율로 가리고, 장면 수(질문마다 50개 이상, 양쪽 각 20개 이상)가 모자라면
-'판정 보류'로 적는다. 같은 장면의 사진끼리는 독립이 아니므로 사진 단위 95% 구간은 실제보다 좁다.
+목표 달성 여부는 사진 단위 비율로 가리고, 장면 수(MIN_SCENES, MIN_SCENES_PER_SIDE)가 모자라면
+'판정 보류'로 적는다. 생성 이미지가 들어 있으면 달성 여부를 적지 않는다(evaluation.md, D-11의 결정 9번). 같은 장면의 사진끼리는 독립이 아니므로 사진 단위 95% 구간은 실제보다 좁다.
 
 쓰는 법::
 
@@ -44,6 +51,8 @@ QUESTIONS = {
     1: "비워 둘 곳에 무언가 있는가",
     2: "지정석이 비었는가",
     3: "물건이 선을 넘었는가",
+    4: "지정석에 다른 물건이 있는가",
+    5: "개수가 맞는가",
 }
 
 # 목표선(초기값). 정본은 docs/evaluation.md '목표선'이다. 근거 없는 AI 초기값이다(A-12, D-11).
@@ -51,6 +60,8 @@ TARGETS = {
     1: {"miss": 0.10, "false_alarm": 0.10},
     2: {"miss": 0.10, "false_alarm": 0.10},
     3: {"miss": 0.10, "false_alarm": 0.10},
+    4: {"miss": 0.20, "false_alarm": 0.20},
+    5: {"miss": 0.20, "false_alarm": 0.20},
 }
 TARGET_ABSTAIN = 0.10  # 판단 포기 비율. ref: evaluation.md (AI 초기값)
 MIN_SCENES = 200  # 코드 합성 장면에서 질문마다 필요한 서로 다른 장면 수. 생성 이미지는 달성 여부를 말하지 않고 숫자만 적는다. ref: evaluation.md, D-11의 결정 9번 (AI 초기값, 주인이 맡김)
@@ -123,6 +134,14 @@ def truth_label(question: int, kind: ZoneKind, value: Value | None) -> str | Non
         if kind is not ZoneKind.HOME:
             return None
         table = {Value.OVER_LINE: "pos", Value.NORMAL: "neg"}
+    elif question == 4:
+        if kind is not ZoneKind.HOME:
+            return None
+        table = {Value.WRONG_ITEM: "pos", Value.NORMAL: "neg", Value.OVER_LINE: "neg", Value.COUNT_MISMATCH: "neg"}
+    elif question == 5:
+        if kind is not ZoneKind.HOME:
+            return None
+        table = {Value.COUNT_MISMATCH: "pos", Value.NORMAL: "neg", Value.OVER_LINE: "neg"}
     else:
         raise ValueError(f"질문 {question}은 아직 채점하지 않는다")
     if value is None:
@@ -142,6 +161,10 @@ def answer_label(question: int, value: Value) -> str:
         return "pos" if value is Value.EMPTY_HOME else "neg"
     if question == 3:
         return "pos" if value is Value.OVER_LINE else "neg"
+    if question == 4:
+        return "pos" if value is Value.WRONG_ITEM else "neg"
+    if question == 5:
+        return "pos" if value is Value.COUNT_MISMATCH else "neg"
     raise ValueError(f"질문 {question}은 아직 채점하지 않는다")
 
 
@@ -246,7 +269,9 @@ class QuestionResult:
         }
 
 
-def _status(q: int, photo: dict[str, Rate], enough: bool, targets: dict) -> str:
+def _status(q: int, photo: dict[str, Rate], enough: bool, targets: dict, numbers_only: bool = False) -> str:
+    if numbers_only:
+        return "판정 보류(생성 이미지는 숫자만 적음)"
     miss, fa = photo["miss"].rate, photo["false_alarm"].rate
     if miss is None or fa is None:
         return "판정 보류(한쪽 정답이 없음)"
@@ -259,7 +284,7 @@ def _status(q: int, photo: dict[str, Rate], enough: bool, targets: dict) -> str:
     return verdict if enough else f"판정 보류(장면 부족) / 참고: {verdict}"
 
 
-def _question_result(q: int, rows: Sequence[Row], targets: dict) -> QuestionResult:
+def _question_result(q: int, rows: Sequence[Row], targets: dict, numbers_only: bool = False) -> QuestionResult:
     photo = _photo_rates(rows)
     scene = _scene_rates(rows)
     pos = sum(r.truth == "pos" for r in rows)
@@ -278,7 +303,7 @@ def _question_result(q: int, rows: Sequence[Row], targets: dict) -> QuestionResu
         skipped=sum(r.truth == "skip" for r in rows),
         scenes=scenes,
         enough=enough,
-        status=_status(q, photo, enough, targets),
+        status=_status(q, photo, enough, targets, numbers_only),
     )
 
 
@@ -320,6 +345,7 @@ class Report:
             f"# 채점: {self.inspector}",
             "",
             f"자료: {', '.join(f'{k} {v}장면' for k, v in d['sources'].items())}, 사진 {d['photos']}장",
+            *([f"정답: 주인이 확정하지 않은 초안이 {d['draft_scenes']}장면 들어 있다"] if d.get("draft_scenes") else []),
             "",
             "## 질문별 (사진 단위)",
             "",
@@ -382,7 +408,7 @@ def score(
     scenes: Iterable[Scene],
     *,
     criteria: TruthCriteria | None = None,
-    questions: Sequence[int] = (1, 2, 3),
+    questions: Sequence[int] = tuple(QUESTIONS),
     targets: dict | None = None,
 ) -> Report:
     """부품을 장면마다 기준 사진에 맞추고(fit), 사진마다 관측을 받아(inspect) 채점한다.
@@ -394,10 +420,11 @@ def score(
     rows: list[Row] = []
     fit_times, times = [], []
     sources: dict[str, int] = defaultdict(int)
-    n_photos = n_scenes = missing = 0
+    n_photos = n_scenes = missing = drafts = 0
     for scene in scenes:
         n_scenes += 1
         sources[scene.source] += 1
+        drafts += scene.meta.get("truth_status") == "draft"
         refs = [_readonly(r) for r in scene.references]
         t0 = time.perf_counter()
         inspector.fit(refs)
@@ -428,7 +455,7 @@ def score(
                         Row(scene.scene_id, photo.name, zone.id, q, t, a, exp.value if exp else None, value.value, outcome(t, a), tags)
                     )
     by_q = {q: [r for r in rows if r.question == q] for q in questions}
-    results = {q: _question_result(q, by_q[q], targets) for q in questions}
+    results = {q: _question_result(q, by_q[q], targets, "generated" in sources) for q in questions}
     tag_rows: dict[str, dict[int, list[Row]]] = defaultdict(lambda: defaultdict(list))
     for r in rows:
         for tag in r.tags:
@@ -445,7 +472,7 @@ def score(
     }
     return Report(
         inspector=_name(inspector),
-        data={"scenes": n_scenes, "photos": n_photos, "sources": dict(sources)},
+        data={"scenes": n_scenes, "photos": n_photos, "sources": dict(sources)} | ({"draft_scenes": drafts} if drafts else {}),
         criteria=criteria,
         questions=results,
         by_tag=by_tag,
