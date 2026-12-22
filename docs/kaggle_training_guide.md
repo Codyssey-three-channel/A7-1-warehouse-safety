@@ -1,10 +1,10 @@
 # Kaggle 학습 안내 (2026-12-22)
 
-AI-Hub 자료를 Kaggle로 보내 학습하는 방법과, 보내기 전에 풀어야 할 이용 조건을 적는다.
+**Roboflow와 합성 사진은 Kaggle에서, AI-Hub 사진은 우리 PC에서 학습한다.**
 
-## 1. 먼저: AI-Hub 사진은 아직 Kaggle에 올리지 않는다
+## 1. AI-Hub 사진은 Kaggle에 올리지 않는다
 
-Kaggle은 해외 서비스다. AI-Hub 이용정책은 자료를 국외로 내보내려면 수행기관, 한국지능정보사회진흥원(NIA)과 따로 합의하라고 한다. **비공개 데이터셋으로 올려도 마찬가지이고, 크기를 줄이거나 YOLO 형식으로 바꾼 사진도 원본과 같게 다뤄야 한다.**
+2026-12-22에 정했다. Kaggle은 해외 서비스이고, AI-Hub 이용정책은 자료를 국외로 내보내려면 수행기관, 한국지능정보사회진흥원(NIA)과 따로 합의하라고 한다. **비공개 데이터셋, 크기를 줄인 사진, YOLO 형식으로 바꾼 사진도 모두 안 된다.** 묶는 프로그램이 막는다.
 
 | 확인한 내용 | 출처 | 확인 정도 |
 |---|---|---|
@@ -12,17 +12,11 @@ Kaggle은 해외 서비스다. AI-Hub 이용정책은 자료를 국외로 내보
 | 학습한 모델은 출처를 밝히면 쓸 수 있음. 원본과 단순 가공본은 공유 불가 | [AI-Hub FAQ](https://aihub.or.kr/aihubnews/faq/list.do) | 위와 같음 |
 | 클라우드별로 국외 반출을 따로 판정하거나 예외를 승인하는 절차는 운영하지 않음. 국내에서 저장·처리하고 인스턴스의 공인 IP도 국내여야 함. 팀원끼리도 받은 자료를 넘길 수 없고 각자 신청해야 함 | [다른 팀이 AI-Hub 답변을 옮긴 글](https://github.com/AI-X-16-1/AUTUNE/issues/390) | 공식 문서가 아님 |
 
-세 번째 내용이 맞다면 합의를 신청해도 받지 못할 수 있다. 그래서 자료별로 길을 나눈다.
-
 | 자료 | Kaggle | 학습할 곳 |
 |---|---|---|
 | Roboflow 공개 자료 4종 (CC BY 4.0), 우리가 만든 합성 사진 | 가능 | Kaggle 또는 우리 PC |
-| AI-Hub 510 | **서면 답변을 받기 전에는 불가** | RTX 3060 Ti 8GB PC, 또는 국내 리전·국내 IP인 GPU 서버 |
+| AI-Hub 510 | **불가** | RTX 3060 Ti 8GB PC ([7절](#7-ai-hub-사진은-우리-pc에서-학습한다)) |
 | 현장 사진, 평가용으로 찍은 사진(Q40) | 불가 | 우리 PC. 평가 사진은 학습에 쓰지 않는다 |
-
-AI-Hub에 보낼 질문:
-
-> AI-Hub 「물류창고 내 작업 안전 데이터」(dataSetSn=510)를 승인받아 이용하고 있습니다. 이미지를 640px로 줄이고 라벨을 YOLO 형식으로 바꿔, 본인만 볼 수 있는 Kaggle(해외 클라우드) 비공개 데이터셋에 올려 학습하려고 합니다. 이용정책에서 허용됩니까? 허용되지 않는다면 별도 합의를 신청할 수 있는지, 국내 리전의 클라우드 GPU는 가능한지 답변 부탁드립니다. 학습한 모델 파일만 해외에서 국내로 내려받을 예정입니다.
 
 ## 2. 준비
 
@@ -60,14 +54,6 @@ python scripts/training/kaggle/pack_for_kaggle.py data/processed/open --out data
 
 - 출처 기록이 없는 사진, 직접 찍은 사진, 평가용(test) 사진
 - AI-Hub 표시가 있는 사진
-
-AI-Hub에서 **허용한다는 서면 답변을 받은 뒤에만** 답변 문서를 지정해 묶는다. 프로그램은 파일이 있는지만 본다. 내용이 맞는지는 사람이 확인한다.
-
-```bash
-python scripts/training/kaggle/pack_for_kaggle.py data/processed/aihub510_verified --out data/kaggle/aihub --kaggle-id <캐글 사용자 이름>/safety-cv-train-pack --aihub-permission <답변 문서>
-```
-
-이때도 각자 승인받은 본인 계정에만 올리고 공동 작업자를 추가하지 않는다.
 
 ## 4. 올리기
 
@@ -130,16 +116,35 @@ kaggle kernels output <캐글 사용자 이름>/safety-cv-train -p runs/kaggle
    ```
 
 3. 좋아졌으면 결재를 거쳐 반영한다([운영 절차](external_execution_runbook.md)).
-4. 다 쓴 Kaggle 데이터셋은 지운다. Roboflow 자료는 만든 사람과 CC BY 4.0을, AI-Hub 자료로 학습했다면 AI-Hub 출처를 모델 설명에 적는다.
+4. 다 쓴 Kaggle 데이터셋은 지운다. 모델 설명에 Roboflow 자료를 만든 사람과 CC BY 4.0을 적는다.
 
 **알아 둘 점**
 
 - 여러 자료를 합치면 클래스마다 라벨이 빠진 사진이 섞인다. 예를 들어 말통 자료에 찍힌 상자에는 상자 라벨이 없어서, 상자를 놓치도록 배울 수 있다. 표본을 눈으로 확인한다.
 - `wood_crate`는 AI-Hub 선별본과 Roboflow 4종 모두에 확인된 사진이 없다. 합성 사진이나 추가 자료가 필요하다.
-- Roboflow와 합성만으로는 AI-Hub를 쓴 것보다 사람과 상자의 사진이 적다. Kaggle에서는 전체 흐름을 먼저 시험하고, AI-Hub를 넣은 학습은 우리 PC에서 하는 순서를 권한다.
+- Roboflow와 합성만으로는 AI-Hub를 쓴 것보다 사람과 상자의 사진이 적다. Kaggle 학습은 전체 흐름을 시험하는 것으로 보고, 비교에 쓸 모델은 AI-Hub를 넣어 우리 PC에서 학습한다.
 
-## 7. 확인한 것과 못 한 것
+## 7. AI-Hub 사진은 우리 PC에서 학습한다
+
+승인받은 본인의 PC에서만 한다. 받은 자료를 팀원에게 넘기지 않는다. 자료 받기와 변환은 [선별·학습 인수인계](training_handoff.md)의 2절을 따른다.
+
+1. GPU용 PyTorch와 학습 도구를 설치한다([복구 안내](recovery.md)의 `-InstallGpu`). 메모리가 8GB라 배치를 8로 낮춘 설정 `configs/train/local_8gb.yaml`을 쓴다.
+2. 30분만 시험해 에폭 하나에 걸린 시간을 본다.
+
+   ```bash
+   python scripts/training/train_yolo.py --config configs/train/local_8gb.yaml --data data/processed/aihub510_verified/dataset.yaml --output-dir runs/aihub --max-hours 0.5
+   ```
+
+3. 이어서 끝까지 학습한다. 밤에만 돌리려면 `--max-hours 8`을 붙이고, 다음 날 같은 명령을 다시 실행한다.
+
+   ```bash
+   python scripts/training/train_yolo.py --config configs/train/local_8gb.yaml --data data/processed/aihub510_verified/dataset.yaml --output-dir runs/aihub --resume runs/aihub/resume.pt
+   ```
+
+메모리가 부족하다는 오류가 나면 `batch`를 4로 낮추고 2번부터 다시 한다. 모델 설명에 AI-Hub 출처를 적는다.
+
+## 8. 확인한 것과 못 한 것
 
 - 확인: 컨테이너의 CPU에서 작은 합성 사진 32장으로 묶기 → 학습 → 시간이 되어 멈춤 → 이어서 끝까지 학습하는 흐름을 돌렸다. 자료가 폴더, zip, tar 어느 쪽으로 붙어도 읽는다.
-- 못 함: 실제 Kaggle에 올리거나 GPU로 돌려 보지 않았다. 쓸 만한 모델을 학습한 것도 아니다.
+- 못 함: 실제 Kaggle에 올리거나 GPU로 돌려 보지 않았다. 배치 8이 8GB에 들어가는지도 확인하지 못했다. 쓸 만한 모델을 학습한 것도 아니다.
 - Kaggle 명령은 [공식 CLI 문서](https://github.com/Kaggle/kaggle-cli/tree/main/docs)를 읽고 적었다.

@@ -36,7 +36,7 @@ services:
       LLM_RO_DATABASE_URL: postgresql+psycopg://llm_ro:${POSTGRES_LLM_RO_PASSWORD:?POSTGRES_LLM_RO_PASSWORD is required}@postgres:5432/safety_cv
       DETECTOR_BACKEND: ${DETECTOR_BACKEND:-yolov8}
       DETECTOR_WEIGHTS_PATH: ${DETECTOR_WEIGHTS_PATH:-/models/yolov8n_safety_v1.pt}
-      LLM_BACKEND: ${LLM_BACKEND:-ollama}
+      LLM_BACKEND: ${LLM_BACKEND:-api}
       STORAGE_BACKEND: minio
       MINIO_BUCKET_EVIDENCE: ${MINIO_BUCKET_EVIDENCE:-evidence}
       MINIO_BUCKET_PERSISTENT: ${MINIO_BUCKET_PERSISTENT:-assets-persistent}

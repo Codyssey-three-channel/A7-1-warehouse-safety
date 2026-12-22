@@ -56,7 +56,7 @@ def check_prod_env(env: dict[str, str]) -> list[str]:
     if env.get("DETECTOR_BACKEND", "mock") == "mock":
         errs.append("운영에서는 DETECTOR_BACKEND=yolov8, yolo26, rfdetr, onnx 중 하나를 지정해야 합니다.")
     if env.get("LLM_BACKEND", "mock") == "mock":
-        errs.append("운영에서는 LLM_BACKEND=ollama 를 권장합니다 (미사용 시 명시 검토 필요).")
+        errs.append("운영에서는 LLM_BACKEND=api(기본) 또는 ollama 를 써야 합니다.")
     if env.get("LLM_BACKEND") == "api" and not (env.get("LLM_API_BASE_URL", "").startswith("https://") and env.get("LLM_API_KEY") and env.get("LLM_API_MODEL")):
         errs.append("LLM_BACKEND=api 는 LLM_API_BASE_URL(https), LLM_API_KEY, LLM_API_MODEL 이 필요합니다.")
     if env.get("STORAGE_BACKEND", "local") != "minio":

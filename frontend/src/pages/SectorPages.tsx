@@ -123,6 +123,7 @@ export function SectorDetailPage() {
                   <div className="text-slate-600">유형: {r.rule_type} · 대상: {(r.target_classes_json || []).join(', ')}</div>
                   <div className="text-slate-600">마진: {r.safety_margin_cm}cm · 경계허용: {r.boundary_tolerance_cm}cm · 쿨다운: {r.cooldown_sec}초</div>
                   <div className="text-slate-600">자동종결: {r.allow_auto_resolve ? '주의만 허용' : '불가(결재 필수)'}{r.check_other_items ? ' · 다른 물건 확인' : ''}</div>
+                  {r.unknown_classes?.length > 0 && <div className="font-semibold text-red-700">지금 모델은 {r.unknown_classes.join(', ')}을(를) 찾지 못합니다. 이 규칙은 점검 불가로 기록됩니다.</div>}
                   <button
                     onClick={() => requestMarginBump(r.id, r.safety_margin_cm)}
                     className="mt-1.5 rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-white hover:bg-slate-700"

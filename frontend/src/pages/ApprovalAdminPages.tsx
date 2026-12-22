@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { apiFetch, DOC_TYPE_LABELS, formatKST, ROLE_LABELS, type UserInfo } from '../lib/api';
-import { StatusBadge } from '../components/Common';
+import { AuthImage, StatusBadge } from '../components/Common';
 
 export function ApprovalsPage() {
   const { user, refreshBadges } = useOutletContext<{ user: UserInfo | null; refreshBadges: () => void }>();
@@ -125,6 +125,20 @@ export function ApprovalsPage() {
                   ))}
                 </div>
               </div>
+
+              {req.draft_payload_json?.photos?.length > 0 && (
+                <div>
+                  <div className="font-bold text-slate-700 mb-1.5">PDF에 들어갈 사진 — 얼굴이 보이면 반려해 주세요</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {req.draft_payload_json.photos.map((p: any) => (
+                      <figure key={p.asset_id}>
+                        <AuthImage assetId={p.asset_id} alt={p.title} />
+                        <figcaption className="text-[11px] text-slate-600">{p.opened_at} {p.title}</figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div>
                 <div className="font-bold text-slate-700 mb-1.5">변경 전·후 Diff</div>

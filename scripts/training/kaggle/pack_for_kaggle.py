@@ -3,8 +3,7 @@
 
 - 사진을 긴 변 640px JPEG로 줄인다(라벨은 0~1 비율이라 그대로 쓴다). train과 val만 담는다.
 - manifest_records.jsonl에 출처가 없는 사진, 직접 찍은 사진이 하나라도 있으면 멈춘다.
-- AI-Hub 사진은 반출해도 된다는 근거 문서(--aihub-permission)가 있을 때만 담는다.
-  이 프로그램은 문서가 있는지만 본다. 내용이 맞는지는 사람이 확인한다. docs/kaggle_training_guide.md 1절 참고
+- AI-Hub 사진이 하나라도 있으면 멈춘다. Kaggle은 해외 서비스라 올리지 않는다. docs/kaggle_training_guide.md 1절 참고
 """
 
 from __future__ import annotations
@@ -38,7 +37,7 @@ def load_sources(dataset: Path) -> dict[str, dict]:
     return {r["sha256"]: r for r in records if r.get("sha256")}
 
 
-def check(dataset: Path, *, aihub_allowed: bool) -> tuple[list[tuple[str, Path]], Counter]:
+def check(dataset: Path) -> tuple[list[tuple[str, Path]], Counter]:
     """담을 (분할, 사진) 목록과 출처별 장수. 하나라도 문제가 있으면 아무것도 만들지 않는다."""
     sources, items, counts = load_sources(dataset), [], Counter()
     for split in ("train", "val"):
@@ -52,8 +51,8 @@ def check(dataset: Path, *, aihub_allowed: bool) -> tuple[list[tuple[str, Path]]
                 raise Refused(f"밖으로 보낼 수 없는 사진입니다(직접 촬영본 또는 test): {image}")
             source = str(record.get("source_dataset", ""))
             # 다른 이름으로 병합했어도 원본 경로나 라이선스 칸에 남은 표시로 잡는다
-            if "aihub" in re.sub(r"[-_ ]", "", json.dumps(record).lower()) and not aihub_allowed:
-                raise Refused(f"AI-Hub 사진입니다: {image}. 반출 근거를 받은 뒤 --aihub-permission 으로 문서를 지정하세요.")
+            if "aihub" in re.sub(r"[-_ ]", "", json.dumps(record).lower()):
+                raise Refused(f"AI-Hub 사진입니다: {image}. Kaggle에 올릴 수 없습니다. 우리 PC에서 학습하세요.")
             items.append((split, image))
             counts[source] += 1
     if not items:
@@ -61,12 +60,10 @@ def check(dataset: Path, *, aihub_allowed: bool) -> tuple[list[tuple[str, Path]]
     return items, counts
 
 
-def pack(dataset: Path, out: Path, *, kaggle_id: str, title: str, max_side: int = 640, aihub_permission: Path | None = None) -> dict:
+def pack(dataset: Path, out: Path, *, kaggle_id: str, title: str, max_side: int = 640) -> dict:
     if out.exists() and any(out.iterdir()):
         raise Refused(f"출력 폴더가 비어 있지 않습니다: {out}")
-    if aihub_permission is not None and not (aihub_permission.is_file() and aihub_permission.stat().st_size):
-        raise Refused(f"근거 문서를 찾을 수 없습니다: {aihub_permission}")
-    items, counts = check(dataset, aihub_allowed=aihub_permission is not None)
+    items, counts = check(dataset)
     names = [line.strip() for line in (dataset / "dataset.yaml").read_text(encoding="utf-8").splitlines() if not line.startswith("path:")]
     for split, image in items:
         for sub in ("images", "labels"):
@@ -92,7 +89,6 @@ def pack(dataset: Path, out: Path, *, kaggle_id: str, title: str, max_side: int 
         "max_side": max_side,
         "classes_yaml": "\n".join(f"  {n}" if n[:1].isdigit() else n for n in names if not n.startswith("test:")) + "\n",
         "manifest_sha256": hashlib.sha256((dataset / "manifest_records.jsonl").read_bytes()).hexdigest(),
-        "aihub_permission_sha256": hashlib.sha256(aihub_permission.read_bytes()).hexdigest() if aihub_permission else None,
     }
     (out / "pack.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
     meta = {"title": title, "id": kaggle_id, "licenses": [{"name": "other"}]}
@@ -107,10 +103,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--kaggle-id", required=True, help="<캐글 사용자 이름>/<데이터셋 이름>")
     ap.add_argument("--title", default="safety cv train pack")
     ap.add_argument("--max-side", type=int, default=640)
-    ap.add_argument("--aihub-permission", type=Path, help="AI-Hub 반출 근거 문서")
     a = ap.parse_args(argv)
     try:
-        info = pack(a.dataset, a.out, kaggle_id=a.kaggle_id, title=a.title, max_side=a.max_side, aihub_permission=a.aihub_permission)
+        info = pack(a.dataset, a.out, kaggle_id=a.kaggle_id, title=a.title, max_side=a.max_side)
     except Refused as exc:
         print(f"[중단] {exc}", file=sys.stderr)
         return 2

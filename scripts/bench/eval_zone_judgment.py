@@ -228,7 +228,10 @@ def run_photos(manifest: Path) -> tuple[str, list[tuple[str, str, str]]]:
                 check_other_items=z.get("check_other_items", False),
                 is_priority=z.get("is_priority", False),
             )
-            pairs.append((z["rule_type"], z["expected_verdict"], "UNVERIFIABLE" if dets is None else judge_zone(dets, spec).verdict))
+            verdict = "UNVERIFIABLE" if dets is None else judge_zone(dets, spec).verdict
+            if verdict in ("NORMAL", "ABSENCE_CANDIDATE") and inspector.cannot_find(spec):
+                verdict = "UNVERIFIABLE"  # 배우지 않은 물건. 실제 점검과 같은 처리
+            pairs.append((z["rule_type"], z["expected_verdict"], verdict))
     return f"{inspector.model_id} {inspector.model_version} 신뢰도 {inspector.confidence}", pairs
 
 

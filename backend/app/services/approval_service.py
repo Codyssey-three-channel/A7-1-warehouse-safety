@@ -47,6 +47,7 @@ from app.models import (
     ZoneRule,
     ZoneSchedule,
 )
+from app.services.adapters import get_storage_adapter
 from app.services.geometry import compute_homography, validate_polygon
 from app.services.pubsub import broker
 
@@ -625,6 +626,18 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
     return req.target_type, req.target_id or req.id
 
 
+def _report_photos(db: Session, rep: Report) -> list[tuple[str, bytes]]:
+    """(설명, 얼굴을 가린 사진). 결재 때 본 사진과 다르면 PDF를 만들지 않는다."""
+    out = []
+    for p in (rep.summary_json or {}).get("photos", []):
+        asset = db.get(EvidenceAsset, p["asset_id"])
+        data = None if asset is None or asset.deleted_at else get_storage_adapter().read_bytes(asset.storage_key, bucket=asset.bucket)
+        if not data or hashlib.sha256(data).hexdigest() != p["sha256"]:
+            raise HTTPException(status_code=409, detail=f"보고서 사진을 읽을 수 없습니다: {p['title']}. 보고서를 다시 상신하세요.")
+        out.append((f"{p['opened_at']}  {p['title']}", data))
+    return out
+
+
 def _finalize_approved(db: Session, req: ApprovalRequest, actor_id: str, ip_addr: str | None) -> ApprovalSnapshot:
     entity_type, entity_id = _apply_approved_domain_change(db, req, actor_id)
     req.status = "APPROVED"
@@ -674,6 +687,7 @@ def _finalize_approved(db: Session, req: ApprovalRequest, actor_id: str, ip_addr
                 approved_by=actor_id,
                 decided_at_iso=req.decided_at.isoformat(),
                 summary=rep.summary_json or {},
+                photos=_report_photos(db, rep),
             )
             pdf_asset = save_asset(
                 db,

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, get_current_user, require_roles
 from app.core.database import get_db, get_llm_ro_db
-from app.core.security import utcnow
+from app.core.security import ensure_utc, utcnow
 from app.core.config import get_settings
 from app.models import (
     ApprovalSnapshot,
@@ -38,7 +38,8 @@ from app.models import (
 )
 from app.services.adapters import get_llm_adapter, get_storage_adapter
 from app.services.approval_service import create_and_submit_request, write_audit
-from app.services.inspection_service import compute_report_summary, run_retention_sweep
+from app.services.inspection_service import PhotoUnavailable, blurred_event_photo, compute_report_summary, run_retention_sweep, save_asset
+from app.services.pdf_builder import find_korean_ttf
 from app.services.llm_query import Aliases, validate_and_execute_plan
 
 router = APIRouter()
@@ -187,6 +188,27 @@ class ReportSubmitBody(BaseModel):
     date: dt.date | None = None
     data_type: str = "INTERNAL_5S"
     title: str | None = None
+    photo_event_ids: list[str] = Field(default_factory=list, max_length=6)
+    faces_checked: bool = False
+
+
+def _attach_photos(db: Session, rep: Report, event_ids: list[str]) -> list[dict[str, Any]]:
+    """얼굴을 가린 사본을 만들어 보고서에 붙인다. 원본은 붙이지 않는다 (B2)."""
+    if find_korean_ttf(get_settings().pdf_font_path or None) is None:
+        raise HTTPException(status_code=422, detail="한글 글꼴이 없어 사진을 넣은 PDF를 만들 수 없습니다. PDF_FONT_PATH를 확인하세요.")
+    photos = []
+    for event_id in dict.fromkeys(event_ids):
+        e = db.scalar(select(Event).where(Event.id == event_id, Event.site_id == rep.site_id))
+        if not e:
+            raise HTTPException(status_code=404, detail="사진을 넣을 알림을 찾을 수 없습니다.")
+        try:
+            data = blurred_event_photo(db, e)
+        except PhotoUnavailable as exc:
+            raise HTTPException(status_code=422, detail=f"{e.title}: {exc}") from exc
+        asset = save_asset(db, site_id=rep.site_id, kind="REPORT_PHOTO", data=data, blur_applied=True)
+        photos.append({"asset_id": asset.id, "sha256": asset.sha256_hash, "event_id": e.id, "title": e.title, "opened_at": f"{ensure_utc(e.opened_at).astimezone(KST):%Y-%m-%d %H:%M}"})
+    rep.cited_asset_ids_json = [p["asset_id"] for p in photos]
+    return photos
 
 
 @router.post("/reports/submit-official")
@@ -208,8 +230,13 @@ def submit_official_report(
         summary_json=summary,
         created_by=ctx.user.id,
     )
+    if body.photo_event_ids and not body.faces_checked:
+        raise HTTPException(status_code=422, detail="가린 사진을 보고 얼굴이 보이지 않는지 먼저 확인하세요.")
     db.add(rep)
     db.flush()
+    if body.photo_event_ids:
+        summary = {**summary, "photos": _attach_photos(db, rep, body.photo_event_ids)}
+        rep.summary_json = summary
     req = create_and_submit_request(
         db,
         site_id=ctx.site_id,

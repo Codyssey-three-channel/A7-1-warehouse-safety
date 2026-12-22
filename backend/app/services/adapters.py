@@ -33,6 +33,12 @@ class DetectionResult(TypedDict):
 # ---------------------------------------------------------------------------
 # Protocol 인터페이스 정의
 # ---------------------------------------------------------------------------
+def known_classes(detector: Any) -> frozenset[str] | None:
+    """모델이 찾을 줄 아는 물건 이름(소문자). 알 수 없으면 None."""
+    names = getattr(detector, "class_names", None)
+    return None if names is None else frozenset(str(n).strip().lower() for n in names)
+
+
 class DetectorAdapter(Protocol):
     model_id: str
     model_version: str
@@ -160,6 +166,7 @@ class RFDETRDetector:
 
         self.model_id, self.model_version = "rfdetr-small", Path(weights_path).name
         self._model = RFDETRSmall(pretrain_weights=weights_path)
+        self.class_names = list(self._model.class_names)
         self._lock = threading.Lock()
 
     def detect(self, image_bytes: bytes, conf_threshold: float, *, hint_detections=None) -> list[DetectionResult]:
@@ -213,6 +220,7 @@ def _build_detector_adapter() -> DetectorAdapter:
 
                     def __init__(self) -> None:
                         self._model = YOLO(settings.detector_weights_path)
+                        self.class_names = list(self._model.names.values())
                         self._lock = threading.Lock()  # YOLO.predict는 스레드 안전하지 않다
 
                     def detect(self, image_bytes: bytes, conf_threshold: float, *, hint_detections=None):
@@ -292,6 +300,7 @@ def _build_detector_adapter() -> DetectorAdapter:
                                 self._names = list(self._DEFAULT_CLASSES)
                         else:
                             self._names = list(self._DEFAULT_CLASSES)
+                        self.class_names = self._names
 
                     @staticmethod
                     def _nms(boxes: np.ndarray, scores: np.ndarray, iou_thr: float = 0.45) -> list[int]:
@@ -706,6 +715,7 @@ class LocalLLMAdapter:
                 "model": s.llm_api_model,
                 "messages": [{"role": "system", "content": system_msg}, {"role": "user", "content": prompt}],
                 "response_format": {"type": "json_object"},
+                "store": False,  # 제공자의 대화 기록에 남기지 않는다
             },
             ensure_ascii=False,
         ).encode("utf-8")

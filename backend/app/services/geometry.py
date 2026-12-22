@@ -199,9 +199,9 @@ def edge_distance_range(a: Point, b: Point, polygon: list[Point]) -> tuple[float
 
 def alert_level_for(state: str, is_priority_safety: bool, *, counted: bool = False, hazardous: bool = False) -> str:
     """상태별 알림 등급. counted는 수량을 세는 규칙인지, hazardous는 위험물인지 (B7)."""
-    if state in ("BOUNDARY", "LOW_QUANTITY"):
+    if state == "BOUNDARY":
         return "CAUTION"
-    if state == "OVER_QUANTITY":
+    if state in ("LOW_QUANTITY", "OVER_QUANTITY"):
         return "NEEDS_REVIEW" if hazardous else "CAUTION"
     if state in ("WRONG_ITEM", "NEEDS_REVIEW"):
         return "NEEDS_REVIEW"

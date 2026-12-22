@@ -36,7 +36,7 @@ from app.models import (
     ZoneRule,
     ZoneSchedule,
 )
-from app.services.adapters import DetectionResult, get_detector_adapter, get_storage_adapter, send_notification
+from app.services.adapters import DetectionResult, get_detector_adapter, get_storage_adapter, known_classes, send_notification
 from app.services.approval_service import write_audit
 from app.services.alert_confirm import (
     ACTIVE_STATUSES,
@@ -102,7 +102,8 @@ def _apply_person_face_blur(image_bytes: bytes, detections: list[DetectionResult
         ix2 = max(ix1 + 1, min(w, int(x2)))
         iy2 = max(iy1 + 1, min(h, int(y1 + (y2 - y1) * 0.35)))
         if ix2 > ix1 and iy2 > iy1:
-            crop = img.crop((ix1, iy1, ix2, iy2)).filter(ImageFilter.GaussianBlur(radius=10))
+            # 가까이 찍힌 큰 얼굴은 고정된 세기로는 알아볼 수 있어 크기에 맞춘다
+            crop = img.crop((ix1, iy1, ix2, iy2)).filter(ImageFilter.GaussianBlur(radius=max(10, (ix2 - ix1) / 6)))
             img.paste(crop, (ix1, iy1, ix2, iy2))
             applied = True
     if not applied:
@@ -110,6 +111,26 @@ def _apply_person_face_blur(image_bytes: bytes, detections: list[DetectionResult
     out = io.BytesIO()
     img.save(out, format="PNG")
     return out.getvalue(), True
+
+
+def blurred_event_photo(db: Session, event: Event) -> bytes:
+    """알림 때 찍은 사진에서 사람의 얼굴 부분을 가린 사본. 밖으로 나가는 보고서에 쓴다 (B2). 원본은 바꾸지 않는다."""
+    detector = get_detector_adapter()
+    known = known_classes(detector)
+    if known is not None and "person" not in known:
+        raise PhotoUnavailable("지금 모델은 사람을 찾지 못해 얼굴을 가릴 수 없습니다.")
+    insp = db.get(Inspection, event.inspection_id) if event.inspection_id else None
+    asset = db.get(EvidenceAsset, insp.raw_asset_id) if insp and insp.raw_asset_id else None
+    data = None if asset is None or asset.deleted_at else get_storage_adapter().read_bytes(asset.storage_key, bucket=asset.bucket)
+    if not data:
+        raise PhotoUnavailable("알림 사진이 없거나 보관 기간이 지났습니다.")
+    # 흐릿한 사람도 가리도록 점검 때보다 낮은 신뢰도로 다시 찾는다
+    blurred, _ = _apply_person_face_blur(data, detector.detect(data, 0.10))
+    return blurred
+
+
+class PhotoUnavailable(Exception):
+    pass
 
 
 def save_asset(
@@ -137,6 +158,8 @@ def save_asset(
     expires_at = None
     if kind.upper() in ("RAW", "OVERLAY", "RECHECK") and not is_pinned:
         expires_at = now + dt.timedelta(minutes=settings.routine_photo_retention_min)
+    if kind.upper() == "REPORT_PHOTO" and not is_pinned:  # 승인되면 고정된다
+        expires_at = now + dt.timedelta(days=settings.evidence_retention_days)
     asset = EvidenceAsset(
         site_id=site_id,
         kind=kind.upper(),
@@ -429,13 +452,13 @@ def ingest_frame_and_evaluate(
 
     cannot_inspect = None
     detection_source = "DETECTOR"
+    inspector = get_zone_inspector(lambda: _reference_photo(db, camera))
     if gate.unchanged and settings.change_gate_mode == "on":
         # 추론만 생략한다. 아래의 구역 규칙 판정과 이벤트 처리는 똑같이 수행한다.
         detection_source = "REUSED"
         dets = [dict(d) for d in gate_ref.raw_detections_json]
         model_id, model_version = gate_ref.model_id, gate_ref.model_version
     else:
-        inspector = get_zone_inspector(lambda: _reference_photo(db, camera))
         try:
             dets = inspector.look(image_bytes, hints=hint_detections)
         except CannotInspect as exc:
@@ -510,6 +533,11 @@ def ingest_frame_and_evaluate(
     created_event_ids: list[str] = []
     pending_alerts: list[dict[str, Any]] = []
     first_detection = False
+    homes = [
+        (c.zone, [(float(p[0]), float(p[1])) for p in c.zone.polygon_json], frozenset(t.strip().lower() for t in c.rule.target_classes_json or []))
+        for c in contexts
+        if c.rule.rule_type in ("KEEP_IN", "ABSENCE_WATCH")
+    ]
 
     keep_photo = False
     if recheck_result == "UNVERIFIABLE":
@@ -533,6 +561,7 @@ def ingest_frame_and_evaluate(
                 max_qty=matched_obj.max_qty if matched_obj else None,
                 check_other_items=rule.check_other_items,
                 is_priority=ctx.priority,
+                other_homes=tuple((polygon, classes) for z, polygon, classes in homes if z.id != zone.id),
             )
             res = judge(dets, spec)
             for md in res.items:
@@ -553,6 +582,13 @@ def ingest_frame_and_evaluate(
                         quality_features_json={"source": source_resolution, "recheck": recheck_attempted},
                     )
                 )
+
+            if not simulated and res.verdict in ("NORMAL", "ABSENCE_CANDIDATE") and inspector.cannot_find(spec):
+                # 모델이 배우지 않은 물건은 안 보여도 없다고 할 수 없다. 정상으로도, 빈자리로도 기록하지 않는다
+                insp.error_code = MODEL_CLASS_UNKNOWN
+                if worst_global_verdict == "NORMAL":
+                    worst_global_verdict = "UNVERIFIABLE"
+                continue
 
             observed = state_of(res.verdict, res.absence_subtype)
             if recheck_result == "NEEDS_REVIEW":
@@ -636,7 +672,7 @@ def ingest_frame_and_evaluate(
     insp.overlay_asset_id = overlay_asset.id
     if keep_photo or first_detection:
         keep_evidence(db, insp.id, first_detection=not keep_photo)
-    if worst_global_verdict == "UNVERIFIABLE":
+    if recheck_result == "UNVERIFIABLE":
         db.flush()
         created_event_ids += _check_unseen(db, camera, cap_utc)
 
@@ -673,8 +709,10 @@ def ingest_frame_and_evaluate(
     }
 
 
+MODEL_CLASS_UNKNOWN = "MODEL_CLASS_UNKNOWN"  # 점검 기록의 error_code
+
 # 한 장에 여러 구역이 있을 때 점검의 대표 판정을 고르는 순서
-_VERDICT_RANK = {"NORMAL": 0, "VIOLATION_CANDIDATE": 2}
+_VERDICT_RANK = {"NORMAL": 0, "UNVERIFIABLE": 0.5, "VIOLATION_CANDIDATE": 2}
 
 
 def _check_unseen(db: Session, camera: Camera, now: dt.datetime) -> list[str]:
@@ -1066,9 +1104,8 @@ def run_retention_sweep(db: Session, *, site_id: str, actor_user_id: str | None 
         db.scalars(
             select(EvidenceAsset).where(
                 EvidenceAsset.site_id == site_id,
-                EvidenceAsset.kind.in_(["RAW", "OVERLAY", "RECHECK"]),
                 EvidenceAsset.deleted_at.is_(None),
-                EvidenceAsset.kind.in_(("RAW", "OVERLAY", "RECHECK")),  # 기준 사진과 보고서 PDF는 지우지 않는다
+                EvidenceAsset.kind.in_(("RAW", "OVERLAY", "RECHECK", "REPORT_PHOTO")),  # 기준 사진과 보고서 PDF는 지우지 않는다
             )
         ).all()
     )

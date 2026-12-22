@@ -56,9 +56,11 @@ def _build_reportlab_korean_pdf(
     approved_by: str,
     decided_at_iso: str,
     summary: dict[str, Any],
+    photos: list[tuple[str, bytes]],
 ) -> bytes:
     """reportlab + 한글 TTF 기반 공식 보고서 렌더링 (optional dependency)."""
     from reportlab.lib.pagesizes import A4
+    from reportlab.lib.utils import ImageReader
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
     from reportlab.pdfgen import canvas
@@ -98,6 +100,13 @@ def _build_reportlab_korean_pdf(
     for row in rows:
         c.drawString(40, y, row)
         y -= 18
+    for i, (caption, data) in enumerate(photos):
+        if i % 2 == 0:  # 한 쪽에 두 장
+            c.showPage()
+            c.setFont(font_name, 10)
+        top = 800 - 390 * (i % 2)
+        c.drawString(40, top, f"사진 {i + 1}. {caption} (얼굴 가림 처리)")
+        c.drawImage(ImageReader(io.BytesIO(data)), 40, top - 360, width=515, height=350, preserveAspectRatio=True, anchor="nw")
     c.showPage()
     c.save()
     return buf.getvalue()
@@ -147,7 +156,7 @@ def _build_ascii_fallback_pdf(
         "DISCLAIMER:",
         "  Automated CV snapshot inspections DO NOT replace legally",
         "  required safety inspections or human on-site verification.",
-        "  Cited evidence assets are pinned (exempt from 90d retention).",
+        "  Cited evidence assets are pinned (kept up to 1 year).",
         "----------------------------------------------------------------",
         "JSON DIGEST (ASCII-escaped):",
     ]
@@ -221,6 +230,7 @@ def build_official_report_pdf(
     approved_by: str,
     decided_at_iso: str,
     summary: dict[str, Any],
+    photos: list[tuple[str, bytes]] = (),
     font_path: str | None = None,
 ) -> bytes:
     """공식 보고서 PDF 바이트 생성 (reportlab+한글 TTF 우선, 미설치 시 %PDF-1.4 폴백)."""
@@ -243,9 +253,13 @@ def build_official_report_pdf(
                 approved_by=approved_by,
                 decided_at_iso=decided_at_iso,
                 summary=summary,
+                photos=photos,
             )
         except Exception:
-            pass
+            if photos:  # 폴백 PDF에는 사진이 들어가지 않는다. 빠진 채로 확정하지 않는다
+                raise
+    if photos:
+        raise RuntimeError("한글 글꼴이 없어 사진을 넣은 PDF를 만들 수 없습니다.")
     return _build_ascii_fallback_pdf(
         report_id=report_id,
         title=title,

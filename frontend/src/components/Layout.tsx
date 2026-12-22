@@ -131,7 +131,7 @@ export default function Layout() {
     },
     { to: '/reports', label: '보고서 (F-10)', icon: FileBarChart2, visible: true },
     { to: '/training', label: '교육·개선 (F-11)', icon: GraduationCap, visible: true },
-    { to: '/assistant', label: '로컬 LLM (F-12)', icon: Bot, visible: true },
+    { to: '/assistant', label: '질문 조회 (F-12)', icon: Bot, visible: true },
     {
       to: '/admin',
       label: '관리·감사 로그',

@@ -58,24 +58,28 @@ export function AuthImage({
   assetId,
   alt,
   className = 'w-full rounded-lg border border-slate-200',
+  path = assetId ? `/assets/${assetId}/content` : null,
 }: {
   assetId?: string | null;
+  path?: string | null;
   alt: string;
   className?: string;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     let objUrl: string | null = null;
-    if (!assetId) {
+    if (!path) {
       setUrl(null);
       return;
     }
     setExpired(false);
+    setFailed(null);
     const token = getToken();
-    fetch(`/api/v1/assets/${assetId}/content`, {
+    fetch(`/api/v1${path}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     })
       .then(async (resp) => {
@@ -84,7 +88,11 @@ export function AuthImage({
           setExpired(true);
           return;
         }
-        if (!resp.ok) return;
+        if (!resp.ok) {
+          const detail = await resp.json().then((b) => b.detail, () => null);
+          if (active) setFailed(typeof detail === 'string' ? detail : '사진을 불러오지 못했습니다.');
+          return;
+        }
         const blob = await resp.blob();
         objUrl = URL.createObjectURL(blob);
         if (active) setUrl(objUrl);
@@ -94,8 +102,9 @@ export function AuthImage({
       active = false;
       if (objUrl) URL.revokeObjectURL(objUrl);
     };
-  }, [assetId]);
+  }, [path]);
 
+  if (failed) return <div className="rounded-lg bg-slate-100 p-4 text-xs text-red-700">{failed}</div>;
   if (expired) {
     return (
       <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-100 py-12 text-slate-500">

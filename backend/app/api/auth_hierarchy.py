@@ -44,7 +44,7 @@ from app.models import (
     ZoneRule,
     ZoneSchedule,
 )
-from app.services.adapters import get_segmenter_adapter, get_storage_adapter
+from app.services.adapters import get_detector_adapter, get_segmenter_adapter, get_storage_adapter, known_classes
 from app.services.approval_service import create_and_submit_request, write_audit
 from app.services.geometry import compute_homography, polygon_area, validate_polygon
 
@@ -250,6 +250,10 @@ def get_zone_detail(zone_id: str, ctx: AuthContext = Depends(get_current_user), 
     cam = db.scalar(select(Camera).where(Camera.id == z.camera_id))
     calib = db.scalar(select(CameraCalibration).where(CameraCalibration.camera_id == z.camera_id, CameraCalibration.is_active.is_(True)))
     rules = list(db.scalars(select(ZoneRule).where(ZoneRule.zone_id == z.id)).all())
+    try:
+        known = known_classes(get_detector_adapter())
+    except RuntimeError:  # 모델을 못 불러와도 구역 화면은 열린다
+        known = None
     objs = list(db.scalars(select(ObjectProfile).where(ObjectProfile.zone_id == z.id)).all())
     scheds = list(db.scalars(select(ZoneSchedule).where(ZoneSchedule.zone_id == z.id)).all())
     assigns = list(db.scalars(select(Assignment).where(Assignment.target_type == "ZONE", Assignment.target_id == z.id)).all())
@@ -305,6 +309,7 @@ def get_zone_detail(zone_id: str, ctx: AuthContext = Depends(get_current_user), 
                 "cooldown_sec": r.cooldown_sec,
                 "allow_auto_resolve": r.allow_auto_resolve,
                 "check_other_items": r.check_other_items,
+                "unknown_classes": sorted({c.strip().lower() for c in r.target_classes_json or []} - known) if known is not None else [],
                 "is_legal_reference": r.is_legal_reference,
                 "version": r.version,
             }

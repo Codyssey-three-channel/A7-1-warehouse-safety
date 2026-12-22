@@ -59,7 +59,7 @@ if ($LASTEXITCODE) { throw "분할 위반 확인 필요" }
 
 ## 3. 학습을 재개할 때
 
-Kaggle에서 학습하려면 먼저 [Kaggle 학습 안내](kaggle_training_guide.md)를 본다. 이 문서의 AI-Hub 자료는 서면 허용을 받기 전에는 Kaggle에 올리지 않는다.
+Kaggle에서 학습하려면 먼저 [Kaggle 학습 안내](kaggle_training_guide.md)를 본다. 이 문서의 AI-Hub 자료는 Kaggle에 올리지 않고 우리 PC에서 학습한다.
 
 1. [Q40 촬영 지침](q40_test_capture_guide.md)에 따라 현장 직접 촬영본만 별도 test로 동결한다. 공개·합성 자료를 test에 넣지 않는다. train과 val의 클래스 분포, 이미지·라벨 매칭, test와의 촬영 그룹 분리를 검토하고 최종 통합 폴더에 `validate_splits.py --dataset-dir <폴더> --require-test-non-empty`를 실행한다.
 2. 사전학습 모델을 동결한 평가셋에서 측정한다. 환경과 데이터 버전, 클래스 순서, seed, 가중치 해시를 기록한다. RTX 3060 Ti 8GB에서 CUDA 확인 후 메모리 부족 시 배치를 낮춘 실험 설정을 별도 보관한다.

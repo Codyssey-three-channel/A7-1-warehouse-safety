@@ -9,7 +9,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](backend/requirements.txt)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)](backend/app/)
 [![React](https://img.shields.io/badge/React%20%2B%20TS-Frontend%201.4.0-61DAFB?logo=react&logoColor=black)](frontend/package.json)
-[![Tests](https://img.shields.io/badge/tests-210%20local-3fb950)](#-검증)
+[![Tests](https://img.shields.io/badge/tests-222%20local-3fb950)](#-검증)
 [![CI](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml/badge.svg)](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml)
 [![Alembic](https://img.shields.io/badge/Alembic-7%20revisions-58a6ff)](backend/alembic/versions/)
 [![LLM%20Gold](https://img.shields.io/badge/LLM%20gold%20set-100%20cases-8957e5)](scripts/bench/llm_gold_v1.jsonl)
@@ -29,7 +29,7 @@
 
 **현장 3정5S · 안전선(비상구 · 통로 · 소화기 · 말통 · 대차 등) 스냅샷 자동 점검 시스템**
 
-현장 전용 **Tier 1 온프레미스 서버(`32GB RAM`, `RTX 3060 12GB` / `4060 8GB+`)** 안에서 동작합니다. 기본 설정은 외부 AI API 전송 **`0 bytes`**이고, `LLM_BACKEND=api`를 고르면 질문 문장만 이름을 별칭으로 바꿔 보냅니다. 세 가지 축을 하나로 묶습니다.
+현장 전용 **Tier 1 온프레미스 서버(`32GB RAM`, `RTX 3060 12GB` / `4060 8GB+`)** 안에서 동작합니다. 사진과 점검 기록은 외부로 보내지 않습니다. 질문 조회는 외부 API(GPT)가 기본이라 질문 문장만 이름을 별칭으로 바꿔 보내고, 로컬 LLM을 고르면 이것도 보내지 않습니다. 세 가지 축을 하나로 묶습니다.
 
 | 축 | 역할 | 핵심 원칙 |
 |---|---|---|
@@ -42,7 +42,7 @@
 | 난점 | 수치 · 제약 | 설계 대응 |
 |---|---|---|
 | **학습 데이터 준비** | AI-Hub 510 라벨 39,083건 선별, 검증 이미지 4,840장 확인 | [선별 결과와 학습 재개 절차](docs/training_handoff.md) · 실제 학습 및 현장 평가는 보류 |
-| **폐쇄망 보안** | 외부 LLM/클라우드 전송 기본 **`0 bytes`** | 로컬 `Ollama` + `ai_net` egress 차단 + DB `app_rw`/`llm_ro` 권한 분리 |
+| **폐쇄망 보안** | 사진·기록의 외부 전송 **`0 bytes`**, 질문 문장만 별칭 처리 후 외부 API | 로컬 `Ollama` + `ai_net` egress 차단 + DB `app_rw`/`llm_ro` 권한 분리 |
 | **오탐 · 과알림 피로** | 경계 걸침·잠깐 가림·저조도 | `ALERT_OPEN → POST_ACTION_PENDING → RESOLVED`, `CAUTION`만 자동 종결 선택 |
 | **실제 현장 변경 통제** | 임계값·모델 무단 교체 사고 위험 | `F-15` **`4-eyes` 전자결재** + `ZoneRule` 낙관적 락 + 직전 2버전 롤백 보관 |
 | **테스트 누수** | 합성·공개셋이 `test`에 섞이면 가짜 성능 | `Q40` 실촬영 `test v1.0` 분리, `validate_splits.py` 혼입·중복 자동 차단 |
@@ -88,7 +88,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
       ├──► [F-15 전자결재]  4-eyes · 불변 스냅샷(SHA-256) · 감사 로그(append-only)
       │       └─ 구역 규칙 / 모델 승격 / LLM 설정 / 공식 PDF 보고서
       │
-      └──► [로컬 소형 LLM]  Ollama qwen3:4b (기본 egress 0 bytes)
+      └──► [질문 조회 LLM]  외부 API(기본) 또는 로컬 Ollama qwen3:4b
               ├─ F-12a 조회: 엄격 JSON Schema ─► v_llm_* 읽기 전용 뷰
               └─ F-12b 초안: CONFIG_DRAFT_JSON_SCHEMA ─► F-15 결재 상신
 ```
@@ -100,11 +100,11 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 |---|---|---|
 | `backend/app/` | 28개 `.py` · DB 37개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
 | `backend/alembic/versions/` | 7개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` |
-| `backend/tests/` | 17개 파일 · **165 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
+| `backend/tests/` | 18개 파일 · **174 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
 | `frontend/src/` | 19개 TS/TSX · **13 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
 | `scripts/dataset/` | 파이프라인 + **12 passed** | AI-Hub `510` / Roboflow 매핑·병합·`test` 혼입 검증 |
 | `scripts/training/` | 학습/변환/게이트, Kaggle 묶기 + **7 passed** | `train_yolo.py`(`freeze` 지원), `export_onnx.py`, `eval_on_q40.py` |
-| `scripts/bench/` | 벤치/골드셋 + **13 passed** | `llm_gold_v1.jsonl` (`100건`), `eval_llm_json.py`, `eval_zone_judgment.py`, `benchmark_inference.py` |
+| `scripts/bench/` | 벤치/골드셋 + **16 passed** | `llm_gold_v1.jsonl` (`100건`), `eval_llm_json.py`, `eval_zone_judgment.py`, `benchmark_inference.py` |
 | `scripts/ops/` | 운영 도구 | `preflight_check.py`, `backup_restore.sh` |
 | `infra/` | Postgres · Nginx · Systemd | `post_migrate_hardening.sql`, TLS/리버스 프록시, Edge 워치독 |
 | `docs/` | **30개** `.md` | 명세·결정 로그(`Q1~Q42`)·설계 8편·런북·LLM 계획·브랜치 전략 |
@@ -121,8 +121,8 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 <td width="25%" align="center">
 
 **자동 검증 테스트**
-### 210 passed
-<sub>Backend 165 · FE 13 · Bench/Data/Train 32</sub>
+### 222 passed
+<sub>Backend 174 · FE 13 · Bench/Data/Train 35</sub>
 
 </td>
 <td width="25%" align="center">
@@ -157,12 +157,12 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 
 | 검사 | 명령 | 결과 |
 |---|---|---|
-| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **165 passed** |
+| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **174 passed** |
 | Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **13 passed** · 0 error |
 | Dataset 파이프라인 | `.venv/bin/python -m unittest scripts/dataset/test_dataset_pipeline.py -v` | **12 passed** |
 | 학습 · 승격 게이트 | `.venv/bin/python -m unittest scripts/training/test_training_pipeline.py scripts/training/kaggle/test_kaggle_pack.py -v` | **7 passed** |
 | LLM 골드셋 무결성 · 스코어러 | `python3 scripts/bench/eval_llm_json.py --validate-only && .venv/bin/python -m unittest scripts/bench/test_eval_llm_json.py -v` | **100건 valid · 4 passed** |
-| 구역 판정 · 변화 감지 평가 도구 | `.venv/bin/python -m unittest scripts/bench/test_eval_zone_judgment.py -v` | **9 passed** · [합성 장면 측정값](docs/change_gate_and_zone_accuracy.md) |
+| 구역 판정 · 변화 감지 평가 도구 | `.venv/bin/python -m unittest scripts/bench/test_eval_zone_judgment.py scripts/bench/test_q40_manifest.py -v` | **12 passed** · [합성 장면 측정값](docs/change_gate_and_zone_accuracy.md) |
 | LLM Mock 기준선 | `PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode mock` | parse `1.0` · block `1.0` · table `0.90` · filter `0.16` |
 | 시크릿 스캔 (CI) | `gitleaks v8.30.1` (`--redact`, SHA-256 검증) | **pass** |
 | 운영 사전 검증 | `.venv/bin/python scripts/ops/preflight_check.py --env-file .env.prod --check-compose docker-compose.yml` | 예시 파일 5개 플레이스홀더 정상 탐지 |

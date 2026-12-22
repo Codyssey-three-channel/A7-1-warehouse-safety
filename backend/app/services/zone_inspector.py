@@ -14,9 +14,9 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from app.core.config import get_settings
-from app.services.adapters import DetectionResult, DetectorAdapter, get_detector_adapter
+from app.services.adapters import DetectionResult, DetectorAdapter, get_detector_adapter, known_classes
 from app.services.change_gate import changed_boxes, is_usable_photo
-from app.services.geometry import UNKNOWN_OBJECT, evaluate_zone_detections
+from app.services.geometry import UNKNOWN_OBJECT, evaluate_zone_detections, extract_footpoint_px, point_in_polygon
 
 
 class CannotInspect(Exception):
@@ -39,6 +39,8 @@ class ZoneSpec:
     max_qty: int | None = None
     check_other_items: bool = False
     is_priority: bool = False
+    # 같은 화면의 다른 지정석: (구역, 그 자리에 둘 물건 종류). 거기 놓인 물건은 이 지정석의 이탈이 아니다
+    other_homes: tuple[tuple[list[tuple[float, float]], frozenset[str]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -50,7 +52,16 @@ class ZoneResult:
     other_items: list[str] = field(default_factory=list)
 
 
+def _at_other_home(d: DetectionResult, zone: ZoneSpec) -> bool:
+    foot, name = extract_footpoint_px(d["bbox_xyxy"], d.get("mask_polygon")), str(d["class_name"]).strip().lower()
+    if point_in_polygon(foot, zone.polygon):
+        return False
+    return any(name in classes and point_in_polygon(foot, polygon) for polygon, classes in zone.other_homes)
+
+
 def judge(detections: Iterable[DetectionResult], zone: ZoneSpec) -> ZoneResult:
+    if zone.rule_type == "KEEP_IN":
+        detections = [d for d in detections if not _at_other_home(d, zone)]
     res = evaluate_zone_detections(
         rule_type=zone.rule_type,
         zone_polygon_px=zone.polygon,
@@ -74,6 +85,8 @@ class ZoneInspector(Protocol):
 
     def look(self, photo: bytes, *, hints: list[DetectionResult] | None = None) -> list[DetectionResult]: ...
 
+    def cannot_find(self, zone: ZoneSpec) -> set[str]: ...
+
 
 class DetectorInspector:
     """후보 ①②: 탐지 모델 하나로 물건을 찾는다."""
@@ -81,6 +94,11 @@ class DetectorInspector:
     def __init__(self, detector: DetectorAdapter, confidence: float) -> None:
         self._detector, self.confidence = detector, confidence
         self.model_id, self.model_version = detector.model_id, detector.model_version
+
+    def cannot_find(self, zone: ZoneSpec) -> set[str]:
+        """구역의 대상 중 모델이 배우지 않은 물건. 있으면 "안 보인다"를 "없다"로 읽을 수 없다."""
+        known = known_classes(self._detector)
+        return set() if known is None else {c.strip().lower() for c in zone.target_classes} - known
 
     def look(self, photo: bytes, *, hints: list[DetectionResult] | None = None) -> list[DetectionResult]:
         if hints is None and not is_usable_photo(photo):
@@ -98,6 +116,10 @@ class ReferenceInspector(DetectorInspector):
         super().__init__(detector, confidence)
         self.model_id = f"reference+{detector.model_id}"
         self._load_reference = load_reference
+
+    def cannot_find(self, zone: ZoneSpec) -> set[str]:
+        # 비워 둘 곳에서는 배우지 않은 물건도 바닥이 달라진 것으로 찾는다
+        return set() if zone.rule_type == "KEEP_OUT" else super().cannot_find(zone)
 
     def look(self, photo: bytes, *, hints: list[DetectionResult] | None = None) -> list[DetectionResult]:
         found = super().look(photo, hints=hints)

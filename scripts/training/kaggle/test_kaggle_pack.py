@@ -38,8 +38,8 @@ class PackTests(unittest.TestCase):
             self.records.append({**base, **fields})
         (self.data / "manifest_records.jsonl").write_text("\n".join(map(json.dumps, self.records)))
 
-    def pack(self, **kw):
-        return pk.pack(self.data, self.root / "out", kaggle_id="me/pack", title="t" * 8, **kw)
+    def pack(self):
+        return pk.pack(self.data, self.root / "out", kaggle_id="me/pack", title="t" * 8)
 
     def test_packs_small_images_labels_and_code(self) -> None:
         info = self.pack()
@@ -52,21 +52,17 @@ class PackTests(unittest.TestCase):
         self.assertNotIn("path:", info["classes_yaml"])
         self.assertNotIn("test:", info["classes_yaml"])
 
-    def assert_refused(self, message: str, **kw) -> None:
+    def assert_refused(self, message: str) -> None:
         with self.assertRaisesRegex(pk.Refused, message):
-            self.pack(**kw)
+            self.pack()
         self.assertFalse((self.root / "out").exists())
 
-    def test_refuses_aihub_without_permission_document(self) -> None:
+    def test_refuses_aihub_photos_under_any_name(self) -> None:
         self.add("train", "c", color=30, source_dataset="aihub_warehouse_510")
         self.assert_refused("AI-Hub")
-        self.assert_refused("근거 문서", aihub_permission=self.root / "none.pdf")
-        doc = self.root / "ok.txt"
-        doc.write_text("답변")
         self.records[-1].update(source_dataset="mine", license="AI-Hub Domestic Approval Required")
         (self.data / "manifest_records.jsonl").write_text("\n".join(map(json.dumps, self.records)))
         self.assert_refused("AI-Hub")
-        self.assertEqual(self.pack(aihub_permission=doc)["sources"]["mine"], 1)
 
     def test_refuses_own_photos_and_unknown_photos(self) -> None:
         self.add("train", "c", color=30, origin="real_capture")

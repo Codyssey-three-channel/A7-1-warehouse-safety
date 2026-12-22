@@ -7,13 +7,13 @@ from __future__ import annotations
 
 import datetime as dt
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.security import ensure_utc
 from app.models import Camera, Inspection, Zone
-from app.services.inspection_service import camera_interval_sec, open_unseen_event
+from app.services.inspection_service import MODEL_CLASS_UNKNOWN, camera_interval_sec, open_unseen_event
 
 UNSEEN_VERDICTS = ("UNVERIFIABLE", "INSPECTION_UNAVAILABLE")
 
@@ -31,7 +31,8 @@ def unseen_reason(db: Session, camera: Camera, now: dt.datetime) -> str | None:
     last_photo = edge(func.max, Inspection.is_available.is_(True)) or first
     if (now - last_photo).total_seconds() >= lost_after:
         return "INSPECTION_UNAVAILABLE"
-    last_good = edge(func.max, Inspection.inspection_verdict.not_in(UNSEEN_VERDICTS))
+    # 모델이 모르는 물건 때문에 판정하지 못한 사진은 화면이 가려진 것이 아니다
+    last_good = edge(func.max, or_(Inspection.inspection_verdict.not_in(UNSEEN_VERDICTS), Inspection.error_code == MODEL_CLASS_UNKNOWN))
     since = edge(func.min, *([Inspection.captured_at > last_good] if last_good else []))
     if since and (now - since).total_seconds() >= get_settings().obscured_alert_sec:
         return "UNVERIFIABLE"

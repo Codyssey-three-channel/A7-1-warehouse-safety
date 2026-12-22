@@ -84,7 +84,7 @@ export default function LoginPage() {
             </h1>
             <p className="text-sm text-slate-300 leading-relaxed">
               3정5S 구역 준수 기록, 3단계 안전 알림, 4점 바닥 Homography 실측 판정,
-              4-eyes 공통 전자결재(F-15), 폐쇄형 로컬 LLM 조회를 통합 지원합니다.
+              4-eyes 공통 전자결재(F-15), 질문 조회를 통합 지원합니다.
             </p>
           </div>
           <div className="mt-8 rounded-lg bg-slate-900/70 p-3.5 text-xs text-slate-300 space-y-1">

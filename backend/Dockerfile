@@ -4,6 +4,9 @@ WORKDIR /app
 # 비루트 실행 계정 생성 (최소 권한)
 RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
 
+# 공식 보고서 PDF의 한글 글꼴
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-nanum && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
