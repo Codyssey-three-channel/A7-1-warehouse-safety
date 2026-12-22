@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api import auth_hierarchy, demo, events_approvals, reports_admin, system
+from app.api import auth_hierarchy, demo, events_approvals, registration, reports_admin, system
 from app.core import database as db_mod
 from app.core.config import get_settings
 from app.services.seed import ensure_demo_seed
@@ -100,6 +100,7 @@ def create_app() -> FastAPI:
 
     app.include_router(system.router, prefix="/api/v1", tags=["System"])
     app.include_router(auth_hierarchy.router, prefix="/api/v1", tags=["Auth & Hierarchy"])
+    app.include_router(registration.router, prefix="/api/v1", tags=["Registration"])
     app.include_router(events_approvals.router, prefix="/api/v1", tags=["Events & Approvals"])
     app.include_router(reports_admin.router, prefix="/api/v1", tags=["Reports, LLM & Admin"])
 

@@ -1,5 +1,7 @@
 # 로컬 소형 LLM 모델 선정 · 평가 · 학습(Fine-Tuning) 기획서 (v1.1 — Tier 1 확정)
 
+> **먼저 읽을 것:** 아래 내용 가운데 보관 기간, 알림 조건, 외부 LLM 사용 등은 2026-12-22에 바뀌었다. 다른 곳은 [통합 명세](team_spec_2026-12-22.md)가 우선한다.
+
 - **작성일:** `2026-12-20`
 - **적용 범위:** `F-12a`(읽기 전용 allowlist 조회 계획 JSON), `F-12b`(설정 변경 초안 JSON → `F-15` 결재 상신), 외부 전송 `0 bytes`(`egress_bytes=0`)
 - **연계 문서:** [`./external_execution_runbook.md`](./external_execution_runbook.md) · [`./decisions_2026-12-20.md`](./decisions_2026-12-20.md) (`Q19`, `Q39`, `Q41`) · [`../backend/app/services/adapters.py`](../backend/app/services/adapters.py) · [`../backend/app/services/llm_query.py`](../backend/app/services/llm_query.py)

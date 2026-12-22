@@ -65,7 +65,7 @@ def _build_reportlab_korean_pdf(
     from reportlab.pdfbase.ttfonts import TTFont
     from reportlab.pdfgen import canvas
 
-    font_name = "SafetyCVKorean"
+    font_name = f"SafetyCVKorean-{font_path}"  # 글꼴 파일이 바뀌면 새로 등록한다
     if font_name not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont(font_name, str(font_path)))
 
@@ -81,7 +81,7 @@ def _build_reportlab_korean_pdf(
     rows = [
         f"보고서 ID: {report_id}",
         f"제목: {title}",
-        f"집계 단위 / 구분: {granularity} / {data_type}",
+        f"집계 단위 / 구분: {granularity} / {data_type} / 구역: {summary.get('zone_name') or '전체'}",
         f"대상 기간 (KST): {period_start} ~ {period_end}",
         f"개정판: v{revision_no}",
         f"최종 승인자: {approved_by} ({decided_at_iso} UTC)",
@@ -92,10 +92,12 @@ def _build_reportlab_korean_pdf(
         f"정상률(%): {summary.get('normal_rate_pct')}",
         f"총 이벤트: {summary.get('total_events', 0)}건 | 잠정 알림: {summary.get('provisional_alerts', 0)}건 | 확정 위반: {summary.get('confirmed_violations', 0)}건",
         f"종결 건수: {summary.get('closed_events', 0)}건 | 종결률(%): {summary.get('closure_rate_pct')}",
+        f"미결 건수: {summary.get('open_events', 0)}건",
+        *[f"  - {c['opened_at'][:10]} {c['title'][:40]}" for c in summary.get("open_cases", [])[:10]],
         f"평균 확인(분): {summary.get('avg_ack_minutes')} | 평균 종결(분): {summary.get('avg_resolve_minutes')}",
         "--------------------------------------------------------------------",
         "면책 고지: 본 자동 CV 스냅샷 점검 결과는 법정 안전 점검 및 사람의 현장 확인을 대체하지 않습니다.",
-        "보존 안내: 공식 보고서 인용 증빙 자산은 최대 1년 동안 보관됩니다.",
+        f"보관 안내: 이 PDF는 승인한 날부터 {get_settings().report_pdf_retention_days // 365}년, 인용한 사진 파일은 최대 1년 동안 서버에 보관합니다.",
     ]
     for row in rows:
         c.drawString(40, y, row)
@@ -149,6 +151,7 @@ def _build_ascii_fallback_pdf(
         f"  Provisional Alerts                 : {summary.get('provisional_alerts', 0)}",
         f"  Confirmed Violations               : {summary.get('confirmed_violations', 0)}",
         f"  Closed Events                      : {summary.get('closed_events', 0)}",
+        f"  Open Events                        : {summary.get('open_events', 0)}",
         f"  Closure Rate (%)                   : {summary.get('closure_rate_pct')}",
         f"  Avg Ack Minutes                    : {summary.get('avg_ack_minutes')}",
         f"  Avg Resolve Minutes                : {summary.get('avg_resolve_minutes')}",

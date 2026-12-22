@@ -13,9 +13,9 @@
 | 유지할 부분 | 위치 | 고칠 것 |
 |---|---|---|
 | 엣지 전송·재전송 | `edge/edge_agent.py` | 원본 24시간 임시 보관 추가 (5.8절). **구현함** |
-| 결재, 본인 승인 금지 | `backend/app/services/approval_service.py` | 결재 대상을 C2 범위에 맞추기 |
+| 결재, 본인 승인 금지 | `backend/app/services/approval_service.py` | 결재 대상을 C2 범위에 맞춤 (반영함) |
 | cm 보정, 발점 | `backend/app/services/geometry.py` | 아랫변 걸침, 금지 구역 걸침 추가 (A2, A3). **구현함** |
-| 물체 클릭 등록, 얼굴 블러 | `adapters.py`, `inspection_service.py` | 외부로 나갈 때 블러 기본 켜짐 (B2) |
+| 물체 클릭 등록, 얼굴 블러 | `adapters.py`, `inspection_service.py` | 외부로 나갈 때 블러 기본 켜짐 (B2, 반영함) |
 | 조회 안전장치 | `backend/app/services/llm_query.py` | 유지. 사업장 제한이 이미 있다 |
 | "사용 중" 만료 | `inspection_service.py`의 `expire_in_use_holds` | 일반 2시간 유지, 중요 구역 30분 추가 (A5). **구현함** |
 | 증거 사진 삭제 | `inspection_service.py`의 `run_retention_sweep` | 90일 → 30일, 고정된 사진 최대 1년 (B3). **구현함** |

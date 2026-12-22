@@ -30,6 +30,7 @@ from app.models import (
     Camera,
     Detection,
     Event,
+    EvidenceAsset,
     EventAction,
     EventStateHistory,
     Inspection,
@@ -37,13 +38,14 @@ from app.models import (
     User,
     Zone,
 )
+from app.services.alert_confirm import is_important_zone
 from app.services.approval_service import (
+    check_document_type,
     approve_step,
     compute_diff,
     create_and_submit_request,
     escalate_overdue_steps,
     reject_step,
-    submit_existing_request,
     withdraw_request,
     write_audit,
 )
@@ -234,7 +236,7 @@ def list_events(
     rows = list(db.scalars(stmt.order_by(Event.opened_at.desc())).all())
     today_kst = utcnow().astimezone(KST).date()
     zone_rows = db.scalars(select(Zone).where(Zone.site_id == ctx.site_id)).all()
-    zones, priority_zones = {z.id: z.name for z in zone_rows}, {z.id for z in zone_rows if z.is_priority_safety}
+    zones, priority_zones = {z.id: z.name for z in zone_rows}, {z.id for z in zone_rows if is_important_zone(db, z)}
     assigns = list(db.scalars(select(Assignment).where(Assignment.site_id == ctx.site_id, Assignment.target_type == "ZONE", Assignment.assignment_role == "PRIMARY")).all())
     users = {u.id: u.name for u in db.scalars(select(User).where(User.site_id == ctx.site_id)).all()}
     primary_map = {a.target_id: users.get(a.user_id, "") for a in assigns}
@@ -282,6 +284,12 @@ def list_events(
     return filtered
 
 
+def _overlay_or_raw(db: Session, insp: Inspection) -> str | None:
+    """30일이 지난 미결 건은 표시한 사진을 지우고 얼굴을 가린 사진만 남긴다. 그때는 그것을 보여 준다."""
+    overlay = db.get(EvidenceAsset, insp.overlay_asset_id) if insp.overlay_asset_id else None
+    return overlay.id if overlay and not overlay.deleted_at else insp.raw_asset_id
+
+
 @router.get("/events/{event_id}")
 def get_event_detail(event_id: str, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
     e = db.scalar(select(Event).where(Event.id == event_id, Event.site_id == ctx.site_id))
@@ -323,7 +331,7 @@ def get_event_detail(event_id: str, ctx: AuthContext = Depends(get_current_user)
         },
         "evidence": {
             "raw_asset_id": insp.raw_asset_id if insp else None,
-            "overlay_asset_id": insp.overlay_asset_id if insp else None,
+            "overlay_asset_id": _overlay_or_raw(db, insp) if insp else None,
             "recheck_asset_id": insp.recheck_asset_id if insp else None,
             "observation_status": insp.observation_status if insp else None,
             "recheck_attempted": insp.recheck_attempted if insp else False,
@@ -393,7 +401,7 @@ def _set_reason(db: Session, e: Event, ctx: AuthContext, reason: str, valid_hour
 
 
 def _is_priority_case(db: Session, e: Event) -> bool:
-    return e.alert_level == "PRIORITY" or db.get(Zone, e.zone_id).is_priority_safety
+    return e.alert_level == "PRIORITY" or is_important_zone(db, db.get(Zone, e.zone_id))
 
 
 class BulkInUseBody(BaseModel):
@@ -555,7 +563,6 @@ def resolve_event(event_id: str, body: ResolveBody, ctx: AuthContext = Depends(g
 
 @router.post("/events/{event_id}/recheck")
 def manual_recheck(event_id: str, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
-    from app.models import EvidenceAsset
     from app.services.adapters import get_detector_adapter, get_storage_adapter
     from app.services.inspection_service import _classify_observation
 
@@ -712,6 +719,7 @@ class ApprovalCreateBody(BaseModel):
 @router.post("/approvals")
 def create_approval(body: ApprovalCreateBody, request: Request, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
     _check_not_readonly(ctx)
+    check_document_type(body.doc_type, body.target_type)
     req = create_and_submit_request(
         db,
         site_id=ctx.site_id,
@@ -858,6 +866,8 @@ def create_delegation(body: DelegationCreateBody, ctx: AuthContext = Depends(get
     _check_not_readonly(ctx)
     if body.delegate_user_id == ctx.user.id:
         raise HTTPException(status_code=422, detail="본인에게 대결을 위임할 수 없습니다.")
+    if not db.scalar(select(User.id).where(User.id == body.delegate_user_id, User.site_id == ctx.site_id, User.is_active.is_(True))):
+        raise HTTPException(status_code=422, detail="같은 사업장의 사용자에게만 위임할 수 있습니다.")
     vf = dt.datetime.fromisoformat(body.valid_from.replace("Z", "+00:00"))
     vt = dt.datetime.fromisoformat(body.valid_to.replace("Z", "+00:00"))
     if vt <= vf:

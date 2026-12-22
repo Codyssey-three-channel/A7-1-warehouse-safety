@@ -38,6 +38,17 @@ def verdict_of(state: str) -> tuple[str, str | None]:
     return ("ABSENCE_CANDIDATE", state) if state in _ABSENCE else (state, None)
 
 
+def is_counted(o: ObjectProfile) -> bool:
+    return bool(o.expected_qty) or o.max_qty is not None
+
+
+def is_important_zone(db: Session, zone: Zone) -> bool:
+    """중요 구역이거나, 중요한 물건이 등록된 구역 (A13)."""
+    return zone.is_priority_safety or db.scalar(
+        select(ObjectProfile.id).where(ObjectProfile.zone_id == zone.id, ObjectProfile.is_active.is_(True), ObjectProfile.importance == "HIGH").limit(1)
+    ) is not None
+
+
 @dataclass(frozen=True)
 class RuleContext:
     """규칙 하나를 판정하고 알리는 데 필요한 값. 물건과 구역의 중요도가 다르면 높은 쪽을 쓴다 (A13)."""
@@ -47,6 +58,7 @@ class RuleContext:
     interval_sec: int  # 카메라가 실제로 찍는 주기
     qty_object: ObjectProfile | None
     priority: bool
+    item_margins_cm: dict[str, float]
 
     @classmethod
     def build(cls, zone: Zone, rule: ZoneRule, objects: list[ObjectProfile], interval_sec: int) -> RuleContext:
@@ -55,9 +67,17 @@ class RuleContext:
             zone=zone,
             rule=rule,
             interval_sec=interval_sec,
-            qty_object=next((o for o in mine if o.expected_qty or o.max_qty is not None), None),
+            qty_object=next((o for o in mine if is_counted(o)), None),
             priority=zone.is_priority_safety or any(o.importance == "HIGH" for o in mine),
+            item_margins_cm={o.model_class_name: o.safety_margin_cm for o in mine if o.safety_margin_cm},
         )
+
+    @property
+    def target_classes(self) -> list[str]:
+        """수량 규칙은 등록한 물건 하나만 센다. 다른 물건과 합쳐 세지 않는다 (B7)."""
+        if self.rule.rule_type == "ABSENCE_WATCH" and self.qty_object:
+            return [self.qty_object.model_class_name]
+        return self.rule.target_classes_json or []
 
     def level(self, state: str) -> str:
         return alert_level_for(

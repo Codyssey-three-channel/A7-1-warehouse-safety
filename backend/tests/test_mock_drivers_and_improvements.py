@@ -414,11 +414,11 @@ def test_t_app_09_parallel_agree_requires_all_approvers(demo_client: TestClient)
             site_id=site.id,
             requester=req_user,
             doc_type="PARALLEL_TEST",
-            target_type="LLM_DRAFT",
-            target_id=None,
+            target_type="ZONE",
+            target_id=db.scalar(select(Zone.id).where(Zone.site_id == site.id)),
             title="병렬 합의 검증 건",
             reason="전원 동의 확인",
-            draft_payload={"ok": True},
+            draft_payload={"description": "병렬 합의"},
         )
         db.commit()
 

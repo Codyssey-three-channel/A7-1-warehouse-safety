@@ -14,12 +14,14 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import re
 from typing import Any
 
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.security import mask_sensitive, utcnow
 from app.models import (
     ApprovalDelegation,
@@ -51,6 +53,29 @@ from app.services.adapters import get_storage_adapter
 from app.services.geometry import compute_homography, validate_polygon
 from app.services.pubsub import broker
 
+# 대상마다 쓸 수 있는 문서. 여기에 없으면 승인해도 바뀌는 것이 없으므로 상신할 때 거절한다 (C2)
+DOC_TYPES_FOR = {
+    "EVENT": {"ACTION_CLOSE", "FALSE_POSITIVE"},
+    "REPORT": {"REPORT_OFFICIAL"},
+    "ZONE": {"SECTOR_CHANGE"},
+    "ZONE_RULE": {"RULE_CALIB_CHANGE"},
+    "CALIBRATION": {"RULE_CALIB_CHANGE"},
+    "OBJECT_PROFILE": {"OBJECT_CHANGE"},
+    "CAMERA": {"CAMERA_CHANGE"},
+    "NOTIFICATION_POLICY": {"POLICY_CHANGE"},
+    "LLM_DRAFT": {"LLM_CONFIG"},
+    "ASSIGNMENT": {"ASSIGNMENT_CHANGE"},
+    "SCHEDULE": {"SCHEDULE_CHANGE"},
+}
+CREATABLE_TARGETS = {"ZONE", "OBJECT_PROFILE", "CAMERA"}  # target_id 없이 새로 만들 수 있는 대상
+
+# 결재로 바꿀 수 있는 값. 변경 전 값을 보여 줄 때와 반영할 때 같은 목록을 쓴다
+RULE_FIELDS = ("name", "target_classes_json", "safety_margin_cm", "boundary_tolerance_cm", "check_interval_sec", "violation_alert_sec", "sustained_alert_sec", "cooldown_sec", "allow_auto_resolve", "check_other_items", "is_legal_reference", "is_active")
+OBJECT_FIELDS = ("label", "model_class_name", "importance", "expected_qty", "max_qty", "is_hazardous", "safety_margin_cm", "allowed_absence_sec", "check_interval_sec", "geometry_json", "seg_mask_json", "registration_mode", "is_active")
+ZONE_FIELDS = ("name", "description", "polygon_json", "is_priority_safety", "is_active")
+CAMERA_FIELDS = ("name", "input_type", "channel", "heartbeat_timeout_sec", "ref_asset_id", "is_active")
+POLICY_FIELDS = ("channels_json", "remind_interval_sec", "escalate_after_sec", "escalation_target_role", "is_enabled")
+
 CONFIG_DOC_TYPES = {
     "SECTOR_CHANGE",
     "OBJECT_CHANGE",
@@ -61,6 +86,12 @@ CONFIG_DOC_TYPES = {
     "ASSIGNMENT_CHANGE",
     "LLM_CONFIG",
 }
+
+
+def check_document_type(doc_type: str, target_type: str) -> None:
+    allowed = DOC_TYPES_FOR.get(target_type.upper(), set())
+    if doc_type.upper() not in allowed:
+        raise HTTPException(status_code=422, detail=f"{target_type}에는 {doc_type} 문서를 쓸 수 없습니다. 승인해도 반영되지 않습니다.")
 
 
 def canonical_sha256(payload: Any) -> str:
@@ -119,9 +150,10 @@ def evaluate_safe_dsl(condition: dict[str, Any] | None, context: dict[str, Any])
 
 
 def compute_diff(before: dict[str, Any] | None, after: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """바꾸려는 값만 비교한다. 문서에 없는 값은 그대로 유지되므로 보여 주지 않는다."""
     before = before or {}
     diff: dict[str, dict[str, Any]] = {}
-    keys = sorted(set(before.keys()) | set(after.keys()))
+    keys = sorted(after.keys())
     for k in keys:
         bv, av = before.get(k), after.get(k)
         if bv != av:
@@ -177,6 +209,117 @@ def resolve_template(
     return ranked[0] if _score(ranked[0]) > 0 else templates[0]
 
 
+def _values(obj: Any, fields: tuple[str, ...]) -> dict[str, Any]:
+    return {**{f: getattr(obj, f) for f in fields}, "version": obj.version}
+
+
+def current_assignments(db: Session, zone_id: str) -> list[dict[str, str]]:
+    rows = db.scalars(select(Assignment).where(Assignment.target_type == "ZONE", Assignment.target_id == zone_id).order_by(Assignment.assignment_role, Assignment.user_id))
+    return [{"user_id": a.user_id, "role": a.assignment_role} for a in rows]
+
+
+def current_schedules(db: Session, zone_id: str) -> list[dict[str, Any]]:
+    rows = db.scalars(select(ZoneSchedule).where(ZoneSchedule.zone_id == zone_id).order_by(ZoneSchedule.day_of_week, ZoneSchedule.start_time))
+    return [{"day_of_week": s.day_of_week, "start_time": s.start_time, "end_time": s.end_time, "mode": s.mode} for s in rows]
+
+
+def _well_formed(target_type: str, payload: dict[str, Any]) -> bool:
+    try:
+        if target_type == "ASSIGNMENT":
+            rows = payload["assignments"]
+            users = {r["user_id"] for r in rows}
+            return len(users) == len(rows) and [r["role"] for r in rows].count("PRIMARY") == 1 and {r["role"] for r in rows} <= {"PRIMARY", "BACKUP", "CC"}
+        if target_type == "SCHEDULE":
+            return all(
+                r["day_of_week"] in range(7) and re.fullmatch(r"\d\d:\d\d", r["start_time"]) and re.fullmatch(r"\d\d:\d\d", r["end_time"]) and r["start_time"] < r["end_time"]
+                for r in payload["schedules"]
+            )
+        if target_type == "ZONE" and "rule" in payload:
+            rule = payload["rule"]
+            return set(rule) == {"rule_type", "target_classes_json", "safety_margin_cm"} and rule["rule_type"] in ("KEEP_IN", "KEEP_OUT") and rule["safety_margin_cm"] >= 0
+    except (KeyError, TypeError):
+        return False
+    return True
+
+
+def _validate_payload(db: Session, site_id: str, target_type: str, target_id: str | None, payload: dict[str, Any], before: dict[str, Any]) -> None:
+    """승인한 뒤에야 잘못된 값이 드러나지 않게 상신할 때 확인한다."""
+    if not payload:
+        raise HTTPException(status_code=422, detail="바꿀 값이 없습니다.")
+    if target_id:
+        model = {"ZONE": Zone, "ASSIGNMENT": Zone, "SCHEDULE": Zone, "ZONE_RULE": ZoneRule, "OBJECT_PROFILE": ObjectProfile, "CAMERA": Camera, "CALIBRATION": Camera, "NOTIFICATION_POLICY": NotificationPolicy}[target_type]
+        if not db.scalar(select(model.id).where(model.id == target_id, model.site_id == site_id)):
+            raise HTTPException(status_code=404, detail="바꿀 대상을 찾을 수 없습니다.")
+    for key, value in payload.items():
+        if isinstance(value, (int, float)) and value < 0:
+            raise HTTPException(status_code=422, detail=f"{key}은(는) 0보다 작을 수 없습니다.")
+    required = {"ASSIGNMENT": ("assignments",), "SCHEDULE": ("schedules",)}.get(target_type, ())
+    if not target_id:
+        required = {"ZONE": ("camera_id", "name", "polygon_json"), "OBJECT_PROFILE": ("zone_id", "label"), "CAMERA": ("facility_name", "line_name", "name")}[target_type]
+    if missing := [k for k in required if not payload.get(k)]:
+        raise HTTPException(status_code=422, detail=f"필요한 값이 없습니다: {', '.join(missing)}")
+    if not _well_formed(target_type, payload):
+        raise HTTPException(status_code=422, detail="담당자, 운영 시간 또는 규칙의 형식이 올바르지 않습니다.")
+    if target_type == "ZONE" and payload.get("polygon_json"):
+        try:
+            validate_polygon(payload["polygon_json"])
+        except (ValueError, TypeError, IndexError) as exc:
+            raise HTTPException(status_code=422, detail=f"구역 모양이 올바르지 않습니다: {exc}") from exc
+    if target_type == "OBJECT_PROFILE":
+        zone_id = payload.get("zone_id") or db.scalar(select(ObjectProfile.zone_id).where(ObjectProfile.id == target_id))
+        check_quantity(db, zone_id, {"model_class_name": "cardboard_box", **before, **payload}, object_id=target_id)
+
+
+def is_counted_payload(values: dict[str, Any]) -> bool:
+    return bool(values.get("expected_qty")) or values.get("max_qty") is not None
+
+
+def check_quantity(db: Session, zone_id: str, values: dict[str, Any], *, object_id: str | None = None) -> None:
+    """수량을 셀 수 있는 등록인지 본다 (B7)."""
+    low, high = values.get("expected_qty"), values.get("max_qty")
+    if low and high is not None and high < low:
+        raise HTTPException(status_code=422, detail="최대 수량은 최소 수량보다 작을 수 없습니다.")
+    if not is_counted_payload(values) or values.get("is_active") is False:
+        return
+    if db.scalar(select(ZoneRule.id).where(ZoneRule.zone_id == zone_id, ZoneRule.rule_type == "KEEP_OUT", ZoneRule.is_active.is_(True)).limit(1)):
+        raise HTTPException(status_code=422, detail="비워 둘 구역에는 수량을 정할 수 없습니다.")
+    for o in db.scalars(select(ObjectProfile).where(ObjectProfile.zone_id == zone_id, ObjectProfile.is_active.is_(True), ObjectProfile.model_class_name == values["model_class_name"])):
+        if o.id != object_id and is_counted_payload(_values(o, OBJECT_FIELDS)):
+            raise HTTPException(status_code=422, detail=f"이 구역에는 같은 종류의 수량이 이미 있습니다({o.label}). 그 물건의 수량을 고쳐 주세요.")
+
+
+def _sync_quantity_rule(db: Session, obj: ObjectProfile) -> None:
+    """수량을 넣은 물건마다 수량 규칙을 하나씩 둔다. 수량을 지우면 그 규칙을 끈다."""
+    db.flush()
+    name = obj.model_class_name
+    rules = list(db.scalars(select(ZoneRule).where(ZoneRule.zone_id == obj.zone_id, ZoneRule.is_active.is_(True))))
+    mine = [r for r in rules if r.rule_type == "ABSENCE_WATCH" and name in (r.target_classes_json or [])]
+    if not obj.is_active or not is_counted_payload(_values(obj, OBJECT_FIELDS)):
+        for r in mine:
+            if r.target_classes_json == [name]:
+                r.is_active = False
+                r.version += 1
+        return
+    others = {
+        o.model_class_name
+        for o in db.scalars(select(ObjectProfile).where(ObjectProfile.zone_id == obj.zone_id, ObjectProfile.is_active.is_(True), ObjectProfile.id != obj.id))
+        if is_counted_payload(_values(o, OBJECT_FIELDS))
+    }
+    if any(not others & (set(r.target_classes_json) - {name}) for r in mine):
+        return
+    for r in mine:  # 다른 물건을 세는 규칙이다
+        r.target_classes_json = [c for c in r.target_classes_json if c != name]
+        r.version += 1
+    important = obj.importance == "HIGH" or db.get(Zone, obj.zone_id).is_priority_safety
+    db.add(
+        ZoneRule(
+            site_id=obj.site_id, zone_id=obj.zone_id, name=f"{obj.label} 수량"[:120], rule_type="ABSENCE_WATCH", target_classes_json=[name],
+            safety_margin_cm=0.0, sustained_alert_sec=obj.allowed_absence_sec or 1800, cooldown_sec=0 if important else 600,
+            check_other_items=not any(r.check_other_items for r in rules),
+        )
+    )
+
+
 def _snapshot_target(db: Session, site_id: str, target_type: str, target_id: str | None) -> tuple[dict[str, Any] | None, int | None]:
     if not target_id:
         return None, None
@@ -184,19 +327,19 @@ def _snapshot_target(db: Session, site_id: str, target_type: str, target_id: str
     if tt == "ZONE":
         obj = db.scalar(select(Zone).where(Zone.id == target_id, Zone.site_id == site_id))
         if obj:
-            return {"name": obj.name, "description": obj.description, "polygon_json": obj.polygon_json, "is_priority_safety": obj.is_priority_safety, "is_active": obj.is_active, "version": obj.version}, obj.version
+            return _values(obj, ZONE_FIELDS), obj.version
     elif tt == "ZONE_RULE":
         obj = db.scalar(select(ZoneRule).where(ZoneRule.id == target_id, ZoneRule.site_id == site_id))
         if obj:
-            return {"name": obj.name, "rule_type": obj.rule_type, "safety_margin_cm": obj.safety_margin_cm, "boundary_tolerance_cm": obj.boundary_tolerance_cm, "cooldown_sec": obj.cooldown_sec, "check_interval_sec": obj.check_interval_sec, "allow_auto_resolve": obj.allow_auto_resolve, "version": obj.version}, obj.version
+            return _values(obj, ("rule_type", *RULE_FIELDS)), obj.version
     elif tt == "OBJECT_PROFILE":
         obj = db.scalar(select(ObjectProfile).where(ObjectProfile.id == target_id, ObjectProfile.site_id == site_id))
         if obj:
-            return {"label": obj.label, "model_class_name": obj.model_class_name, "importance": obj.importance, "expected_qty": obj.expected_qty, "allowed_absence_sec": obj.allowed_absence_sec, "geometry_json": obj.geometry_json, "seg_mask_json": obj.seg_mask_json, "version": obj.version}, obj.version
+            return _values(obj, OBJECT_FIELDS), obj.version
     elif tt == "CAMERA":
         obj = db.scalar(select(Camera).where(Camera.id == target_id, Camera.site_id == site_id))
         if obj:
-            return {"name": obj.name, "input_type": obj.input_type, "channel": obj.channel, "heartbeat_timeout_sec": obj.heartbeat_timeout_sec, "is_active": obj.is_active, "version": obj.version}, obj.version
+            return _values(obj, CAMERA_FIELDS), obj.version
     elif tt == "CALIBRATION":
         obj = db.scalar(select(CameraCalibration).where(CameraCalibration.camera_id == target_id, CameraCalibration.site_id == site_id, CameraCalibration.is_active.is_(True)))
         if obj:
@@ -212,7 +355,11 @@ def _snapshot_target(db: Session, site_id: str, target_type: str, target_id: str
     elif tt == "NOTIFICATION_POLICY":
         obj = db.scalar(select(NotificationPolicy).where(NotificationPolicy.id == target_id, NotificationPolicy.site_id == site_id))
         if obj:
-            return {"alert_level": obj.alert_level, "channels_json": obj.channels_json, "remind_interval_sec": obj.remind_interval_sec, "escalate_after_sec": obj.escalate_after_sec, "is_enabled": obj.is_enabled, "version": obj.version}, obj.version
+            return _values(obj, ("alert_level", *POLICY_FIELDS)), obj.version
+    elif tt == "ASSIGNMENT":
+        return {"assignments": current_assignments(db, target_id)}, None
+    elif tt == "SCHEDULE":
+        return {"schedules": current_schedules(db, target_id)}, None
     return None, None
 
 
@@ -235,6 +382,8 @@ def create_and_submit_request(
 ) -> ApprovalRequest:
     doc_type = doc_type.upper()
     target_type = target_type.upper()
+    if target_type not in DOC_TYPES_FOR or not (target_id or target_type in CREATABLE_TARGETS):
+        raise HTTPException(status_code=422, detail="승인해도 반영할 수 없는 문서입니다. 대상을 확인하세요.")
 
     # 중복 대기 상신 방지 (Q25, Q33)
     draft_name_norm = None
@@ -269,6 +418,8 @@ def create_and_submit_request(
                 raise HTTPException(status_code=409, detail="동일 이름의 신규 등록 결재 문서가 이미 대기 중입니다.")
 
     before_payload, target_version = _snapshot_target(db, site_id, target_type, target_id)
+    if doc_type in CONFIG_DOC_TYPES and target_type != "LLM_DRAFT":
+        _validate_payload(db, site_id, target_type, target_id, draft_payload, before_payload or {})
     rev_no = 1
     if previous_request_id:
         prev = db.scalar(
@@ -426,8 +577,19 @@ def _find_delegator_for_actor(db: Session, site_id: str, actor_id: str, assigned
     return None
 
 
+def _set_assignments(db: Session, site_id: str, zone_id: str, rows: list[dict[str, str]]) -> None:
+    users = {u for u in db.scalars(select(User.id).where(User.site_id == site_id, User.is_active.is_(True)))}
+    if any(r["user_id"] not in users for r in rows):
+        raise HTTPException(status_code=422, detail="담당자로 지정한 사용자를 찾을 수 없습니다.")
+    for old in db.scalars(select(Assignment).where(Assignment.site_id == site_id, Assignment.target_type == "ZONE", Assignment.target_id == zone_id)):
+        db.delete(old)
+    db.flush()
+    for r in rows:
+        db.add(Assignment(site_id=site_id, target_type="ZONE", target_id=zone_id, user_id=r["user_id"], assignment_role=r["role"]))
+
+
 def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: str) -> tuple[str, str]:
-    payload = req.draft_payload_json or {}
+    payload = dict(req.draft_payload_json or {})
     tt = req.target_type.upper()
 
     if req.doc_type in ("ACTION_CLOSE", "FALSE_POSITIVE") and req.target_id:
@@ -472,7 +634,7 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
             raise HTTPException(status_code=404, detail="대상 구역 규칙을 찾을 수 없습니다.")
         if req.target_version is not None and rule.version != req.target_version:
             raise HTTPException(status_code=409, detail="대상 규칙 버전이 변경되었습니다(낙관적 락 충돌). 최신본으로 재상신하세요.")
-        for field in ("name", "safety_margin_cm", "boundary_tolerance_cm", "check_interval_sec", "violation_alert_sec", "sustained_alert_sec", "cooldown_sec", "allow_auto_resolve", "check_other_items", "is_legal_reference", "is_active"):
+        for field in RULE_FIELDS:
             if field in payload:
                 setattr(rule, field, payload[field])
         rule.version += 1
@@ -487,18 +649,20 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
                 raise HTTPException(status_code=409, detail="대상 구역 버전이 변경되었습니다(낙관적 락 충돌).")
             if "polygon_json" in payload:
                 validate_polygon(payload["polygon_json"])
-                zone.polygon_json = payload["polygon_json"]
-            for field in ("name", "description", "is_priority_safety", "is_active"):
+            for field in ZONE_FIELDS:
                 if field in payload:
                     setattr(zone, field, payload[field])
             zone.version += 1
             return "ZONE", zone.id
         else:
             validate_polygon(payload["polygon_json"])
+            cam = db.scalar(select(Camera).where(Camera.id == payload["camera_id"], Camera.site_id == req.site_id))
+            if cam is None:
+                raise HTTPException(status_code=404, detail="구역을 둘 카메라를 찾을 수 없습니다.")
             zone = Zone(
                 site_id=req.site_id,
-                line_id=payload["line_id"],
-                camera_id=payload["camera_id"],
+                line_id=cam.line_id,
+                camera_id=cam.id,
                 name=payload["name"],
                 description=payload.get("description", ""),
                 polygon_json=payload["polygon_json"],
@@ -506,6 +670,10 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
             )
             db.add(zone)
             db.flush()
+            if rule := payload.get("rule"):
+                db.add(ZoneRule(site_id=req.site_id, zone_id=zone.id, name=f"{zone.name} 규칙"[:120], cooldown_sec=0 if zone.is_priority_safety else 600, **rule))
+            if payload.get("assignee_user_id"):
+                _set_assignments(db, req.site_id, zone.id, [{"user_id": payload["assignee_user_id"], "role": "PRIMARY"}])
             return "ZONE", zone.id
 
     if tt == "OBJECT_PROFILE":
@@ -515,12 +683,18 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
                 raise HTTPException(status_code=404, detail="대상 객체를 찾을 수 없습니다.")
             if req.target_version is not None and obj.version != req.target_version:
                 raise HTTPException(status_code=409, detail="대상 객체 버전이 변경되었습니다(낙관적 락 충돌).")
-            for field in ("label", "model_class_name", "importance", "expected_qty", "max_qty", "is_hazardous", "allowed_absence_sec", "check_interval_sec", "geometry_json", "seg_mask_json", "registration_mode", "is_active"):
+            check_quantity(db, obj.zone_id, {**_values(obj, OBJECT_FIELDS), **payload}, object_id=obj.id)
+            for field in OBJECT_FIELDS:
                 if field in payload:
                     setattr(obj, field, payload[field])
             obj.version += 1
+            _sync_quantity_rule(db, obj)
             return "OBJECT_PROFILE", obj.id
         else:
+            if not db.scalar(select(Zone.id).where(Zone.id == payload["zone_id"], Zone.site_id == req.site_id)):
+                raise HTTPException(status_code=404, detail="대상 구역을 찾을 수 없습니다.")
+            payload.setdefault("model_class_name", "cardboard_box")
+            check_quantity(db, payload["zone_id"], payload)
             obj = ObjectProfile(
                 site_id=req.site_id,
                 zone_id=payload["zone_id"],
@@ -530,6 +704,7 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
                 expected_qty=payload.get("expected_qty"),
                 max_qty=payload.get("max_qty"),
                 is_hazardous=bool(payload.get("is_hazardous", False)),
+                safety_margin_cm=payload.get("safety_margin_cm"),
                 allowed_absence_sec=payload.get("allowed_absence_sec"),
                 check_interval_sec=payload.get("check_interval_sec"),
                 geometry_json=payload.get("geometry_json", {}),
@@ -537,7 +712,7 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
                 registration_mode=payload.get("registration_mode", "MANUAL"),
             )
             db.add(obj)
-            db.flush()
+            _sync_quantity_rule(db, obj)
             return "OBJECT_PROFILE", obj.id
 
     if tt == "CALIBRATION" and req.target_id:
@@ -573,13 +748,48 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
         db.flush()
         return "CALIBRATION", cal.id
 
-    if tt == "CAMERA" and req.target_id:
+    if tt == "ASSIGNMENT":
+        _set_assignments(db, req.site_id, req.target_id, payload["assignments"])
+        return "ASSIGNMENT", req.target_id
+
+    if tt == "SCHEDULE":
+        for old in db.scalars(select(ZoneSchedule).where(ZoneSchedule.zone_id == req.target_id, ZoneSchedule.site_id == req.site_id)):
+            db.delete(old)
+        for s in payload["schedules"]:
+            db.add(ZoneSchedule(site_id=req.site_id, zone_id=req.target_id, day_of_week=s["day_of_week"], start_time=s["start_time"], end_time=s["end_time"], mode=s.get("mode", "ALERT_ON")))
+        return "SCHEDULE", req.target_id
+
+    if tt == "CAMERA" and not req.target_id:
+        fac = db.scalar(select(Facility).where(Facility.site_id == req.site_id, Facility.name == payload["facility_name"]))
+        if fac is None:
+            fac = Facility(site_id=req.site_id, name=payload["facility_name"])
+            db.add(fac)
+            db.flush()
+        line = db.scalar(select(Line).where(Line.facility_id == fac.id, Line.name == payload["line_name"]))
+        if line is None:
+            line = Line(site_id=req.site_id, facility_id=fac.id, name=payload["line_name"])
+            db.add(line)
+            db.flush()
+        cam = Camera(site_id=req.site_id, line_id=line.id, name=payload["name"], input_type=payload.get("input_type", "NVR"), channel=payload.get("channel"))
+        db.add(cam)
+        db.flush()
+        return "CAMERA", cam.id
+
+    if tt == "CAMERA":
         cam = db.scalar(select(Camera).where(Camera.id == req.target_id, Camera.site_id == req.site_id))
         if cam is None:
             raise HTTPException(status_code=404, detail="대상 카메라를 찾을 수 없습니다.")
         if req.target_version is not None and cam.version != req.target_version:
             raise HTTPException(status_code=409, detail="카메라 버전이 변경되었습니다.")
-        for field in ("name", "input_type", "channel", "heartbeat_timeout_sec", "is_active"):
+        if "ref_asset_id" in payload:
+            new = db.scalar(select(EvidenceAsset).where(EvidenceAsset.id == payload["ref_asset_id"], EvidenceAsset.site_id == req.site_id, EvidenceAsset.kind == "REF"))
+            if new is None or new.deleted_at:
+                raise HTTPException(status_code=409, detail="기준 사진의 보관 기간이 지났습니다. 다시 올려 주세요.")
+            old = db.get(EvidenceAsset, cam.ref_asset_id) if cam.ref_asset_id else None
+            if old and old.id != new.id:
+                old.is_pinned, old.expires_at = False, utcnow() + dt.timedelta(days=get_settings().evidence_retention_days)
+            new.is_pinned, new.expires_at = True, None
+        for field in CAMERA_FIELDS:
             if field in payload:
                 setattr(cam, field, payload[field])
         cam.version += 1
@@ -588,7 +798,7 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
     if tt == "NOTIFICATION_POLICY" and req.target_id:
         pol = db.scalar(select(NotificationPolicy).where(NotificationPolicy.id == req.target_id, NotificationPolicy.site_id == req.site_id))
         if pol:
-            for field in ("channels_json", "remind_interval_sec", "escalate_after_sec", "escalation_target_role", "is_enabled"):
+            for field in POLICY_FIELDS:
                 if field in payload:
                     setattr(pol, field, payload[field])
             pol.version += 1
@@ -623,7 +833,7 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
             draft.applied_at = utcnow()
             return "LLM_DRAFT", draft.id
 
-    return req.target_type, req.target_id or req.id
+    raise HTTPException(status_code=422, detail="승인해도 반영할 수 없는 문서입니다. 반려해 주세요.")
 
 
 def _report_photos(db: Session, rep: Report) -> list[tuple[str, bytes]]:

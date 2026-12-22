@@ -289,6 +289,7 @@ class ObjectProfile(Base):
     expected_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 있어야 하는 최소 수량
     max_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 비우면 상한 없음
     is_hazardous: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    safety_margin_cm: Mapped[float | None] = mapped_column(Float, nullable=True)  # 비우면 규칙의 값. 둘 중 큰 값을 쓴다 (B5)
     allowed_absence_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
     check_interval_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
     geometry_json: Mapped[dict | list] = mapped_column(JSON, default=dict, nullable=False)
@@ -355,6 +356,8 @@ class Inspection(Base):
     detection_ref_inspection_id: Mapped[str | None] = mapped_column(String(36), nullable=True)  # 외래 키 없음(0005 참고)
     change_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     raw_detections_json: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # 구역 id -> 그 구역의 판정. inspection_verdict는 이 가운데 가장 심한 것이다
+    zone_verdicts_json: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 

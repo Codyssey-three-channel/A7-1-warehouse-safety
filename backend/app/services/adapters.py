@@ -61,7 +61,7 @@ class SegmenterAdapter(Protocol):
 
 
 class NotifierDriver(Protocol):
-    def send(self, channel: str, title: str, message: str) -> tuple[str, str | None]: ...
+    def send(self, channel: str, title: str, message: str, *, to: list[str] | None = None) -> tuple[str, str | None]: ...
 
 
 class LLMAdapter(Protocol):
@@ -469,7 +469,7 @@ def get_segmenter_adapter() -> SegmenterAdapter:
 # 3. Notifier Driver (Slack / SMTP / SSE / Mock)
 # ---------------------------------------------------------------------------
 class DefaultNotifierDriver:
-    def send(self, channel: str, title: str, message: str) -> tuple[str, str | None]:
+    def send(self, channel: str, title: str, message: str, *, to: list[str] | None = None) -> tuple[str, str | None]:
         settings = get_settings()
         ch = channel.upper()
         if ch == "SSE":
@@ -496,11 +496,13 @@ class DefaultNotifierDriver:
                 if not settings.allow_mock_fallback:
                     return "FAILED", "SMTP 미설정 (ALLOW_MOCK_FALLBACK=false)"
                 return "MOCK_SENT", "SMTP 미설정 (로컬 시연 로그만 기록)"
+            if not to:
+                return "FAILED", "메일을 받을 담당자가 없습니다."
             try:
                 msg = EmailMessage()
                 msg["Subject"] = title
                 msg["From"] = settings.smtp_from
-                msg["To"] = settings.smtp_from
+                msg["To"] = ", ".join(to)
                 msg.set_content(message)
                 with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=5) as s:
                     if settings.smtp_user and settings.smtp_password:
@@ -518,8 +520,9 @@ def get_notifier_driver() -> NotifierDriver:
     return DefaultNotifierDriver()
 
 
-def send_notification(channel: str, title: str, message: str) -> tuple[str, str | None]:
-    return get_notifier_driver().send(channel, title, message)
+def send_notification(channel: str, title: str, message: str, *, to: list[str] | None = None) -> tuple[str, str | None]:
+    """to는 메일을 받을 주소다. 메신저는 정해 둔 방으로 간다."""
+    return get_notifier_driver().send(channel, title, message, to=to)
 
 
 # ---------------------------------------------------------------------------

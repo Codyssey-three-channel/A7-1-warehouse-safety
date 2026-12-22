@@ -73,6 +73,7 @@ describe('StatusBadge Korean policy/lifecycle labels & Mock API pages', () => {
       createMockFetch({
         '/api/v1/system/mode': { body: MOCK_DEMO_MODE },
         '/api/v1/reports/summary': { body: MOCK_REPORT_SUMMARY },
+        '/api/v1/zones': { body: [] },
       })
     );
 

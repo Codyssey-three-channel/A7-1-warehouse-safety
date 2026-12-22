@@ -30,7 +30,6 @@ from app.models import (
     LLMDraft,
     NotificationPolicy,
     Report,
-    SystemSetting,
     TrainingRecord,
     User,
     UserRole,
@@ -64,6 +63,11 @@ def _resolve_period(granularity: str, year: int, month: int | None, day: dt.date
 # ---------------------------------------------------------------------------
 # Reports (F-10)
 # ---------------------------------------------------------------------------
+def _check_zone(db: Session, ctx: AuthContext, zone_id: str | None) -> None:
+    if zone_id and not db.scalar(select(Zone.id).where(Zone.id == zone_id, Zone.site_id == ctx.site_id)):
+        raise HTTPException(status_code=404, detail="구역을 찾을 수 없습니다.")
+
+
 @router.get("/reports/summary")
 def reports_summary(
     granularity: str = Query(default="weekly", pattern="^(daily|weekly|monthly|yearly)$"),
@@ -75,12 +79,14 @@ def reports_summary(
     ctx: AuthContext = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    _check_zone(db, ctx, zone_id)
     start, end = _resolve_period(granularity, year, month, date)
     summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=data_type, zone_id=zone_id)
     summary["granularity"] = granularity.upper()
     summary["annual_report_basis"] = "CALENDAR_YEAR"
     saved = list(db.scalars(select(Report).where(Report.site_id == ctx.site_id).order_by(Report.created_at.desc()).limit(10)).all())
     snaps = {s.id: s.sha256_hash for s in db.scalars(select(ApprovalSnapshot).where(ApprovalSnapshot.site_id == ctx.site_id)).all()}
+    expired = set(db.scalars(select(EvidenceAsset.id).where(EvidenceAsset.id.in_([r.pdf_asset_id for r in saved if r.pdf_asset_id]), EvidenceAsset.deleted_at.is_not(None))))
     summary["saved_reports"] = [
         {
             "id": r.id,
@@ -90,7 +96,8 @@ def reports_summary(
             "status": r.status,
             "revision_no": r.revision_no,
             "snapshot_sha256": snaps.get(r.snapshot_id or ""),
-            "pdf_asset_id": r.pdf_asset_id,
+            "pdf_asset_id": r.pdf_asset_id if r.pdf_asset_id not in expired else None,
+            "pdf_expired": r.pdf_asset_id in expired,
             "approval_request_id": r.approval_request_id,
         }
         for r in saved
@@ -114,6 +121,8 @@ def download_official_report_pdf(
     )
     if not asset:
         raise HTTPException(status_code=404, detail="PDF 증빙 메타데이터를 찾을 수 없습니다.")
+    if asset.deleted_at:
+        raise HTTPException(status_code=410, detail="보관 기간이 지나 지운 PDF입니다. 집계 수치와 해시는 남아 있습니다.")
     data = get_storage_adapter().read_bytes(asset.storage_key, bucket=asset.bucket)
     if data is None:
         raise HTTPException(status_code=404, detail="PDF 저장소 파일을 찾을 수 없습니다.")
@@ -143,12 +152,14 @@ def export_report_csv(
     year: int = Query(default=2026),
     month: int | None = Query(default=None, ge=1, le=12),
     date: dt.date | None = None,
-    data_type: str = Query(default="INTERNAL_5S"),
+    data_type: str = Query(default="INTERNAL_5S", pattern="^(INTERNAL_5S|LEGAL_REF)$"),
+    zone_id: str | None = None,
     ctx: AuthContext = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
+    _check_zone(db, ctx, zone_id)
     start, end = _resolve_period(granularity, year, month, date)
-    summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=data_type)
+    summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=data_type, zone_id=zone_id)
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["# 법정 점검 미대체 고지", summary["disclaimer"]])
@@ -157,6 +168,7 @@ def export_report_csv(
         "period_start",
         "period_end",
         "data_type",
+        "zone_name",
         "total_inspections",
         "normal_count",
         "unavailable_count",
@@ -187,6 +199,7 @@ class ReportSubmitBody(BaseModel):
     month: int | None = Field(default=None, ge=1, le=12)
     date: dt.date | None = None
     data_type: str = "INTERNAL_5S"
+    zone_id: str | None = None
     title: str | None = None
     photo_event_ids: list[str] = Field(default_factory=list, max_length=6)
     faces_checked: bool = False
@@ -217,11 +230,12 @@ def submit_official_report(
     ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    _check_zone(db, ctx, body.zone_id)
     start, end = _resolve_period(body.granularity, body.year, body.month, body.date)
-    summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=body.data_type)
+    summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=body.data_type, zone_id=body.zone_id)
     rep = Report(
         site_id=ctx.site_id,
-        title=body.title or f"{start}~{end} 공식 {body.data_type} 보고서",
+        title=body.title or f"{start}~{end} {summary['zone_name'] or '전체'} 공식 {body.data_type} 보고서"[:200],
         granularity=body.granularity.upper(),
         period_start=start,
         period_end=end,
@@ -450,8 +464,20 @@ def list_notification_policies(ctx: AuthContext = Depends(get_current_user), db:
 
 @router.get("/settings")
 def get_settings_all(ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
-    rows = db.scalars(select(SystemSetting).where(SystemSetting.site_id == ctx.site_id)).all()
-    return {r.key: r.value_json for r in rows}
+    """실제로 적용되는 값. 서버의 환경 변수로 바꾼다."""
+    s = get_settings()
+    return {
+        "일반 증거 사진 보관": f"{s.evidence_retention_days}일",
+        "보고서에 쓴 사진, 미결 건의 가린 사진 보관": f"최대 {s.pinned_evidence_retention_days}일",
+        "보고서 PDF 보관": f"승인한 날부터 {s.report_pdf_retention_days}일",
+        "처음 감지한 사진 보관": f"{s.first_detection_retention_hours}시간",
+        "평소 사진 보관": f"{s.routine_photo_retention_min}분",
+        "저장할 때 얼굴 가리기": "켜짐" if s.face_blur_enabled else "꺼짐",
+        "중요 구역 알림까지의 연속 감지": f"{max(2, s.priority_confirm_count)}회",
+        "중요 구역이 가려졌을 때 알림": f"{s.obscured_alert_sec // 60}분 뒤",
+        "중요 구역 '사용 중' 최대 시간": f"{s.priority_in_use_max_min}분",
+        "판정 모델과 신뢰도": f"{s.detector_backend} {s.detector_confidence}",
+    }
 
 
 @router.get("/audit-logs")

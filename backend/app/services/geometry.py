@@ -245,6 +245,8 @@ def evaluate_zone_detections(
     max_qty: int | None = None,
     check_other_items: bool = False,
     is_priority_safety: bool = False,
+    item_margins_cm: dict[str, float] | None = None,
+    allowed_classes: frozenset[str] = frozenset(),
     px_per_cm_fallback: float = 2.0,
 ) -> dict[str, Any]:
     """카메라 1회 추론 결과를 단일 구역/규칙에 대해 팬아웃 판정 (Q15, Q17)."""
@@ -275,7 +277,7 @@ def evaluate_zone_detections(
 
         dist_cm = signed_distance_to_polygon(fp_cm, zone_poly_cm)
         if not is_target:
-            if dist_cm >= 0:
+            if dist_cm >= 0 and cls_name not in allowed_classes:
                 other_items.append(cls_name)
             continue
         out_ratio = bbox_outside_ratio(det["bbox_xyxy"], zone_polygon_px)
@@ -304,11 +306,15 @@ def evaluate_zone_detections(
 
     elif rule_type in ("KEEP_IN", "KEEP_OUT"):
         # 판정선: 금지 구역은 안전 거리만큼 바깥, 중요 지정석은 안전 거리만큼 안쪽, 일반 지정석은 그은 선 그대로
+        # 물건별 안전 거리와 규칙의 값 중 큰 쪽을 쓴다. 종류를 모르는 물건에는 가장 큰 값을 쓴다 (B5)
+        margins = item_margins_cm or {}
         for d, (edge_min, edge_max) in zip(matched, edge_ranges):
+            name = str(d["class_name"]).strip().lower()
+            margin = max([safety_margin_cm, *(margins.values() if name == UNKNOWN_OBJECT else [margins.get(name, 0.0)])])
             if rule_type == "KEEP_OUT":
-                foot_depth, edge_depth = d["margin_distance_cm"] + safety_margin_cm, edge_max + safety_margin_cm
+                foot_depth, edge_depth = d["margin_distance_cm"] + margin, edge_max + margin
             else:
-                inset = safety_margin_cm if is_priority_safety else 0.0
+                inset = margin if is_priority_safety else 0.0
                 foot_depth, edge_depth = inset - d["margin_distance_cm"], inset - edge_min
             v = judge_against_line(foot_depth, edge_depth, boundary_tolerance_cm, is_priority_safety=is_priority_safety)
             if v == "VIOLATION_CANDIDATE" or (v == "BOUNDARY" and worst_verdict == "NORMAL"):

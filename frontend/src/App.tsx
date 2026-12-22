@@ -5,6 +5,7 @@ import { RuntimeProvider } from './lib/runtime';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
+import { ZoneCreatePage } from './pages/ZoneEditors';
 import { CalibrationPage, RegisterObjectPage, SectorDetailPage } from './pages/SectorPages';
 import { AlertDetailPage, AlertListPage } from './pages/AlertPages';
 import { AssistantPage, ReportsPage, TrainingPage } from './pages/ReportsTrainingLlm';
@@ -33,6 +34,7 @@ export default function App() {
             <Route path="sectors/:zoneId" element={<SectorDetailPage />} />
             <Route path="cameras/:cameraId/calibration" element={<CalibrationPage />} />
             <Route path="zones/:zoneId/register" element={<RegisterObjectPage />} />
+            <Route path="zones/new" element={<ZoneCreatePage />} />
             <Route path="alerts" element={<AlertListPage />} />
             <Route path="alerts/:eventId" element={<AlertDetailPage />} />
             <Route path="reports" element={<ReportsPage />} />

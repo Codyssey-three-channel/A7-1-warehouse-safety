@@ -1,9 +1,11 @@
 # 현장 안전선 CV 점검 시스템 — 데모 실행 가이드 (Runbook v1.4)
 
+> **먼저 읽을 것:** 아래 내용 가운데 보관 기간, 알림 조건, 외부 LLM 사용 등은 2026-12-22에 바뀌었다. 다른 곳은 [통합 명세](team_spec_2026-12-22.md)가 우선한다.
+
 - **작성일:** 2026-12-20
 - **기준 브랜치:** `arena/e8cfbc49-a7-1-kim-giyeop`
 - **기준 시나리오:** `연구소 겸 소형 창고` (`Q40`) · 보수적 임시 프리셋(`Q35`/`Q36`)
-- **고지:** 본 시스템의 자동 스냅샷 점검은 **법정 안전 점검 및 사람의 현장 확인을 대체하지 않습니다.** 외부 LLM 전송은 `0 bytes`이며, 실촬영 분리 평가셋(`Q40`) 검증 전 모델 성능 수치를 보장하지 않습니다.
+- **고지:** 본 시스템의 자동 스냅샷 점검은 **법정 안전 점검 및 사람의 현장 확인을 대체하지 않습니다.** 시연 모드는 외부 LLM에 아무것도 보내지 않으며(`0 bytes`), 실촬영 분리 평가셋(`Q40`) 검증 전 모델 성능 수치를 보장하지 않습니다.
 
 ---
 
@@ -44,7 +46,7 @@ docker compose --profile central --profile edge up -d
 | `assignee@local` | 김구역 | `ZONE_ASSIGNEE` | 알림 확인(ACK)·조치·원인(`IN_USE` 2h TTL)·기안 상신·본인 결재 `4-eyes` 차단 |
 | `safety@local` | 박안전 | `SAFETY_OFFICER` | 결재 1차 검토(`REVIEW`)/합의(`AGREE`), 오탐 확정·우선 확인 종결 검토 |
 | `manager@local` | 이현장 | `FIELD_MANAGER` | 결재 최종 승인(`FINAL_APPROVE`), 구역·규칙·보정 관리 |
-| `admin@local` | 최시스템 | `SITE_ADMIN` | 공식 보고서 최종 승인, `LLM_CONFIG` 최종 승인, 감사 로그, `90일` 보존 정리 실행 |
+| `admin@local` | 최시스템 | `SITE_ADMIN` | 공식 보고서 최종 승인, `LLM_CONFIG` 최종 승인, 감사 로그, 기한이 지난 사진 정리 |
 | `viewer@local` | 정열람 | `VIEWER` | 조회 전용 (`POST`/`PATCH`/`DELETE` `403` 차단) |
 
 > **로그인 화면(`SCR-01`)**에서 5개 계정 원클릭 버튼을 눌러 즉시 전환할 수 있습니다.
@@ -87,7 +89,7 @@ docker compose --profile central --profile edge up -d
     - `safety@local` 승인 → `manager@local` 최종 승인 → `SHA-256` 불변 스냅샷 잠금 & 규칙 `v2` 반영 확인
     - 보고서(`SCR-08`) → `LEGAL_REF` 법정 참고 면책 문구, CSV 다운로드, 공식 보고서 결재 상신 → 최종 승인 후 **`GET /api/v1/reports/{id}/pdf`** (`%PDF-1.4`, `assets-persistent`, `is_pinned=true`) 다운로드 버튼 활성화 확인
     - 구역 다각형 검증 API: `POST /api/v1/zones/validate-polygon` (면적·bbox·자기교차·프레임 범위 초과 검사)
-    - 관리(`SCR-13`) → `90일 보존 정리 실행` (`is_pinned` 승인 증빙 파기 제외) 및 `append-only` 감사 로그 확인
+    - 관리(`SCR-13`) → `기한이 지난 사진 정리` 및 `append-only` 감사 로그 확인
 
 ---
 

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.security import ensure_utc
 from app.models import Camera, Inspection, Zone
+from app.services.alert_confirm import is_important_zone
 from app.services.inspection_service import MODEL_CLASS_UNKNOWN, camera_interval_sec, open_unseen_event
 
 UNSEEN_VERDICTS = ("UNVERIFIABLE", "INSPECTION_UNAVAILABLE")
@@ -45,8 +46,6 @@ def check_unseen(db: Session, camera: Camera, now: dt.datetime) -> list[str]:
     if reason is None:
         return []
     insp = db.scalar(select(Inspection).where(Inspection.camera_id == camera.id).order_by(Inspection.captured_at.desc()).limit(1))
-    zones = db.scalars(
-        select(Zone).where(Zone.camera_id == camera.id, Zone.is_active.is_(True), Zone.is_priority_safety.is_(True))
-    ).all()
-    events = [open_unseen_event(db, zone=z, insp=insp, verdict=reason, captured_at=now) for z in zones]
+    zones = db.scalars(select(Zone).where(Zone.camera_id == camera.id, Zone.is_active.is_(True))).all()
+    events = [open_unseen_event(db, zone=z, insp=insp, verdict=reason, captured_at=now) for z in zones if is_important_zone(db, z)]
     return [e.id for e in events if e]

@@ -1,5 +1,7 @@
 # TDD 테스트 계획 및 추적성 매트릭스 (Test Plan v1.4)
 
+> **먼저 읽을 것:** 아래 내용 가운데 보관 기간, 알림 조건, 외부 LLM 사용 등은 2026-12-22에 바뀌었다. 다른 곳은 [통합 명세](team_spec_2026-12-22.md)가 우선한다.
+
 - **작성일:** 2026-12-20
 - **목적:** 요구사항(`F-01`~`F-15`), 유즈 케이스(`UC-01`~`UC-11`), 결정 로그(`Q1`~`Q42`), **데모/실제 서비스(운영) 완전 분리**, 보안/RBAC, Edge 버퍼, 프론트엔드 UI, 데이터셋 파이프라인에 대한 TDD 테스트 항목 및 자동화 검증 매트릭스 정의.
 - **원칙:** 모든 신규/변경 보안·분리 요건은 **Red(실패 테스트 먼저 작성) → Green(최소 구현) → Refactor/Verify** 사이클로 검증합니다.
@@ -101,7 +103,7 @@
 | `T-LLM-01` | `F-12a` 자연어 allowlist 조회 (`egress=0`) | 정상 조회 통과, DDL/DML/`UNION`/민감 테이블 차단 | `test_llm_reports_admin.py` |
 | `T-LLM-02` | `F-12b` LLM 설정 초안 → `F-15` 승인 전 미반영 | 직접 저장 차단, `LLM_CONFIG` 승인 후에만 적용 | `test_llm_reports_admin.py` |
 | `T-DS-01` | 맞춤 데이터셋 `is_synthetic=true` + `test` 차단 | `422` 거부, `train`/`val` 허용 | `test_llm_reports_admin.py` |
-| `T-RET-01` | 90일 보존 정리 (`is_pinned` 제외) | 만료 비고정 증빙 `410 Gone`, 고정 증빙 `200 OK` | `test_llm_reports_admin.py` |
+| `T-RET-01` | 30일 보관 정리 (보고서 사진 1년, 보고서 PDF 3년) | 만료 비고정 증빙 `410 Gone`, 고정 증빙 `200 OK` | `test_llm_reports_admin.py` |
 | `T-DS-02` | AI-Hub `510` / Roboflow 리매핑·분할 검증 | `test_dataset_pipeline.py` 10건 통과 (`image-search/` 차단, `UA-02/04`·`UC-18/19/20` 필터, `UC-18` 빈 라벨 보존, `SO-22` 수동 선별 jsonl, 래퍼 CLI 플래그 검증 포함) | `test_dataset_pipeline.py` |
 
 ### G. Edge `edge_outbox` (`T-EDGE-*`)

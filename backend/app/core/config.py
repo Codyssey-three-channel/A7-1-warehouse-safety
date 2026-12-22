@@ -99,7 +99,8 @@ class Settings(BaseSettings):
 
     # 사진 보관 (통합 명세 B3, 5.5·5.8절 임시값)
     evidence_retention_days: int = 30  # 처음 감지·알림·정상 복귀 사진
-    pinned_evidence_retention_days: int = 365  # 공식 보고서에 인용한 사진
+    pinned_evidence_retention_days: int = 365  # 공식 보고서에 인용한 사진, 미결 건의 가린 사진
+    report_pdf_retention_days: int = 3 * 365  # 공식 보고서 PDF. 승인한 날부터
     first_detection_retention_hours: int = 24  # 알림으로 이어지면 evidence_retention_days로 늘린다
     routine_photo_retention_min: int = 60  # 그 밖의 사진. 화면 표시와 변화 비교에만 쓴다
     face_blur_enabled: bool = False

@@ -61,20 +61,27 @@ export function ReportsPage() {
   const year = Number(day.slice(0, 4));
   const period = `granularity=${gran}&year=${year}${gran === 'daily' ? `&date=${day}` : ''}`;
   const [dataType, setDataType] = useState<'INTERNAL_5S' | 'LEGAL_REF'>('INTERNAL_5S');
+  const [zones, setZones] = useState<any[]>([]);
+  const [zoneId, setZoneId] = useState('');
+  const query = `${period}&data_type=${dataType}${zoneId ? `&zone_id=${zoneId}` : ''}`;
   const [data, setData] = useState<any | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   async function load() {
-    setData(await apiFetch(`/reports/summary?${period}&data_type=${dataType}`));
+    setData(await apiFetch(`/reports/summary?${query}`));
   }
 
   useEffect(() => {
     load();
-  }, [gran, dataType, day]);
+  }, [query]);
+
+  useEffect(() => {
+    apiFetch<any[]>('/zones').then(setZones);
+  }, []);
 
   async function downloadCsv() {
     const token = getToken();
-    const resp = await fetch(`/api/v1/reports/export.csv?${period}&data_type=${dataType}`, {
+    const resp = await fetch(`/api/v1/reports/export.csv?${query}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     const blob = await resp.blob();
@@ -108,7 +115,7 @@ export function ReportsPage() {
     try {
       const r = await apiFetch('/reports/submit-official', {
         method: 'POST',
-        body: JSON.stringify({ granularity: gran.toUpperCase(), year, date: gran === 'daily' ? day : undefined, data_type: dataType, photo_event_ids: photos, faces_checked: facesChecked }),
+        body: JSON.stringify({ granularity: gran.toUpperCase(), year, date: gran === 'daily' ? day : undefined, data_type: dataType, zone_id: zoneId || undefined, photo_event_ids: photos, faces_checked: facesChecked }),
       });
       setPhotos([]);
       setFacesChecked(false);
@@ -137,6 +144,10 @@ export function ReportsPage() {
           <select className="rounded border border-slate-300 bg-white px-2.5 py-1.5" value={dataType} onChange={(e) => setDataType(e.target.value as any)}>
             <option value="INTERNAL_5S">내부 3정5S</option>
             <option value="LEGAL_REF">법정 참고 (초안)</option>
+          </select>
+          <select aria-label="구역" className="rounded border border-slate-300 bg-white px-2.5 py-1.5" value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
+            <option value="">모든 구역</option>
+            {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
           </select>
           <button onClick={downloadCsv} className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-3 py-1.5 font-medium hover:bg-slate-50"><Download className="h-3.5 w-3.5" /> CSV</button>
           <button onClick={() => window.print()} className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-3 py-1.5 font-medium hover:bg-slate-50"><Printer className="h-3.5 w-3.5" /> PDF 인쇄</button>
@@ -219,6 +230,7 @@ export function ReportsPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-2">
+                    {r.pdf_expired && <span className="text-slate-500">PDF 보관 기간(3년) 지남</span>}
                     {r.pdf_asset_id && (
                       <button
                         type="button"

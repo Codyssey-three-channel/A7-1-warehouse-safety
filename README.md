@@ -9,7 +9,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](backend/requirements.txt)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)](backend/app/)
 [![React](https://img.shields.io/badge/React%20%2B%20TS-Frontend%201.4.0-61DAFB?logo=react&logoColor=black)](frontend/package.json)
-[![Tests](https://img.shields.io/badge/tests-222%20local-3fb950)](#-검증)
+[![Tests](https://img.shields.io/badge/tests-248%20local-3fb950)](#-검증)
 [![CI](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml/badge.svg)](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml)
 [![Alembic](https://img.shields.io/badge/Alembic-7%20revisions-58a6ff)](backend/alembic/versions/)
 [![LLM%20Gold](https://img.shields.io/badge/LLM%20gold%20set-100%20cases-8957e5)](scripts/bench/llm_gold_v1.jsonl)
@@ -98,16 +98,16 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 
 | 경로 | 규모 | 역할 |
 |---|---|---|
-| `backend/app/` | 28개 `.py` · DB 37개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
-| `backend/alembic/versions/` | 7개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` |
-| `backend/tests/` | 18개 파일 · **174 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
-| `frontend/src/` | 19개 TS/TSX · **13 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
+| `backend/app/` | 29개 `.py` · DB 37개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
+| `backend/alembic/versions/` | 8개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` → `0008_object_margin` |
+| `backend/tests/` | 19개 파일 · **197 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
+| `frontend/src/` | 24개 TS/TSX · **16 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
 | `scripts/dataset/` | 파이프라인 + **12 passed** | AI-Hub `510` / Roboflow 매핑·병합·`test` 혼입 검증 |
 | `scripts/training/` | 학습/변환/게이트, Kaggle 묶기 + **7 passed** | `train_yolo.py`(`freeze` 지원), `export_onnx.py`, `eval_on_q40.py` |
 | `scripts/bench/` | 벤치/골드셋 + **16 passed** | `llm_gold_v1.jsonl` (`100건`), `eval_llm_json.py`, `eval_zone_judgment.py`, `benchmark_inference.py` |
 | `scripts/ops/` | 운영 도구 | `preflight_check.py`, `backup_restore.sh` |
 | `infra/` | Postgres · Nginx · Systemd | `post_migrate_hardening.sql`, TLS/리버스 프록시, Edge 워치독 |
-| `docs/` | **30개** `.md` | 명세·결정 로그(`Q1~Q42`)·설계 8편·런북·LLM 계획·브랜치 전략 |
+| `docs/` | **31개** `.md` | 명세·결정 로그(`Q1~Q42`)·설계 8편·런북·LLM 계획·브랜치 전략 |
 | `01_*.md` ~ `06_*.md` | 6개 | 초기 인수인계 아카이브(`main` 보존본) |
 
 </details>
@@ -121,8 +121,8 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 <td width="25%" align="center">
 
 **자동 검증 테스트**
-### 222 passed
-<sub>Backend 174 · FE 13 · Bench/Data/Train 35</sub>
+### 248 passed
+<sub>Backend 197 · FE 16 · Bench/Data/Train 35</sub>
 
 </td>
 <td width="25%" align="center">
@@ -136,7 +136,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 
 **DB 마이그레이션**
 ### 7 revisions
-<sub>Alembic 0001~0007 · 테이블 37개</sub>
+<sub>Alembic 0001~0008 · 테이블 37개</sub>
 
 </td>
 <td width="25%" align="center">
@@ -157,8 +157,8 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 
 | 검사 | 명령 | 결과 |
 |---|---|---|
-| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **174 passed** |
-| Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **13 passed** · 0 error |
+| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **197 passed** |
+| Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **16 passed** · 0 error |
 | Dataset 파이프라인 | `.venv/bin/python -m unittest scripts/dataset/test_dataset_pipeline.py -v` | **12 passed** |
 | 학습 · 승격 게이트 | `.venv/bin/python -m unittest scripts/training/test_training_pipeline.py scripts/training/kaggle/test_kaggle_pack.py -v` | **7 passed** |
 | LLM 골드셋 무결성 · 스코어러 | `python3 scripts/bench/eval_llm_json.py --validate-only && .venv/bin/python -m unittest scripts/bench/test_eval_llm_json.py -v` | **100건 valid · 4 passed** |
@@ -174,7 +174,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 ### 로컬 Demo 실행 (AI 가중치 없이 즉시 구동)
 
 ```bash
-# 1) DB 마이그레이션 (Alembic 0007_reminders_planned_use head)
+# 1) DB 마이그레이션 (Alembic 0008_object_margin head)
 DATABASE_URL="sqlite:///./data/demo.db" .venv/bin/alembic -c backend/alembic.ini upgrade head
 
 # 2) Docker Compose (Demo)

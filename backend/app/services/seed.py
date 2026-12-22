@@ -21,7 +21,6 @@ from app.models import (
     ObjectProfile,
     Report,
     Site,
-    SystemSetting,
     TrainingRecord,
     User,
     UserRole,
@@ -51,6 +50,23 @@ DEFAULT_TEMPLATES = [
     ("ASSIGNMENT_CHANGE", "담당자 지정 변경", [("REVIEW", "SAFETY_OFFICER", 24, 12, "FIELD_MANAGER"), ("FINAL_APPROVE", "FIELD_MANAGER", 24, 12, "SITE_ADMIN")]),
     ("LLM_CONFIG", "LLM 설정 초안 반영", [("REVIEW", "SAFETY_OFFICER", 24, 12, "SITE_ADMIN"), ("FINAL_APPROVE", "SITE_ADMIN", 24, 12, "SITE_ADMIN")]),
 ]
+
+
+DEFAULT_POLICIES = [  # 등급, 채널, 재알림(초), 상급자 알림까지(초), 상급자 역할 (A7, B9)
+    ("CAUTION", ["SSE"], 1800, 14400, "ZONE_ASSIGNEE"),
+    ("NEEDS_REVIEW", ["SSE", "SLACK"], 1800, 7200, "SAFETY_OFFICER"),
+    ("PRIORITY", ["SSE", "SLACK", "SMTP"], 300, 900, "FIELD_MANAGER"),
+]
+
+
+def add_default_policies(db: Session, site_id: str) -> None:
+    for level, channels, remind, escalate, role in DEFAULT_POLICIES:
+        db.add(
+            NotificationPolicy(
+                site_id=site_id, alert_level=level, channels_json=channels, remind_interval_sec=remind,
+                escalate_after_sec=escalate, escalation_target_role=role,
+            )
+        )
 
 
 def _seed_observations(db: Session, *, first_at: dt.datetime, count: int, key: str, **frame) -> None:
@@ -91,36 +107,7 @@ def ensure_demo_seed(db: Session) -> Site:
         db.add(UserRole(user_id=u.id, role_code=role))
         users[role] = u
 
-    # 기본 시스템 설정 (Q35/Q36)
-    for key, val in [
-        ("evidence_retention_days", 30),
-        ("face_blur_enabled", False),
-        ("default_cooldown_sec", 600),
-        ("priority_cooldown_sec", 0),
-        ("sustained_absence_sec", 1800),
-        ("in_use_ttl_hours", 2),
-        ("annual_report_basis", "CALENDAR_YEAR"),
-        ("safety_margin_cm_default", 50),
-        ("boundary_tolerance_cm_default", 10),
-    ]:
-        db.add(SystemSetting(site_id=site.id, key=key, value_json=val, updated_by=users["SITE_ADMIN"].id))
-
-    # 기본 알림 정책
-    for lvl, chs, rem, esc, role in [
-        ("CAUTION", ["SSE"], 1800, 14400, "ZONE_ASSIGNEE"),
-        ("NEEDS_REVIEW", ["SSE", "SLACK"], 1800, 7200, "SAFETY_OFFICER"),
-        ("PRIORITY", ["SSE", "SLACK", "SMTP"], 300, 900, "FIELD_MANAGER"),
-    ]:
-        db.add(
-            NotificationPolicy(
-                site_id=site.id,
-                alert_level=lvl,
-                channels_json=chs,
-                remind_interval_sec=rem,
-                escalate_after_sec=esc,
-                escalation_target_role=role,
-            )
-        )
+    add_default_policies(db, site.id)
 
     # 기본 결재 템플릿 11종 (Q34)
     for doc_type, name, steps in DEFAULT_TEMPLATES:

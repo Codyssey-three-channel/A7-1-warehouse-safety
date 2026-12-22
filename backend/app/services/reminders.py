@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import ensure_utc, utcnow
 from app.models import ApprovalDelegation, Event, EventStateHistory, User, UserRole, Zone
+from app.services.alert_confirm import is_important_zone
 from app.services.inspection_service import dispatch_notifications, is_alert_enabled_for_zone, notification_policy
 
 
@@ -40,7 +41,7 @@ def run_reminders(db: Session, site_id: str, now: dt.datetime | None = None) -> 
     for ev in db.scalars(select(Event).where(Event.site_id == site_id, Event.action_status == "ALERT_OPEN")).all():
         zone = db.get(Zone, ev.zone_id)
         policy = notification_policy(db, ev)
-        if policy is None or not (ev.alert_level == "PRIORITY" or is_alert_enabled_for_zone(db, zone, now)):
+        if policy is None or not (ev.alert_level == "PRIORITY" or is_important_zone(db, zone) or is_alert_enabled_for_zone(db, zone, now)):
             continue
         last = ensure_utc(ev.last_notified_at or ev.opened_at)
         if (now - last).total_seconds() < policy.remind_interval_sec:

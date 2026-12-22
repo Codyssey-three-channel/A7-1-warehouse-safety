@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import io
+import logging
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,7 @@ from app.models import (
     Zone,
     ZoneRule,
     ZoneSchedule,
+    new_uuid,
 )
 from app.services.adapters import DetectionResult, get_detector_adapter, get_storage_adapter, known_classes, send_notification
 from app.services.approval_service import write_audit
@@ -54,9 +56,10 @@ from app.services.alert_confirm import (
 from app.services.change_gate import GateDecision, compare_frames, parse_ignore_rects
 from app.services.pubsub import broker
 from app.services.zone_inspector import CannotInspect, ZoneSpec, get_zone_inspector, judge
-from app.services.scene_renderer import render_overlay, render_warehouse_scene
+from app.services.scene_renderer import render_overlay
 
 KST = ZoneInfo("Asia/Seoul")
+log = logging.getLogger(__name__)
 
 
 def _compute_weights_sha256(weights_path: str) -> str | None:
@@ -153,13 +156,15 @@ def save_asset(
         if is_pinned or kind.upper() in ("REF", "CUSTOM_SAMPLE", "REPORT_PDF")
         else "evidence"
     )
-    key = f"{kind.lower()}/{site_id}/{now.strftime('%Y/%m/%d')}/{digest[:16]}.{ext}"
+    key = f"{kind.lower()}/{site_id}/{now.strftime('%Y/%m/%d')}/{digest[:16]}-{new_uuid()[:8]}.{ext}"  # 같은 사진이 두 번 저장돼도 한쪽을 지울 때 다른 쪽이 남게 한다
     storage_key, size_bytes, sha = storage.save_bytes(key, data, bucket=target_bucket)
     expires_at = None
     if kind.upper() in ("RAW", "OVERLAY", "RECHECK") and not is_pinned:
         expires_at = now + dt.timedelta(minutes=settings.routine_photo_retention_min)
     if kind.upper() == "REPORT_PHOTO" and not is_pinned:  # 승인되면 고정된다
         expires_at = now + dt.timedelta(days=settings.evidence_retention_days)
+    if kind.upper() == "REPORT_PDF":
+        expires_at = now + dt.timedelta(days=settings.report_pdf_retention_days)
     asset = EvidenceAsset(
         site_id=site_id,
         kind=kind.upper(),
@@ -245,16 +250,16 @@ def dispatch_notifications(
     prefix: str = "",
     recipients: list[str] | None = None,
 ) -> None:
-    """등급의 정책에 정해진 채널로 한 번씩 보낸다. recipients를 주면 담당자 대신 그 사람들 앞으로 기록한다."""
+    """등급의 정책에 정해진 채널로 한 번씩 보낸다. recipients를 주면 주 담당자 대신 그 사람들에게 보낸다."""
     policy = notification_policy(db, event)
     if recipients is None:
-        assignee = db.scalar(
-            select(Assignment.user_id).where(Assignment.target_type == "ZONE", Assignment.target_id == zone.id).limit(1)
-        )
-        recipients = [assignee]
+        recipients = list(db.scalars(
+            select(Assignment.user_id).where(Assignment.target_type == "ZONE", Assignment.target_id == zone.id, Assignment.assignment_role == "PRIMARY")
+        ))
+    emails = list(db.scalars(select(User.email).where(User.id.in_(recipients), User.is_active.is_(True))))
     title = f"[{event.alert_level}] " + (f"[{prefix}] " if prefix else "") + event.title
     for ch in policy.channels_json if policy else ["SSE"]:
-        status, err = send_notification(ch, title, event.summary)
+        status, err = send_notification(ch, title, event.summary, to=emails)
         for user_id in recipients or [None]:
             db.add(
                 NotificationDelivery(
@@ -430,10 +435,12 @@ def ingest_frame_and_evaluate(
     weights_sha256 = _compute_weights_sha256(settings.detector_weights_path)
     interval_sec = camera_interval_sec(db, camera)
     contexts: list[RuleContext] = []
+    registered: dict[str, set[str]] = {}  # 구역마다 그 자리에 있어도 되는 물건
     for zone in zones:
         objects = list(
-            db.scalars(select(ObjectProfile).where(ObjectProfile.zone_id == zone.id, ObjectProfile.is_active.is_(True))).all()
+            db.scalars(select(ObjectProfile).where(ObjectProfile.zone_id == zone.id, ObjectProfile.is_active.is_(True)).order_by(ObjectProfile.created_at)).all()
         )
+        registered[zone.id] = {o.model_class_name.strip().lower() for o in objects}
         for rule in db.scalars(select(ZoneRule).where(ZoneRule.zone_id == zone.id, ZoneRule.is_active.is_(True))).all():
             contexts.append(RuleContext.build(zone, rule, objects, interval_sec))
 
@@ -533,6 +540,16 @@ def ingest_frame_and_evaluate(
     created_event_ids: list[str] = []
     pending_alerts: list[dict[str, Any]] = []
     first_detection = False
+    counted = {(c.zone.id, t) for c in contexts if c.rule.rule_type == "ABSENCE_WATCH" for t in c.target_classes}
+    for c in contexts:
+        if c.rule.rule_type != "KEEP_OUT":
+            registered[c.zone.id] |= {t.strip().lower() for t in c.rule.target_classes_json or []}
+    zone_verdicts: dict[str, str] = {}
+
+    def note_zone(zone_id: str, verdict: str) -> None:
+        if _VERDICT_RANK.get(verdict, 1) >= _VERDICT_RANK.get(zone_verdicts.get(zone_id, "NORMAL"), 1):
+            zone_verdicts[zone_id] = verdict
+
     homes = [
         (c.zone, [(float(p[0]), float(p[1])) for p in c.zone.polygon_json], frozenset(t.strip().lower() for t in c.rule.target_classes_json or []))
         for c in contexts
@@ -543,17 +560,20 @@ def ingest_frame_and_evaluate(
     if recheck_result == "UNVERIFIABLE":
         # 볼 수 없는 사진. 정상으로 바꾸지 않고, 오래 이어질 때만 알린다 (B4)
         worst_global_verdict = "UNVERIFIABLE"
+        zone_verdicts = {c.zone.id: "UNVERIFIABLE" for c in contexts}
     else:
         for zone in zones:
             keep_photo |= _handle_resolved_observation(db, site_id=site_id, zone=zone, rule=None, captured_at=cap_utc)
         for ctx in contexts:
             zone, rule, matched_obj = ctx.zone, ctx.rule, ctx.qty_object
             exp_qty = matched_obj.expected_qty if matched_obj else None
+            if rule.rule_type == "KEEP_IN" and matched_obj and (zone.id, matched_obj.model_class_name) in counted:
+                exp_qty = None  # 비었는지는 수량 규칙이 본다. 두 번 알리지 않는다
 
             spec = ZoneSpec(
                 rule_type=rule.rule_type,
                 polygon=[(float(p[0]), float(p[1])) for p in zone.polygon_json],
-                target_classes=rule.target_classes_json or [],
+                target_classes=ctx.target_classes,
                 homography=h_matrix,
                 safety_margin_cm=rule.safety_margin_cm,
                 boundary_tolerance_cm=rule.boundary_tolerance_cm,
@@ -561,6 +581,8 @@ def ingest_frame_and_evaluate(
                 max_qty=matched_obj.max_qty if matched_obj else None,
                 check_other_items=rule.check_other_items,
                 is_priority=ctx.priority,
+                item_margins_cm=ctx.item_margins_cm,
+                allowed_classes=frozenset(registered[zone.id]),
                 other_homes=tuple((polygon, classes) for z, polygon, classes in homes if z.id != zone.id),
             )
             res = judge(dets, spec)
@@ -586,6 +608,7 @@ def ingest_frame_and_evaluate(
             if not simulated and res.verdict in ("NORMAL", "ABSENCE_CANDIDATE") and inspector.cannot_find(spec):
                 # 모델이 배우지 않은 물건은 안 보여도 없다고 할 수 없다. 정상으로도, 빈자리로도 기록하지 않는다
                 insp.error_code = MODEL_CLASS_UNKNOWN
+                note_zone(zone.id, "UNVERIFIABLE")
                 if worst_global_verdict == "NORMAL":
                     worst_global_verdict = "UNVERIFIABLE"
                 continue
@@ -597,6 +620,7 @@ def ingest_frame_and_evaluate(
                 if force_ambiguous or state_of(sure.verdict, sure.absence_subtype) != observed:
                     observed = AMBIGUOUS
             verdict = verdict_of(observed)[0]
+            note_zone(zone.id, verdict)
             if _VERDICT_RANK.get(verdict, 1) > _VERDICT_RANK.get(worst_global_verdict, 1):
                 worst_global_verdict = verdict
 
@@ -662,6 +686,7 @@ def ingest_frame_and_evaluate(
                 created_event_ids.append(ev.id)
 
     insp.inspection_verdict = worst_global_verdict
+    insp.zone_verdicts_json = zone_verdicts
     overlay_bytes = render_overlay(
         stored_raw_bytes,
         [{"name": z.name, "polygon_json": z.polygon_json, "is_priority_safety": z.is_priority_safety} for z in zones],
@@ -979,15 +1004,20 @@ def compute_report_summary(
         ev_stmt = ev_stmt.where(Event.zone_id == zone_id)
     evs = list(db.scalars(ev_stmt).all())
 
+    if zone_id:  # 한 사진에 여러 구역이 있어 이 구역의 판정만 센다. 끊긴 사진은 카메라 전체가 점검 불가다
+        insps = [i for i in insps if i.zone_verdicts_json is None or zone_id in i.zone_verdicts_json]
+        verdicts = [(i.zone_verdicts_json or {}).get(zone_id, i.inspection_verdict) for i in insps]
+    else:
+        verdicts = [i.inspection_verdict for i in insps]
     total_insp = len(insps)
-    unavailable_cnt = sum(1 for i in insps if not i.is_available or i.inspection_verdict == "INSPECTION_UNAVAILABLE")
-    boundary_cnt = sum(1 for i in insps if i.inspection_verdict == "BOUNDARY")
-    normal_cnt = sum(1 for i in insps if i.is_available and i.inspection_verdict == "NORMAL")
+    unavailable_cnt = sum(1 for v in verdicts if v in ("INSPECTION_UNAVAILABLE", "UNVERIFIABLE"))
+    boundary_cnt = verdicts.count("BOUNDARY")
+    normal_cnt = verdicts.count("NORMAL")
     denom = total_insp - unavailable_cnt - boundary_cnt
     normal_rate = round((normal_cnt / denom) * 100.0, 2) if denom > 0 else None
 
     provisional_cnt = sum(1 for e in evs if e.is_provisional_alert and e.action_status not in ("RESOLVED", "FALSE_POSITIVE"))
-    confirmed_violations = sum(1 for e in evs if e.human_reason == "MISPLACED_VIOLATION" or (e.alert_level == "PRIORITY" and e.action_status == "RESOLVED" and e.human_reason != "FALSE_POSITIVE"))
+    confirmed_violations = sum(1 for e in evs if e.human_reason == "MISPLACED_VIOLATION" or (e.alert_level == "PRIORITY" and e.action_status == "RESOLVED" and e.human_reason not in ("FALSE_POSITIVE", "IN_USE", "MOVING_WORK", "UNVERIFIABLE")))
     closed_cnt = sum(1 for e in evs if e.action_status in ("RESOLVED", "FALSE_POSITIVE"))
     boundary_events = sum(1 for e in evs if e.inspection_verdict == "BOUNDARY")
 
@@ -1022,6 +1052,8 @@ def compute_report_summary(
         "period_start": period_start.isoformat(),
         "period_end": period_end.isoformat(),
         "data_type": data_type,
+        "zone_id": zone_id,
+        "zone_name": db.scalar(select(Zone.name).where(Zone.id == zone_id, Zone.site_id == site_id)) if zone_id else None,
         "total_inspections": total_insp,
         "normal_count": normal_cnt,
         "unavailable_count": unavailable_cnt,
@@ -1096,8 +1128,31 @@ def expire_in_use_holds(db: Session, site_id: str) -> int:
     return expired
 
 
+def _photo_expiry(asset: EvidenceAsset) -> dt.datetime | None:
+    settings = get_settings()
+    if asset.kind == "REPORT_PDF":  # 설정을 바꾸면 이미 만든 PDF에도 적용한다
+        return ensure_utc(asset.created_at) + dt.timedelta(days=settings.report_pdf_retention_days)
+    if asset.is_pinned:
+        return ensure_utc(asset.created_at) + dt.timedelta(days=settings.pinned_evidence_retention_days)
+    return ensure_utc(asset.expires_at)
+
+
+def _replace_with_blurred(db: Session, event: Event, asset: EvidenceAsset) -> bool:
+    """미결 건의 알림 사진을 얼굴을 가린 사본으로 바꾼다. 원본은 지운다. 가릴 수 없으면 False (B3)."""
+    try:
+        data = blurred_event_photo(db, event)
+    except PhotoUnavailable:
+        return False
+    storage = get_storage_adapter()
+    old_key, old_bucket = asset.storage_key, asset.bucket
+    new_key, size, sha = storage.save_bytes(f"blurred/{asset.site_id}/{asset.id}.png", data, bucket=asset.bucket)
+    asset.storage_key, asset.size_bytes, asset.sha256_hash, asset.mime_type, asset.blur_applied = new_key, size, sha, "image/png", True
+    storage.delete(old_key, bucket=old_bucket)
+    return True
+
+
 def run_retention_sweep(db: Session, *, site_id: str, actor_user_id: str | None = None) -> dict[str, int]:
-    """기한이 지난 사진 삭제. 공식 보고서에 인용한 사진은 최대 1년 (B3)."""
+    """기한이 지난 사진과 보고서 PDF를 지운다 (B3, 5.5절). 지금 쓰는 기준 사진은 지우지 않는다."""
     now = utcnow()
     storage = get_storage_adapter()
     candidates = list(
@@ -1105,18 +1160,41 @@ def run_retention_sweep(db: Session, *, site_id: str, actor_user_id: str | None 
             select(EvidenceAsset).where(
                 EvidenceAsset.site_id == site_id,
                 EvidenceAsset.deleted_at.is_(None),
-                EvidenceAsset.kind.in_(("RAW", "OVERLAY", "RECHECK", "REPORT_PHOTO")),  # 기준 사진과 보고서 PDF는 지우지 않는다
+                EvidenceAsset.kind.in_(("RAW", "OVERLAY", "RECHECK", "REPORT_PHOTO", "REPORT_PDF"))
+                | ((EvidenceAsset.kind == "REF") & EvidenceAsset.is_pinned.is_(False)),  # 승인되지 않았거나 바꾸기 전의 기준 사진
             )
         ).all()
     )
-    deleted = 0
+    open_photos = {
+        asset_id: event
+        for event, asset_id in db.execute(
+            select(Event, Inspection.raw_asset_id)
+            .join(Inspection, Inspection.id == Event.inspection_id)
+            .where(Event.site_id == site_id, Event.action_status.in_(OPEN_STATUSES))
+        )
+    }
+    max_age = dt.timedelta(days=get_settings().pinned_evidence_retention_days)
+    deleted = blurred = failed = 0
     for asset in candidates:
-        exp = ensure_utc(asset.expires_at)
-        if asset.is_pinned:
-            exp = ensure_utc(asset.created_at) + dt.timedelta(days=get_settings().pinned_evidence_retention_days)
-        if exp and exp <= now:
-            storage.delete(asset.storage_key, bucket=asset.bucket)
-            asset.deleted_at = now
-            deleted += 1
-    write_audit(db, site_id=site_id, actor_user_id=actor_user_id, action="RETENTION_RUN", resource_type="EVIDENCE_ASSET", resource_id=None, after_json={"deleted_count": deleted, "pinned_max_days": get_settings().pinned_evidence_retention_days})
-    return {"deleted_count": deleted, "checked_count": len(candidates)}
+        exp = _photo_expiry(asset)
+        if exp is None or exp > now:
+            continue
+        event = open_photos.get(asset.id)
+        if event and now - ensure_utc(asset.created_at) < max_age:
+            if asset.blur_applied:
+                continue
+            try:
+                kept = _replace_with_blurred(db, event, asset)
+            except Exception:  # 모델을 못 불러온 경우 등. 사진을 잃지 않게 두고 다음 정리 때 다시 한다
+                log.exception("미결 사진을 가리지 못했습니다 (asset %s)", asset.id)
+                failed += 1
+                continue
+            if kept:
+                blurred += 1
+                continue
+        storage.delete(asset.storage_key, bucket=asset.bucket)
+        asset.deleted_at = now
+        deleted += 1
+    if deleted or blurred or failed or actor_user_id:  # 1분마다 도는 작업이라 한 일이 없으면 기록하지 않는다
+        write_audit(db, site_id=site_id, actor_user_id=actor_user_id, action="RETENTION_RUN", resource_type="EVIDENCE_ASSET", resource_id=None, after_json={"deleted_count": deleted, "blurred_count": blurred, "blur_failed_count": failed})
+    return {"deleted_count": deleted, "blurred_count": blurred, "blur_failed_count": failed, "checked_count": len(candidates)}

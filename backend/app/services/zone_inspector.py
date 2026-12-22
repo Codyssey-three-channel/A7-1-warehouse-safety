@@ -39,6 +39,8 @@ class ZoneSpec:
     max_qty: int | None = None
     check_other_items: bool = False
     is_priority: bool = False
+    item_margins_cm: dict[str, float] = field(default_factory=dict)  # 물건별 안전 거리
+    allowed_classes: frozenset[str] = frozenset()  # 이 구역에 등록된 다른 물건. "다른 물건"으로 알리지 않는다
     # 같은 화면의 다른 지정석: (구역, 그 자리에 둘 물건 종류). 거기 놓인 물건은 이 지정석의 이탈이 아니다
     other_homes: tuple[tuple[list[tuple[float, float]], frozenset[str]], ...] = ()
 
@@ -74,6 +76,8 @@ def judge(detections: Iterable[DetectionResult], zone: ZoneSpec) -> ZoneResult:
         max_qty=zone.max_qty,
         check_other_items=zone.check_other_items,
         is_priority_safety=zone.is_priority,
+        item_margins_cm=zone.item_margins_cm,
+        allowed_classes=zone.allowed_classes,
     )
     return ZoneResult(res["verdict"], res["absence_subtype"], res["matched_detections"], res["detected_qty"], res["other_items"])
 

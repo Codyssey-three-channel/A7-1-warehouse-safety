@@ -203,11 +203,11 @@ class MockSegmenterDriver:
 class MockNotifierDriver:
     def __init__(self, *, fail_channels: set[str] | None = None) -> None:
         self.fail_channels = {c.upper() for c in (fail_channels or set())}
-        self.sent_messages: list[dict[str, str]] = []
+        self.sent_messages: list[dict[str, Any]] = []
 
-    def send(self, channel: str, title: str, message: str) -> tuple[str, str | None]:
+    def send(self, channel: str, title: str, message: str, *, to: list[str] | None = None) -> tuple[str, str | None]:
         ch = channel.upper()
-        self.sent_messages.append({"channel": ch, "title": title, "message": message})
+        self.sent_messages.append({"channel": ch, "title": title, "message": message, "to": to})
         if ch in self.fail_channels:
             return "FAILED", f"MOCK_CHANNEL_FAILURE:{ch}"
         return "SENT", None

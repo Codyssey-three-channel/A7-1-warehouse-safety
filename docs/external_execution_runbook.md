@@ -247,7 +247,8 @@ curl -X POST https://safety.your-company.internal/api/v1/system/bootstrap-admin 
 ### 7-2. TLS 443 · 한글 PDF · 백업 cron · 법령 서명
 - **TLS 443:** [`../infra/nginx/nginx.tls.conf.example`](../infra/nginx/nginx.tls.conf.example)을 참고해 사내 인증서(`fullchain.pem`, `privkey.pem`) 마운트 → `HSTS` 및 HTTP→HTTPS `301` 활성화 확인.
 - **한글 공식 보고서 PDF:** 운영 백엔드 이미지에 `reportlab` 및 한글 TTF(`NotoSansKR-Regular.ttf` 등)를 설치하고 `.env.prod`에 `PDF_FONT_PATH=/usr/share/fonts/...` 지정.
-- **백업 & 복구 리허설:** [`../scripts/ops/README.md`](../scripts/ops/README.md) 기준 일일 cron 등록 + `mc version enable localminio/assets-persistent` + 월 1회 빈 DB 복구 리허설.
+- **백업 & 복구 리허설:** [`../scripts/ops/README.md`](../scripts/ops/README.md) 기준 일일 cron 등록 + `mc version enable localminio/assets-persistent` + 월 1회 빈 DB 복구 리허설. 버전 기록을 켜면 지운 파일의 지난 버전이 남으므로 `mc ilm rule add --noncurrent-expire-days 30 localminio/assets-persistent`도 함께 실행합니다(기준 사진과 보고서 PDF가 보관 기간 뒤에 남지 않게).
+- **첫 설치 뒤 등록:** `bootstrap-admin`으로 관리자를 만든 다음, 관리 화면에서 현장 관리자와 안전 담당자를 등록합니다. 본인 결재가 금지되어 있어 **두 사람 이상 등록해야** 카메라와 구역을 승인할 수 있습니다. 그다음 카메라 등록 → 사진 한 장 점검 → 바닥 거리 보정 → 구역 등록 순서로 진행합니다.
 - **MinIO 공급망 주의:** 공식 `minio/minio` 저장소가 `2026-04-25` 아카이브되었으므로, 운영 보안 기준에 따라 `RELEASE.2025-10-15T17-29-55Z` 소스 직접 빌드 또는 Garage/SeaweedFS 전환을 함께 검토하세요.
 - **법령 서명:** [`./legal_reference_table.md`](./legal_reference_table.md) 초안을 `SAFETY_OFFICER`/안전 담당자가 최종 검토·서명 후 운영 기준 `cm` 값 확정.
 
