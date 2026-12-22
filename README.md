@@ -223,7 +223,7 @@ PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode ollama
 |---|---|---|
 | **실행 · 운영** | [외부 실행 런북](docs/external_execution_runbook.md) · [데모 런북](docs/demo_runbook.md) | 데이터 → 학습 → 배포 → 롤백 · 로컬 시연 |
 | **LLM · CV** | [LLM 선정·평가·학습 계획](docs/llm_selection_and_training_plan.md) · [파인튜닝 계획](docs/fine_tuning_and_continual_learning_plan.md) · [변화 감지 게이트와 구역 판정 정확도](docs/change_gate_and_zone_accuracy.md) · [Q40 촬영 가이드](docs/q40_test_capture_guide.md) | Tier 1 `qwen3:4b` 기준선, `freeze`/단일 파일 배포, 평가셋 규칙 |
-| **기획 · 설계** | [**통합 명세(2026-12-22)**](docs/team_spec_2026-12-22.md) · [차용 계획](docs/adoption_plan_2026-12-22.md) · [결정 로그(`Q1~Q42`)](docs/decisions_2026-12-20.md) · [MVP 명세 v1.4](docs/mvp_spec_v1.md) · [설계 문서 8편](docs/design/README.md) | 기능·화면·시스템·네트워크·DB·파이프라인·워크플로우 |
+| **기획 · 설계** | [**통합 명세(2026-12-22, 회의 전 임시안)**](docs/team_spec_2026-12-22.md) · [차용 계획](docs/adoption_plan_2026-12-22.md) · [결정 로그(`Q1~Q42`)](docs/decisions_2026-12-20.md) · [MVP 명세 v1.4](docs/mvp_spec_v1.md) · [설계 문서 8편](docs/design/README.md) | 기능·화면·시스템·네트워크·DB·파이프라인·워크플로우 |
 | **검증 · 감사** | [TDD 테스트 계획](docs/test_plan_tdd.md) · [운영 권장안 감사](docs/production_readiness_recommendations.md) · [법령 참고표](docs/legal_reference_table.md) | 추적성 매트릭스, 16건 감사, 법령 참고 고지 |
 | **협업 · 브랜치** | [브랜치 전략](docs/branch_strategy.md) · [회의 준비 자료](docs/meeting_2026-12-22_pack.md) | `main` / `release` / `development` 운영안 및 README 템플릿 |
 | **초기 아카이브** | `01_product_brief.md` ~ `06_handover.md` | 초기 인수인계 문서 보존본 |
