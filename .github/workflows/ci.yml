@@ -49,7 +49,9 @@ jobs:
           bash -n scripts/ops/backup_restore.sh
           DRY_RUN=1 BACKUP_ROOT=/tmp/ci_backup bash scripts/ops/backup_restore.sh backup
       - name: Run training pipeline unit tests
-        run: python -m unittest scripts/training/test_training_pipeline.py -v
+        run: |
+          python -m unittest scripts/training/test_training_pipeline.py -v
+          python -m unittest scripts/training/kaggle/test_kaggle_pack.py -v
       - name: Verify LLM gold evaluation set & scorer tests
         run: |
           python scripts/bench/eval_llm_json.py --validate-only

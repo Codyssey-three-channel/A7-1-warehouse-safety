@@ -6,7 +6,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -58,10 +60,17 @@ def build_train_plan(config_path: Path, data_yaml: Path | None = None, output_di
         "lr0": float(cfg.get("lr0", 0.001)),
         "cos_lr": bool(cfg.get("cos_lr", True)),
         "seed": int(cfg.get("seed", 42)),
+        "workers": int(cfg.get("workers", 4)),
         "hsv_h": float(cfg.get("hsv_h", 0.01)),
+        "hsv_s": float(cfg.get("hsv_s", 0.4)),
+        "hsv_v": float(cfg.get("hsv_v", 0.4)),
+        "fliplr": float(cfg.get("fliplr", 0.5)),
         "flipud": float(cfg.get("flipud", 0.0)),
+        "mosaic": float(cfg.get("mosaic", 0.8)),
         "freeze": int(cfg.get("freeze", 0)),
-        "project": out_dir,
+        # 상대 경로는 ultralytics가 runs/detect 아래로 옮긴다
+        "project": str(Path(out_dir).resolve()),
+        "name": "train",
     }
 
 
@@ -72,9 +81,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-dir", type=Path, default=Path("runs/safety_cv_train"))
     parser.add_argument("--dry-run", action="store_true", help="학습 계획을 JSON으로 출력하고 종료")
     parser.add_argument("--skip-split-check", action="store_true")
+    parser.add_argument("--device", default=None, help="예: 0, cpu. 비우면 자동")
+    parser.add_argument("--epochs", type=int, default=None, help="설정 파일의 값 대신 쓴다")
+    parser.add_argument("--max-hours", type=float, default=None, help="이 시간이 지나면 에폭이 끝날 때 멈춘다. resume.pt로 이어서 한다")
+    parser.add_argument("--resume", type=Path, default=None, help="이전 실행이 남긴 resume.pt")
     args = parser.parse_args(argv)
 
     plan = build_train_plan(args.config, args.data, args.output_dir)
+    if args.device is not None:
+        plan["device"] = args.device
+    if args.epochs is not None:
+        plan["epochs"] = args.epochs
     if args.dry_run:
         print(json.dumps({"mode": "dry_run", "plan": plan}, ensure_ascii=False, indent=2))
         return 0
@@ -101,13 +118,38 @@ def main(argv: list[str] | None = None) -> int:
         print("[ERROR] ultralytics 미설치: 학습용 GPU 환경에 `pip install ultralytics` 를 설치하세요.", file=sys.stderr)
         return 3
 
-    model = YOLO(plan["model"])
-    train_kwargs = {k: v for k, v in plan.items() if k != "model"}
-    model.train(**train_kwargs)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    resume_pt = args.output_dir / "resume.pt"
+    started, stopped_early = time.monotonic(), []
 
-    best_pt = args.output_dir / "train" / "weights" / "best.pt"
+    def keep_resume_point(trainer) -> None:
+        # 학습이 끝나면 last.pt에서 옵티마이저 상태가 지워져 이어서 할 수 없다. 지워지기 전에 복사한다
+        shutil.copy(trainer.last, resume_pt)
+
+    def stop_on_time(trainer) -> None:
+        if args.max_hours and time.monotonic() - started >= args.max_hours * 3600 and trainer.epoch + 1 < trainer.epochs:
+            stopped_early.append(trainer.epoch + 1)
+            trainer.stop = True
+
+    model = YOLO(str(args.resume) if args.resume else plan["model"])
+    model.add_callback("on_model_save", keep_resume_point)
+    model.add_callback("on_fit_epoch_end", stop_on_time)
+    if args.resume:
+        model.train(resume=True, data=plan["data"], **({"device": args.device} if args.device is not None else {}))
+    else:
+        model.train(**{k: v for k, v in plan.items() if k != "model"})
+    if not stopped_early:
+        resume_pt.unlink(missing_ok=True)  # 끝까지 돌았다. 남겨 두면 다음 실행이 이어서 하려고 한다
+
+    best_pt = Path(model.trainer.best)  # 이어서 한 학습은 처음 실행한 폴더에 저장된다
     if best_pt.exists():
-        meta = {"best_pt": str(best_pt), "weights_sha256": sha256_file(best_pt), "plan": plan}
+        meta = {
+            "best_pt": str(best_pt),
+            "weights_sha256": sha256_file(best_pt),
+            "finished": not stopped_early,
+            "last_epoch": model.trainer.epoch + 1,
+            "plan": plan,
+        }
         (args.output_dir / "train_manifest.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
         print(json.dumps(meta, ensure_ascii=False, indent=2))
     return 0

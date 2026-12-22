@@ -120,6 +120,7 @@ def test_mock_camera_and_detector_drive_with_manual_recheck(demo_client: TestCli
     detector = MockDetectorDriver(
         scripted_results=[
             MOCK_DETECTIONS_AMBIGUOUS_TINY,  # 1차 모호 -> AMBIGUOUS
+            MOCK_DETECTIONS_AMBIGUOUS_TINY,  # 이어서 모호 -> 중요 구역은 두 번째에 알림
             RuntimeError("GPU OOM"),  # 1차 수동 재확인 실패 -> UNVERIFIABLE 유지
             MOCK_DETECTIONS_EXIT_BOX,  # 2차 수동 재확인 성공 -> DETECTED
         ]
@@ -143,14 +144,17 @@ def test_mock_camera_and_detector_drive_with_manual_recheck(demo_client: TestCli
         site = db.scalar(select(Site))
         cam = db.scalar(select(Camera).where(Camera.name.like("%CAM-01%")))
         assert site and cam
-        res = ingest_frame_and_evaluate(
-            db,
-            site_id=site.id,
-            camera=cam,
-            image_bytes=frame.image_bytes,
-            captured_at=frame.captured_at,
-            idempotency_key="mock-drive-recheck-1",
-        )
+        for old in db.scalars(select(Event)):  # 시드 이벤트에 합쳐지면 그 이벤트의 예전 사진을 다시 확인하게 된다
+            old.action_status, old.cooldown_until = "RESOLVED", None
+        for i in range(2):
+            res = ingest_frame_and_evaluate(
+                db,
+                site_id=site.id,
+                camera=cam,
+                image_bytes=frame.image_bytes,
+                captured_at=frame.captured_at + dt.timedelta(milliseconds=i),
+                idempotency_key=f"mock-drive-recheck-{i}",
+            )
         db.commit()
         assert res["recheck_attempted"] is True
         assert res["events_created"]
@@ -171,7 +175,7 @@ def test_mock_camera_and_detector_drive_with_manual_recheck(demo_client: TestCli
     r2 = demo_client.post(f"/api/v1/events/{ev_id}/recheck", headers=hdr)
     assert r2.status_code == 200
     assert r2.json()["recheck_result"] == "DETECTED"
-    assert len(detector.calls) == 3
+    assert len(detector.calls) == 4
 
 
 def test_mock_segmenter_notifier_and_strict_prod_fallbacks(prod_env: dict[str, str], monkeypatch: pytest.MonkeyPatch):

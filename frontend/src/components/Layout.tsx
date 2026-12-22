@@ -243,7 +243,7 @@ export default function Layout() {
 
         <footer className="no-print bg-slate-50 border-t border-slate-200 px-5 py-2 text-[11px] text-slate-500 flex justify-between">
           <span>※ 본 시스템의 자동 스냅샷 점검은 법정 안전 점검 및 사람의 현장 확인을 대체하지 않습니다.</span>
-          <span>외부 LLM 전송 0건 · 90일 보존 (승인 보고서 증빙 파기 제외)</span>
+          <span>알림 사진 30일, 보고서에 인용한 사진 최대 1년 보관</span>
         </footer>
       </div>
     </div>

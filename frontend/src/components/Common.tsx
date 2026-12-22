@@ -100,7 +100,7 @@ export function AuthImage({
     return (
       <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-100 py-12 text-slate-500">
         <ImageOff className="h-8 w-8 mb-2" />
-        <span className="text-sm font-medium">보존 기간(90일) 만료로 파기된 증빙</span>
+        <span className="text-sm font-medium">보관 기간이 지나 지워진 사진</span>
         <span className="text-xs">SHA-256 해시 및 통계 메타데이터는 보존됩니다.</span>
       </div>
     );

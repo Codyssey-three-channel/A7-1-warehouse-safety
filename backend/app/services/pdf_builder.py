@@ -93,7 +93,7 @@ def _build_reportlab_korean_pdf(
         f"평균 확인(분): {summary.get('avg_ack_minutes')} | 평균 종결(분): {summary.get('avg_resolve_minutes')}",
         "--------------------------------------------------------------------",
         "면책 고지: 본 자동 CV 스냅샷 점검 결과는 법정 안전 점검 및 사람의 현장 확인을 대체하지 않습니다.",
-        "보존 안내: 공식 보고서 인용 증빙 자산은 is_pinned=true 로 90일 자동 파기에서 제외됩니다.",
+        "보존 안내: 공식 보고서 인용 증빙 자산은 최대 1년 동안 보관됩니다.",
     ]
     for row in rows:
         c.drawString(40, y, row)

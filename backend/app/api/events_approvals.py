@@ -258,6 +258,8 @@ def list_events(
                 "alert_level": e.alert_level,
                 "inspection_verdict": e.inspection_verdict,
                 "absence_subtype": e.absence_subtype,
+                "remind_count": e.remind_count,
+                "escalated_at": ensure_utc(e.escalated_at).isoformat() if e.escalated_at else None,
                 "action_status": e.action_status,
                 "human_reason": e.human_reason,
                 "valid_until": e.valid_until.isoformat() if e.valid_until else None,
@@ -300,6 +302,8 @@ def get_event_detail(event_id: str, ctx: AuthContext = Depends(get_current_user)
             "alert_level": e.alert_level,
             "inspection_verdict": e.inspection_verdict,
             "absence_subtype": e.absence_subtype,
+            "remind_count": e.remind_count,
+            "escalated_at": ensure_utc(e.escalated_at).isoformat() if e.escalated_at else None,
             "action_status": e.action_status,
             "human_reason": e.human_reason,
             "valid_until": e.valid_until.isoformat() if e.valid_until else None,
@@ -415,13 +419,15 @@ def set_event_verdict(
 
     e.human_reason = reason
     if reason in ("IN_USE", "MOVING_WORK"):
-        e.valid_until = utcnow() + dt.timedelta(hours=max(0.5, min(24.0, body.valid_hours)))
+        zone = db.get(Zone, e.zone_id)
+        max_hours = get_settings().priority_in_use_max_min / 60 if e.alert_level == "PRIORITY" or zone.is_priority_safety else 24.0
+        e.valid_until = utcnow() + dt.timedelta(hours=min(max_hours, max(0.5, body.valid_hours)))
         if e.action_status == "ALERT_OPEN":
             e.action_status = "ACKNOWLEDGED"
     db.add(EventAction(site_id=ctx.site_id, event_id=e.id, actor_user_id=ctx.user.id, action_type="REASON", content=f"{reason} ({body.note})"))
     db.add(EventStateHistory(site_id=ctx.site_id, event_id=e.id, from_status=e.action_status, to_status=e.action_status, actor_user_id=ctx.user.id, note=f"사유 지정: {reason}"))
     db.commit()
-    return {"id": e.id, "human_reason": e.human_reason, "valid_until": e.valid_until.isoformat() if e.valid_until else None}
+    return {"id": e.id, "human_reason": e.human_reason, "valid_until": ensure_utc(e.valid_until).isoformat() if e.valid_until else None}
 
 
 _ALLOWED_ACTION_TYPES = {
@@ -515,11 +521,11 @@ def manual_recheck(event_id: str, ctx: AuthContext = Depends(get_current_user), 
     if insp:
         asset_id = insp.recheck_asset_id or insp.raw_asset_id
         asset = db.scalar(select(EvidenceAsset).where(EvidenceAsset.id == asset_id)) if asset_id else None
-        raw_bytes = get_storage_adapter().read_bytes(asset.storage_key) if asset and asset.deleted_at is None else None
+        raw_bytes = get_storage_adapter().read_bytes(asset.storage_key, bucket=asset.bucket) if asset and asset.deleted_at is None else None
         if raw_bytes:
             try:
                 detector = get_detector_adapter()
-                dets = detector.detect(raw_bytes, get_settings().detector_conf_threshold)
+                dets = detector.detect(raw_bytes, get_settings().detector_confidence)
                 recheck_result = _classify_observation(dets)
                 note = f"수동 고해상도 재확인 완료 ({detector.model_id} → {recheck_result})"
             except Exception as exc:

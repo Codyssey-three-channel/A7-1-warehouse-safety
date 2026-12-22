@@ -54,9 +54,11 @@ def check_prod_env(env: dict[str, str]) -> list[str]:
         errs.append("LLM_RO_DATABASE_URL 은 DATABASE_URL(app_rw)과 분리된 llm_ro 계정이어야 합니다.")
 
     if env.get("DETECTOR_BACKEND", "mock") == "mock":
-        errs.append("운영에서는 DETECTOR_BACKEND=yolov8(또는 onnx)을 지정해야 합니다.")
+        errs.append("운영에서는 DETECTOR_BACKEND=yolov8, yolo26, rfdetr, onnx 중 하나를 지정해야 합니다.")
     if env.get("LLM_BACKEND", "mock") == "mock":
         errs.append("운영에서는 LLM_BACKEND=ollama 를 권장합니다 (미사용 시 명시 검토 필요).")
+    if env.get("LLM_BACKEND") == "api" and not (env.get("LLM_API_BASE_URL", "").startswith("https://") and env.get("LLM_API_KEY") and env.get("LLM_API_MODEL")):
+        errs.append("LLM_BACKEND=api 는 LLM_API_BASE_URL(https), LLM_API_KEY, LLM_API_MODEL 이 필요합니다.")
     if env.get("STORAGE_BACKEND", "local") != "minio":
         errs.append("운영에서는 STORAGE_BACKEND=minio 를 사용하세요.")
     cors = env.get("CORS_ALLOW_ORIGINS", "")

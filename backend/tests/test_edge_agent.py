@@ -106,3 +106,42 @@ def test_rtsp_loop_reconnects_for_every_shot(tmp_path, monkeypatch):
         rtsp_url="rtsp://x", camera_id="c", outbox=edge_agent.EdgeOutbox(tmp_path / "o.db"), ingest_url="u", edge_token="t", max_frames=2
     )
     assert (out["captured"], out["failed_reads"], len(opened), len(released)) == (2, 1, 3, 3)
+    rows = out_rows(tmp_path / "o.db")
+    assert [r["is_available"] if "is_available" in r else True for r in rows] == [True, False, True]
+
+
+def out_rows(db_path):
+    import json
+    import sqlite3
+
+    with sqlite3.connect(db_path) as conn:
+        return [json.loads(p) for (p,) in conn.execute("SELECT payload_json FROM edge_outbox ORDER BY captured_at")]
+
+
+def test_photo_is_sent_then_deleted_after_24_hours(tmp_path):
+    import base64
+    import datetime as dt
+    import json
+    import time
+    from pathlib import Path
+
+    from edge.edge_agent import EdgeOutbox
+
+    box, bodies = EdgeOutbox(tmp_path / "o.db"), []
+    now = dt.datetime.now(dt.timezone.utc)
+    path = box.save_frame("c", now, b"jpg")
+    box.enqueue(camera_id="c", captured_at=now, payload={}, frame_bytes=b"jpg", asset_local_path=path)
+    assert box.purge_sent(time.time() + 2 * 86400) == 0  # 못 보낸 사진은 오래돼도 남긴다
+    box.flush("u", "t", transport=lambda url, body, headers, timeout: bodies.append(json.loads(body)) or 200)
+    assert base64.b64decode(bodies[0]["image_base64"]) == b"jpg"
+    assert box.purge_sent() == 0 and Path(path).exists()
+    assert box.purge_sent(time.time() + 86401) == 1 and not Path(path).exists()
+
+
+def test_capture_interval_follows_central_answer(tmp_path):
+    from edge.edge_agent import EdgeOutbox
+
+    box = EdgeOutbox(tmp_path / "o.db")
+    for body, want in ((b"not json", None), (b'{"duplicate": true}', None), (b'{"capture_interval_sec": 45}', 45.0), (b'{"capture_interval_sec": 0}', 45.0)):
+        box._read_interval(body)
+        assert box.central_interval_sec == want

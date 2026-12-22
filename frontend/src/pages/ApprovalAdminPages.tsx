@@ -288,7 +288,7 @@ export function AdminPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-slate-900">관리 · 알림 정책 · 감사 로그 (SCR-13 · F-14)</h1>
-        <button onClick={runRetention} className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white">90일 보존 정리 실행</button>
+        <button onClick={runRetention} className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white">기한이 지난 사진 정리</button>
       </div>
       {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
 

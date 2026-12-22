@@ -1,25 +1,30 @@
 import { FormEvent, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Bot, Download, Printer } from 'lucide-react';
 import { apiFetch, formatKST, getToken } from '../lib/api';
-import { StatusBadge } from '../components/Common';
+import { useRuntime } from '../lib/runtime';
+import { AlertBadge, StatusBadge } from '../components/Common';
 
 export function ReportsPage() {
-  const [gran, setGran] = useState<'weekly' | 'monthly' | 'yearly'>('weekly');
+  const [gran, setGran] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('weekly');
+  const [day, setDay] = useState(() => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }));
+  const year = Number(day.slice(0, 4));
+  const period = `granularity=${gran}&year=${year}${gran === 'daily' ? `&date=${day}` : ''}`;
   const [dataType, setDataType] = useState<'INTERNAL_5S' | 'LEGAL_REF'>('INTERNAL_5S');
   const [data, setData] = useState<any | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   async function load() {
-    setData(await apiFetch(`/reports/summary?granularity=${gran}&year=2026&data_type=${dataType}`));
+    setData(await apiFetch(`/reports/summary?${period}&data_type=${dataType}`));
   }
 
   useEffect(() => {
     load();
-  }, [gran, dataType]);
+  }, [gran, dataType, day]);
 
   async function downloadCsv() {
     const token = getToken();
-    const resp = await fetch(`/api/v1/reports/export.csv?granularity=${gran}&year=2026&data_type=${dataType}`, {
+    const resp = await fetch(`/api/v1/reports/export.csv?${period}&data_type=${dataType}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     const blob = await resp.blob();
@@ -53,7 +58,7 @@ export function ReportsPage() {
     try {
       const r = await apiFetch('/reports/submit-official', {
         method: 'POST',
-        body: JSON.stringify({ granularity: gran.toUpperCase(), year: 2026, data_type: dataType }),
+        body: JSON.stringify({ granularity: gran.toUpperCase(), year, date: gran === 'daily' ? day : undefined, data_type: dataType }),
       });
       setMsg(`공식 보고서 결재 상신 완료 (${r.approval_request_id.slice(0, 8)}…) — 승인 시 SHA-256 불변 잠금`);
       load();
@@ -71,10 +76,12 @@ export function ReportsPage() {
         </div>
         <div className="no-print flex flex-wrap gap-2 text-xs">
           <select className="rounded border border-slate-300 bg-white px-2.5 py-1.5" value={gran} onChange={(e) => setGran(e.target.value as any)}>
+            <option value="daily">일간</option>
             <option value="weekly">주간</option>
             <option value="monthly">월간</option>
             <option value="yearly">연간 (달력연도 1~12월)</option>
           </select>
+          {gran === 'daily' && <input type="date" aria-label="날짜" className="rounded border border-slate-300 bg-white px-2.5 py-1.5" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />}
           <select className="rounded border border-slate-300 bg-white px-2.5 py-1.5" value={dataType} onChange={(e) => setDataType(e.target.value as any)}>
             <option value="INTERNAL_5S">내부 3정5S</option>
             <option value="LEGAL_REF">법정 참고 (초안)</option>
@@ -112,6 +119,21 @@ export function ReportsPage() {
                 <div className="text-xl font-bold text-slate-900 mt-0.5">{item.v}</div>
               </div>
             ))}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <h2 className="text-sm font-bold text-slate-800 mb-2">미결 {data.open_events}건</h2>
+            <div className="space-y-1 text-xs">
+              {(data.open_cases || []).map((c: any) => (
+                <div key={c.id} className="flex flex-wrap items-center gap-2">
+                  <AlertBadge level={c.alert_level} />
+                  <Link to={`/alerts/${c.id}`} className="font-medium text-slate-800 hover:underline">{c.title}</Link>
+                  <StatusBadge status={c.action_status} />
+                  <span className="text-slate-500">{formatKST(c.opened_at)}</span>
+                </div>
+              ))}
+              {data.open_events > (data.open_cases || []).length && <div className="text-slate-500">오래된 {data.open_cases.length}건만 표시합니다.</div>}
+            </div>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -230,6 +252,8 @@ export function TrainingPage() {
 }
 
 export function AssistantPage() {
+  const { llm_backend } = useRuntime();
+  const local = llm_backend === 'mock' || llm_backend === 'ollama';
   const [tab, setTab] = useState<'query' | 'draft'>('query');
   const [prompt, setPrompt] = useState('우선 확인 미완료 알림 보여줘');
   const [queryRes, setQueryRes] = useState<any | null>(null);
@@ -270,7 +294,7 @@ export function AssistantPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900">내부 소형 LLM 어시스턴트 (SCR-10 · F-12)</h1>
             <span className="inline-block rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold">
-              외부 전송 0건 · 로컬 allowlist 읽기 전용
+              {local ? '외부 전송 0건 · 로컬 allowlist 읽기 전용' : '질문 문장이 외부 API로 나갈 수 있습니다. 이름을 쓰지 마세요. 조회 결과와 사진은 보내지 않습니다'}
             </span>
           </div>
         </div>

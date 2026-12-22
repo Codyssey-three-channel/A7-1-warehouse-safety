@@ -6,7 +6,7 @@ import datetime as dt
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from app.core.security import (
     ensure_utc,
     is_token_revoked,
     revoke_token_payload,
+    ensure_utc,
     utcnow,
     verify_password,
 )
@@ -35,6 +36,7 @@ from app.models import (
     Inspection,
     Line,
     ObjectProfile,
+    PlannedUse,
     Site,
     User,
     UserRole,
@@ -302,6 +304,7 @@ def get_zone_detail(zone_id: str, ctx: AuthContext = Depends(get_current_user), 
                 "sustained_alert_sec": r.sustained_alert_sec,
                 "cooldown_sec": r.cooldown_sec,
                 "allow_auto_resolve": r.allow_auto_resolve,
+                "check_other_items": r.check_other_items,
                 "is_legal_reference": r.is_legal_reference,
                 "version": r.version,
             }
@@ -314,6 +317,8 @@ def get_zone_detail(zone_id: str, ctx: AuthContext = Depends(get_current_user), 
                 "model_class_name": o.model_class_name,
                 "importance": o.importance,
                 "expected_qty": o.expected_qty,
+                "max_qty": o.max_qty,
+                "is_hazardous": o.is_hazardous,
                 "allowed_absence_sec": o.allowed_absence_sec,
                 "geometry_json": o.geometry_json,
                 "seg_mask_json": o.seg_mask_json,
@@ -336,10 +341,79 @@ def get_zone_detail(zone_id: str, ctx: AuthContext = Depends(get_current_user), 
     }
 
 
+class PlannedUseBody(BaseModel):
+    target: str = Field(min_length=1, max_length=120)
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+
+
+def _planned_use_out(p: PlannedUse) -> dict[str, Any]:
+    return {"id": p.id, "target": p.target, "starts_at": ensure_utc(p.starts_at).isoformat(), "ends_at": ensure_utc(p.ends_at).isoformat()}
+
+
+@router.get("/zones/{zone_id}/planned-uses")
+def list_planned_uses(zone_id: str, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    rows = db.scalars(
+        select(PlannedUse)
+        .where(PlannedUse.zone_id == zone_id, PlannedUse.site_id == ctx.site_id, PlannedUse.cancelled_at.is_(None), PlannedUse.ends_at > utcnow())
+        .order_by(PlannedUse.starts_at)
+    )
+    return [_planned_use_out(p) for p in rows]
+
+
+@router.post("/zones/{zone_id}/planned-uses", status_code=201)
+def add_planned_use(
+    zone_id: str,
+    body: PlannedUseBody,
+    ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """미리 입력하는 '사용 중' (통합 명세 A5). 이 시간에는 일반 구역의 알림을 내지 않는다."""
+    zone = db.scalar(select(Zone).where(Zone.id == zone_id, Zone.site_id == ctx.site_id))
+    if not zone:
+        raise HTTPException(status_code=404, detail="구역을 찾을 수 없습니다.")
+    if zone.is_priority_safety:
+        raise HTTPException(status_code=422, detail="중요 구역은 사용 중을 미리 입력할 수 없습니다. 알림이 온 뒤 건별로 처리하세요.")
+    if body.ends_at <= body.starts_at or body.ends_at <= utcnow():
+        raise HTTPException(status_code=422, detail="종료 시각은 시작 시각과 지금보다 뒤여야 합니다.")
+    if body.ends_at - body.starts_at > dt.timedelta(hours=24):
+        raise HTTPException(status_code=422, detail="한 번에 최대 24시간까지 입력할 수 있습니다.")
+    use = PlannedUse(
+        site_id=ctx.site_id, zone_id=zone_id, target=body.target, created_by=ctx.user.id,
+        starts_at=body.starts_at.astimezone(dt.timezone.utc), ends_at=body.ends_at.astimezone(dt.timezone.utc),
+    )
+    db.add(use)
+    db.flush()
+    out = _planned_use_out(use)
+    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="PLANNED_USE_ADDED", resource_type="ZONE", resource_id=zone_id, after_json=out)
+    db.commit()
+    return out
+
+
+@router.delete("/zones/{zone_id}/planned-uses/{use_id}")
+def cancel_planned_use(
+    zone_id: str,
+    use_id: str,
+    ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    use = db.scalar(select(PlannedUse).where(PlannedUse.id == use_id, PlannedUse.zone_id == zone_id, PlannedUse.site_id == ctx.site_id))
+    if not use:
+        raise HTTPException(status_code=404, detail="입력한 사용 시간을 찾을 수 없습니다.")
+    use.cancelled_at = use.cancelled_at or utcnow()
+    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="PLANNED_USE_CANCELLED", resource_type="ZONE", resource_id=zone_id, after_json={"id": use.id})
+    db.commit()
+    return {"id": use.id, "cancelled": True}
+
+
 class ZoneRuleUpdateBody(BaseModel):
     safety_margin_cm: float | None = Field(default=None, ge=0)
     boundary_tolerance_cm: float | None = Field(default=None, ge=0)
+    check_interval_sec: int | None = Field(default=None, ge=1)
+    violation_alert_sec: int | None = Field(default=None, ge=0)
+    sustained_alert_sec: int | None = Field(default=None, ge=0)
     cooldown_sec: int | None = Field(default=None, ge=0)
+    check_other_items: bool | None = None
     allow_auto_resolve: bool | None = None
     reason: str = "규칙 변경 결재 상신"
 
@@ -379,12 +453,20 @@ class ObjectCreateBody(BaseModel):
     label: str
     model_class_name: str = "cardboard_box"
     importance: str = "NORMAL"
-    expected_qty: int | None = Field(default=None, ge=1)
+    expected_qty: int | None = Field(default=None, ge=1, description="있어야 하는 최소 수량")
+    max_qty: int | None = Field(default=None, ge=1, description="비우면 상한 없음")
+    is_hazardous: bool = False
     allowed_absence_sec: int | None = Field(default=None, ge=60)
     geometry_json: dict[str, Any] = Field(default_factory=dict)
     seg_mask_json: list[list[float]] | None = None
     registration_mode: str = "MANUAL"
     reason: str = "신규 물체 등록 요청"
+
+    @model_validator(mode="after")
+    def _min_not_above_max(self) -> ObjectCreateBody:
+        if self.expected_qty and self.max_qty and self.max_qty < self.expected_qty:
+            raise ValueError("최대 수량은 최소 수량보다 작을 수 없습니다.")
+        return self
 
 
 @router.post("/zones/{zone_id}/objects")

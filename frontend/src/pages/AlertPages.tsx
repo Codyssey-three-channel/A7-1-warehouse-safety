@@ -3,6 +3,16 @@ import { Link, useParams } from 'react-router-dom';
 import { apiFetch, formatKST } from '../lib/api';
 import { AlertBadge, AuthImage, DemoControlBar, StatusBadge } from '../components/Common';
 
+const VERDICT_LABELS: Record<string, string> = {
+  FULL_ABSENCE: '0개',
+  LOW_QUANTITY: '일부 부족',
+  OVER_QUANTITY: '최대 수량 초과',
+  WRONG_ITEM: '다른 물건',
+  NEEDS_REVIEW: '판독 애매',
+  UNVERIFIABLE: '볼 수 없음',
+  INSPECTION_UNAVAILABLE: '카메라 끊김',
+};
+
 export function AlertListPage() {
   const [tab, setTab] = useState<'action_required' | 'today_closed'>('action_required');
   const [levelFilter, setLevelFilter] = useState('');
@@ -73,7 +83,8 @@ export function AlertListPage() {
                     <div className="flex gap-1 mt-0.5 text-[10px]">
                       {ev.is_provisional_alert && <span className="rounded bg-red-50 border border-red-200 px-1 text-red-700">잠정</span>}
                       {ev.inspection_verdict === 'BOUNDARY' && <span className="rounded bg-amber-50 border border-amber-200 px-1 text-amber-700">걸침(위반 제외)</span>}
-                      {ev.absence_subtype && <span className="rounded bg-slate-100 px-1 text-slate-700">{ev.absence_subtype}</span>}
+                      {VERDICT_LABELS[ev.absence_subtype || ev.inspection_verdict] && <span className="rounded bg-slate-100 px-1 text-slate-700">{VERDICT_LABELS[ev.absence_subtype || ev.inspection_verdict]}</span>}
+                      {ev.remind_count > 0 && <span className="rounded bg-orange-50 border border-orange-200 px-1 text-orange-700">재알림 {ev.remind_count}회{ev.escalated_at ? ' · 상급자 알림' : ''}</span>}
                       {ev.pending_approval_request_id && <span className="rounded bg-purple-50 border border-purple-200 px-1 text-purple-700">결재 대기</span>}
                       {ev.calibration_missing && <span className="rounded bg-red-100 px-1 text-red-800">미보정</span>}
                     </div>
@@ -177,8 +188,8 @@ export function AlertDetailPage() {
             <div className="pt-2 border-t border-slate-100 space-y-1.5">
               <label className="block font-semibold text-slate-700">담당자 원인 선택</label>
               <select className="w-full rounded border border-slate-300 px-2 py-1.5" value={reason} onChange={(e) => setReason(e.target.value)}>
-                <option value="IN_USE">사용 중 (2시간 TTL 억제)</option>
-                <option value="MOVING_WORK">이동 작업 중 (2시간 TTL 억제)</option>
+                <option value="IN_USE">사용 중 (일반 2시간, 중요 구역 최대 30분)</option>
+                <option value="MOVING_WORK">이동 작업 중 (일반 2시간, 중요 구역 최대 30분)</option>
                 <option value="MISPLACED_VIOLATION">정위치 이탈/위반 확정</option>
                 <option value="FALSE_POSITIVE">오탐 확정 요청 (F-15 결재 상신)</option>
                 <option value="UNVERIFIABLE">확인 불가</option>

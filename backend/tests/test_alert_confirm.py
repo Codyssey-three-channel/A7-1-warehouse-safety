@@ -23,7 +23,7 @@ from app.models import (
     ZoneSchedule,
 )
 from app.services import adapters
-from app.services.alert_confirm import required_count
+from app.services.alert_confirm import RuleContext, observe
 from app.services.inspection_service import ingest_frame_and_evaluate
 from app.services.scene_renderer import render_warehouse_scene
 
@@ -34,7 +34,7 @@ OUT, STRADDLE, INSIDE = [100, 100, 200, 200], [560, 100, 660, 200], [400, 100, 5
 class Rig:
     """2px = 1cm인 카메라에 구역 하나. 정사각 구역 x 300~620, 사진은 30초 간격."""
 
-    def __init__(self, db, *, priority=False, rule_type="KEEP_IN", expected_qty=None, **rule):
+    def __init__(self, db, *, priority=False, rule_type="KEEP_IN", expected_qty=None, obj=None, **rule):
         site_id = db.scalar(select(Camera.site_id))
         line_id = db.scalar(select(Zone.line_id))
         self.db, self.t0, self.n = db, utcnow() - dt.timedelta(hours=2), 0
@@ -49,22 +49,29 @@ class Rig:
         db.flush()
         self.rule = ZoneRule(
             site_id=site_id, zone_id=self.zone.id, rule_type=rule_type, target_classes_json=["cardboard_box"],
-            safety_margin_cm=0.0, cooldown_sec=0, **rule,
+            cooldown_sec=0, **{"safety_margin_cm": 0.0, **rule},
         )
         db.add(self.rule)
-        if expected_qty:
-            db.add(ObjectProfile(site_id=site_id, zone_id=self.zone.id, label="상자", model_class_name="cardboard_box", expected_qty=expected_qty))
+        if expected_qty or obj:
+            db.add(ObjectProfile(site_id=site_id, zone_id=self.zone.id, label="상자", model_class_name="cardboard_box", expected_qty=expected_qty, **(obj or {})))
         db.flush()
 
-    def shoot(self, *boxes, at=None, hints=True, **kw):
+    def shoot(self, *boxes, at=None, hints=True, cls="cardboard_box", conf=0.9, **kw):
         self.n += 1
         if hints and "is_available" not in kw:
-            kw["hint_detections"] = [{"class_name": "cardboard_box", "confidence": 0.9, "bbox_xyxy": b} for b in boxes]
+            kw["hint_detections"] = [{"class_name": cls, "confidence": conf, "bbox_xyxy": b} for b in boxes]
         return ingest_frame_and_evaluate(
             self.db, site_id=self.cam.site_id, camera=self.cam, image_bytes=IMAGE,
             captured_at=self.t0 + dt.timedelta(seconds=30 * (self.n if at is None else at)),
             idempotency_key=f"rig-{self.cam.id}-{self.n}", **kw,
         )
+
+    def ctx(self):
+        objects = list(self.db.scalars(select(ObjectProfile).where(ObjectProfile.zone_id == self.zone.id)))
+        return RuleContext.build(self.zone, self.rule, objects, self.rule.check_interval_sec or 30)
+
+    def need(self, state):
+        return self.ctx().required_count(state)
 
     def events(self):
         return list(self.db.scalars(select(Event).where(Event.zone_id == self.zone.id).order_by(Event.created_at)))
@@ -78,15 +85,15 @@ def db(demo_client):
 
 def test_required_count_follows_time_and_interval(db):
     general = Rig(db)
-    assert required_count(general.zone, general.rule, "VIOLATION_CANDIDATE") == 3
-    assert required_count(general.zone, general.rule, "BOUNDARY") == 3
-    assert required_count(general.zone, general.rule, "FULL_ABSENCE") == 61
+    assert general.need("VIOLATION_CANDIDATE") == 3
+    assert general.need("BOUNDARY") == 3
+    assert general.need("FULL_ABSENCE") == 61
     general.rule.check_interval_sec = 45
-    assert required_count(general.zone, general.rule, "VIOLATION_CANDIDATE") == 3  # 올림(60/45) + 1
+    assert general.need("VIOLATION_CANDIDATE") == 3  # 올림(60/45) + 1
     general.rule.check_interval_sec, general.rule.violation_alert_sec = 300, 0
-    assert required_count(general.zone, general.rule, "VIOLATION_CANDIDATE") == 2
+    assert general.need("VIOLATION_CANDIDATE") == 2
     priority = Rig(db, priority=True, check_interval_sec=5)
-    assert required_count(priority.zone, priority.rule, "FULL_ABSENCE") == 2
+    assert priority.need("FULL_ABSENCE") == 2
 
 
 def test_priority_zone_alerts_on_second_observation_only(db):
@@ -224,8 +231,6 @@ def test_reused_result_never_opens_alert_by_itself(db, detector):
         rig.shoot(hints=False)
     rig.rule.violation_alert_sec = 90
     streak = db.get(RuleAlertStreak, rig.rule.id)
-    from app.services.alert_confirm import observe
-
-    _, confirmed = observe(db, zone=rig.zone, rule=rig.rule, streak=streak, state="VIOLATION_CANDIDATE", captured_at=utcnow(), inspection_id="x", reused=True)
+    _, confirmed = observe(db, rig.ctx(), streak, state="VIOLATION_CANDIDATE", captured_at=utcnow(), inspection_id="x", reused=True)
     assert confirmed is None and streak.counts_json["VIOLATION_CANDIDATE"] == 3
     assert db.scalar(select(func.count()).select_from(Inspection).where(Inspection.camera_id == rig.cam.id)) == 3

@@ -9,18 +9,24 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, get_current_user, require_roles
 from app.core.database import get_db, get_llm_ro_db
 from app.core.security import utcnow
+from app.core.config import get_settings
 from app.models import (
     ApprovalSnapshot,
     AuditLog,
+    Camera,
     Event,
     EvidenceAsset,
+    Facility,
+    Line,
+    Site,
+    Zone,
     LLMDraft,
     NotificationPolicy,
     Report,
@@ -33,15 +39,17 @@ from app.models import (
 from app.services.adapters import get_llm_adapter, get_storage_adapter
 from app.services.approval_service import create_and_submit_request, write_audit
 from app.services.inspection_service import compute_report_summary, run_retention_sweep
-from app.services.llm_query import validate_and_execute_plan
+from app.services.llm_query import Aliases, validate_and_execute_plan
 
 router = APIRouter()
 KST = ZoneInfo("Asia/Seoul")
 
 
-def _resolve_period(granularity: str, year: int, month: int | None) -> tuple[dt.date, dt.date]:
+def _resolve_period(granularity: str, year: int, month: int | None, day: dt.date | None = None) -> tuple[dt.date, dt.date]:
     today = utcnow().astimezone(KST).date()
     g = granularity.lower()
+    if g == "daily":
+        return day or today, day or today
     if g == "yearly":
         return dt.date(year, 1, 1), dt.date(year, 12, 31)  # CALENDAR_YEAR (Q10/Q31)
     if g == "monthly":
@@ -57,15 +65,16 @@ def _resolve_period(granularity: str, year: int, month: int | None) -> tuple[dt.
 # ---------------------------------------------------------------------------
 @router.get("/reports/summary")
 def reports_summary(
-    granularity: str = Query(default="weekly", pattern="^(weekly|monthly|yearly)$"),
+    granularity: str = Query(default="weekly", pattern="^(daily|weekly|monthly|yearly)$"),
     year: int = Query(default=2026),
     month: int | None = Query(default=None, ge=1, le=12),
+    date: dt.date | None = Query(default=None, description="일간 보고서의 날짜(한국 시간). 비우면 오늘"),
     data_type: str = Query(default="INTERNAL_5S", pattern="^(INTERNAL_5S|LEGAL_REF)$"),
     zone_id: str | None = None,
     ctx: AuthContext = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    start, end = _resolve_period(granularity, year, month)
+    start, end = _resolve_period(granularity, year, month, date)
     summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=data_type, zone_id=zone_id)
     summary["granularity"] = granularity.upper()
     summary["annual_report_basis"] = "CALENDAR_YEAR"
@@ -129,14 +138,15 @@ def download_official_report_pdf(
 
 @router.get("/reports/export.csv")
 def export_report_csv(
-    granularity: str = Query(default="weekly"),
+    granularity: str = Query(default="weekly", pattern="^(daily|weekly|monthly|yearly)$"),
     year: int = Query(default=2026),
-    month: int | None = None,
+    month: int | None = Query(default=None, ge=1, le=12),
+    date: dt.date | None = None,
     data_type: str = Query(default="INTERNAL_5S"),
     ctx: AuthContext = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
-    start, end = _resolve_period(granularity, year, month)
+    start, end = _resolve_period(granularity, year, month, date)
     summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=data_type)
     buf = io.StringIO()
     w = csv.writer(buf)
@@ -156,6 +166,7 @@ def export_report_csv(
         "confirmed_violations",
         "boundary_events_excluded_from_violations",
         "closed_events",
+        "open_events",
         "avg_ack_minutes",
         "avg_resolve_minutes",
     ):
@@ -170,9 +181,10 @@ def export_report_csv(
 
 
 class ReportSubmitBody(BaseModel):
-    granularity: str = "WEEKLY"
+    granularity: str = Field(default="WEEKLY", pattern="^(DAILY|WEEKLY|MONTHLY|YEARLY)$")
     year: int = 2026
-    month: int | None = None
+    month: int | None = Field(default=None, ge=1, le=12)
+    date: dt.date | None = None
     data_type: str = "INTERNAL_5S"
     title: str | None = None
 
@@ -183,7 +195,7 @@ def submit_official_report(
     ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    start, end = _resolve_period(body.granularity, body.year, body.month)
+    start, end = _resolve_period(body.granularity, body.year, body.month, body.date)
     summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=body.data_type)
     rep = Report(
         site_id=ctx.site_id,
@@ -269,6 +281,21 @@ class LLMPromptBody(BaseModel):
     prompt: str
 
 
+def _names_to_hide(db: Session, site_id: str) -> dict[str, list[tuple[str, str]]]:
+    def rows(model) -> list[tuple[str, str]]:
+        return [(name, rid) for name, rid in db.execute(select(model.name, model.id).where(model.site_id == site_id).order_by(model.id))]
+
+    site_name = db.scalar(select(Site.name).where(Site.id == site_id)) or ""
+    return {
+        "구역": rows(Zone),
+        "카메라": rows(Camera),
+        "구획": rows(Line),
+        "시설": rows(Facility),
+        "사람": rows(User),
+        "사업장": [(site_name, site_id)],
+    }
+
+
 @router.post("/llm/query")
 def llm_query(
     body: LLMPromptBody,
@@ -277,10 +304,13 @@ def llm_query(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     adapter = get_llm_adapter()
+    external = get_settings().llm_backend.lower() == "api"
+    aliases = Aliases(_names_to_hide(db, ctx.site_id) if external else {})
     try:
-        plan, model_used = adapter.generate_query_plan(body.prompt)
+        plan, model_used = adapter.generate_query_plan(aliases.hide(body.prompt))
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    plan = aliases.restore(plan)
     result = validate_and_execute_plan(ro_db, ctx.site_id, body.prompt, plan)
     draft = LLMDraft(
         site_id=ctx.site_id,
@@ -292,7 +322,7 @@ def llm_query(
     )
     db.add(draft)
     db.commit()
-    return {"model_used": model_used, "egress_bytes": 0, **result}
+    return {"model_used": model_used, "egress_bytes": getattr(adapter, "egress_bytes", 0), **result}
 
 
 @router.post("/llm/config-drafts")

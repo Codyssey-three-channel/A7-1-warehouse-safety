@@ -4,6 +4,9 @@ data/processed/
 data/synthetic/
 data/demo_assets/
 data/storage/
+backend/data/
+data/kaggle/
+runs/
 image-search/
 *.db
 *.db-journal

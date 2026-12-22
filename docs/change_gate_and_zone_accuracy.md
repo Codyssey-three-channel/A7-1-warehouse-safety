@@ -100,11 +100,17 @@ python scripts/bench/eval_zone_judgment.py sensitivity --pairs 100 --start 7000
 실제 가중치와 Q40 촬영본이 생기면 같은 채점으로 탐지기까지 포함해 잰다. 모의 탐지기로는 실행되지 않는다.
 
 ```bash
-DETECTOR_BACKEND=onnx DETECTOR_WEIGHTS_PATH=models/best.onnx python scripts/bench/eval_zone_judgment.py photos --manifest q40.jsonl
+DETECTOR_BACKEND=onnx DETECTOR_WEIGHTS_PATH=models/best.onnx python scripts/bench/eval_zone_judgment.py photos --manifest q40.jsonl --report-out runs/yolov8n.json
 ```
 
-`q40.jsonl`은 사진마다 한 줄이다. `homography`는 없으면 뺀다.
+모델마다 결과 파일을 만든 뒤 나란히 본다. 기준 사진 비교까지 넣으려면 `ZONE_INSPECTOR=reference`를 함께 준다. 모델이 볼 수 없다고 한 이탈 사진은 놓침으로 센다.
+
+```bash
+python scripts/bench/eval_zone_judgment.py compare runs/*.json
+```
+
+`q40.jsonl`은 사진마다 한 줄이다. `homography`, 기준 사진 `reference`, 중요 구역 표시 `is_priority`는 없으면 뺀다.
 
 ```json
-{"image": "001.jpg", "homography": [[1,0,0],[0,1,0],[0,0,1]], "zones": [{"rule_type": "KEEP_OUT", "polygon": [[400,260],[800,260],[860,610],[340,610]], "target_classes": ["cardboard_box"], "safety_margin_cm": 50, "boundary_tolerance_cm": 10, "expected_qty": null, "expected_verdict": "VIOLATION_CANDIDATE"}]}
+{"image": "001.jpg", "reference": "empty.jpg", "homography": [[1,0,0],[0,1,0],[0,0,1]], "zones": [{"rule_type": "KEEP_OUT", "polygon": [[400,260],[800,260],[860,610],[340,610]], "target_classes": ["cardboard_box"], "safety_margin_cm": 50, "boundary_tolerance_cm": 10, "expected_qty": null, "is_priority": true, "expected_verdict": "VIOLATION_CANDIDATE"}]}
 ```

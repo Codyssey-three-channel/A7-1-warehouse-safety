@@ -140,8 +140,8 @@ def test_reuse_skips_detector_but_keeps_violation(gate):
         insp = db.get(Inspection, second["inspection_id"])
         assert insp.detection_ref_inspection_id == first["inspection_id"] and insp.change_score < 1
         assert insp.model_id == "mock-counting"
-        ev = db.scalar(select(Event).where(Event.inspection_id == insp.id))
-        assert ev is not None and ev.occurrence_count >= 2
+        ev = db.get(Event, second["events_created"][0])
+        assert ev.occurrence_count >= 2
 
 
 def test_rules_are_reevaluated_on_reuse(gate):
@@ -161,8 +161,10 @@ def test_change_triggers_detection_and_moves_reference(gate):
     gate.send(frame(seed=1), 0)
     gate.detector.dets = [EXIT_BOX]
     assert gate.send(frame("exit_blocked", seed=2), 5)["verdict"] == "VIOLATION_CANDIDATE"
-    assert gate.send(frame("exit_blocked", seed=3), 10)["detection_source"] == "REUSED"
-    assert gate.detector.calls == 2
+    # 알림이 걸린 두 번째 관측은 같은 화면이어도 실제로 탐지한다
+    assert gate.send(frame("exit_blocked", seed=3), 10)["change_gate_reason"] == "PENDING_ALERT"
+    assert gate.send(frame("exit_blocked", seed=4), 15)["detection_source"] == "REUSED"
+    assert gate.detector.calls == 3
 
 
 def test_reuse_does_not_extend_reference_age(gate):

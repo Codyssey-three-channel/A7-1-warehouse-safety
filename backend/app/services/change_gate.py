@@ -21,6 +21,7 @@ from PIL import Image
 
 _WIDTH = 320  # 비교 해상도(가로). 최소 탐지 면적 400px²(20x20 @1280)이 5px로 남는다.
 _MAX_SHIFT_PX = 2  # 보정할 카메라 흔들림 한계(비교 해상도 기준). 넘으면 카메라 이동으로 본다.
+_BLOB_GAP = 3  # 이 거리 안의 달라진 화소는 한 물건으로 묶는다
 _WINDOW = 5  # 이 크기 안의 평균 차이를 본다: 센서 잡음은 줄고 작은 물체는 남는다.
 
 # 채널별 '변화 1.0'에 해당하는 차이. 근거: docs/change_gate_and_zone_accuracy.md
@@ -109,6 +110,14 @@ def _load(data: bytes, ignore: tuple[tuple[float, float, float, float], ...] = (
     return _Frame(size, usable, light, light - _blur(light, 6), (rgb[..., 0] + 10) / total, (rgb[..., 1] + 10) / total)
 
 
+def is_usable_photo(data: bytes) -> bool:
+    """가려지거나 너무 어둡거나 하얗게 날아가 물건을 볼 수 없으면 False. 읽지 못하는 파일도 False."""
+    try:
+        return _load(data).usable
+    except Exception:
+        return False
+
+
 def _outside_range(ref: np.ndarray, cur: np.ndarray) -> np.ndarray:
     """기준 화소의 3x3 이웃 범위를 벗어난 만큼만 차이로 본다(1px 미만 흔들림 흡수)."""
     p = np.pad(ref, 1, mode="edge")
@@ -120,26 +129,23 @@ def _outside_range(ref: np.ndarray, cur: np.ndarray) -> np.ndarray:
     return np.maximum(cur - hi, 0) + np.maximum(lo - cur, 0)
 
 
-def compare_frames(
-    reference: bytes,
-    current: bytes,
-    ignore_rects: list[tuple[float, float, float, float]] | None = None,
-) -> GateDecision:
-    if reference == current:
-        return GateDecision(True, 0.0, "IDENTICAL")
+def _difference(
+    reference: bytes, current: bytes, ignore_rects: list[tuple[float, float, float, float]] | None
+) -> tuple[np.ndarray | None, str]:
+    """비교 해상도의 차이 지도(1.0 이상이면 변화). 비교할 수 없으면 (None, 이유)."""
     try:
         ignore = tuple(ignore_rects or ())
         ref, cur = _load(reference, ignore), _load(current, ignore)
     except Exception:
-        return GateDecision(False, None, "DECODE_FAILED")
+        return None, "DECODE_FAILED"
     if ref.size != cur.size:
-        return GateDecision(False, None, "SIZE_CHANGED")
+        return None, "SIZE_CHANGED"
     if not (ref.usable and cur.usable):
-        return GateDecision(False, None, "LOW_QUALITY")
+        return None, "LOW_QUALITY"
 
     dy, dx = _shift(ref.texture, cur.texture)
     if max(abs(dy), abs(dx)) > _MAX_SHIFT_PX:
-        return GateDecision(False, None, "CAMERA_MOVED")
+        return None, "CAMERA_MOVED"
 
     def excess(name: str, *, remove_global: bool) -> np.ndarray:
         r, c = getattr(ref, name), getattr(cur, name)
@@ -159,5 +165,48 @@ def compare_frames(
     for region in ignore:
         keep[_region(region, h, w)] = False
     m = _MAX_SHIFT_PX  # 이동 보정으로 반대편에서 밀려 들어온 가장자리 제외
-    score = max(float(_window_mean((c * keep)[m:-m, m:-m], _WINDOW).max()) for c in channels)
+    return np.maximum.reduce([_window_mean((c * keep)[m:-m, m:-m], _WINDOW) for c in channels]), "OK"
+
+
+def compare_frames(
+    reference: bytes,
+    current: bytes,
+    ignore_rects: list[tuple[float, float, float, float]] | None = None,
+) -> GateDecision:
+    if reference == current:
+        return GateDecision(True, 0.0, "IDENTICAL")
+    diff, reason = _difference(reference, current, ignore_rects)
+    if diff is None:
+        return GateDecision(False, None, reason)
+    score = float(diff.max())
     return GateDecision(score < 1.0, round(score, 3), "UNCHANGED" if score < 1.0 else "CHANGED")
+
+
+def changed_boxes(
+    reference: bytes,
+    current: bytes,
+    ignore_rects: list[tuple[float, float, float, float]] | None = None,
+) -> tuple[list[list[float]] | None, str]:
+    """달라진 덩어리마다 원본 화소 좌표의 상자 [x1, y1, x2, y2]. 비교할 수 없으면 (None, 이유)."""
+    diff, reason = _difference(reference, current, ignore_rects)
+    if diff is None:
+        return None, reason
+    todo = {(int(y), int(x)) for y, x in np.argwhere(diff >= 1.0)}
+    width, _ = _load(current, tuple(ignore_rects or ())).size
+    scale = width / _WIDTH
+    margin = _MAX_SHIFT_PX + _WINDOW // 2  # 차이 지도의 (0, 0)이 화면에서 놓인 자리
+    boxes = []
+    while todo:
+        stack, blob = [todo.pop()], []
+        while stack:
+            y, x = stack.pop()
+            blob.append((y, x))
+            near = {(y + j, x + i) for j in range(-_BLOB_GAP, _BLOB_GAP + 1) for i in range(-_BLOB_GAP, _BLOB_GAP + 1)} & todo
+            todo -= near
+            stack += near
+        ys, xs = [p[0] for p in blob], [p[1] for p in blob]
+        # 평균 창이 덩어리를 창 크기의 절반만큼 부풀리므로 그만큼 줄인다
+        x1, y1, x2, y2 = min(xs) + 2, min(ys) + 2, max(xs) - 1, max(ys) - 1
+        if x2 > x1 and y2 > y1:
+            boxes.append([round(v * scale, 1) for v in (x1 + margin, y1 + margin, x2 + margin, y2 + margin)])
+    return sorted(boxes), "OK"

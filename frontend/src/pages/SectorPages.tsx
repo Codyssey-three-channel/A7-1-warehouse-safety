@@ -122,7 +122,7 @@ export function SectorDetailPage() {
                   </div>
                   <div className="text-slate-600">유형: {r.rule_type} · 대상: {(r.target_classes_json || []).join(', ')}</div>
                   <div className="text-slate-600">마진: {r.safety_margin_cm}cm · 경계허용: {r.boundary_tolerance_cm}cm · 쿨다운: {r.cooldown_sec}초</div>
-                  <div className="text-slate-600">자동종결: {r.allow_auto_resolve ? '주의만 허용' : '불가(결재 필수)'}</div>
+                  <div className="text-slate-600">자동종결: {r.allow_auto_resolve ? '주의만 허용' : '불가(결재 필수)'}{r.check_other_items ? ' · 다른 물건 확인' : ''}</div>
                   <button
                     onClick={() => requestMarginBump(r.id, r.safety_margin_cm)}
                     className="mt-1.5 rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-white hover:bg-slate-700"
@@ -150,6 +150,8 @@ export function SectorDetailPage() {
               </div>
             </div>
 
+            {!detail.zone.is_priority_safety && <PlannedUseCard key={detail.zone.id} zoneId={detail.zone.id} onMessage={setMsg} />}
+
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <h2 className="text-sm font-bold text-slate-800 mb-2">등록 물체 & 메모(NOTIFY_ONLY)</h2>
               {detail.objects.length === 0 ? (
@@ -157,7 +159,7 @@ export function SectorDetailPage() {
               ) : (
                 detail.objects.map((o: any) => (
                   <div key={o.id} className="border-t border-slate-100 pt-2 mt-2 first:border-0 first:pt-0 first:mt-0 text-xs space-y-1">
-                    <div className="font-bold">{o.label} <span className="font-normal text-slate-400">(v{o.version} · 기준수량 {o.expected_qty ?? '-'})</span></div>
+                    <div className="font-bold">{o.label} <span className="font-normal text-slate-400">(v{o.version} · 최소 {o.expected_qty ?? '-'} · 최대 {o.max_qty ?? '-'}{o.is_hazardous ? ' · 위험물' : ''})</span></div>
                     <div className="flex gap-1.5">
                       <input
                         className="flex-1 rounded border border-slate-300 px-2 py-1 text-xs"
@@ -174,6 +176,62 @@ export function SectorDetailPage() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function PlannedUseCard({ zoneId, onMessage }: { zoneId: string; onMessage: (m: string) => void }) {
+  const [uses, setUses] = useState<any[]>([]);
+  const [form, setForm] = useState({ target: '', starts_at: '', ends_at: '' });
+
+  async function load() {
+    setUses(await apiFetch<any[]>(`/zones/${zoneId}/planned-uses`));
+  }
+
+  useEffect(() => {
+    load();
+  }, [zoneId]);
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch(`/zones/${zoneId}/planned-uses`, {
+        method: 'POST',
+        body: JSON.stringify({ target: form.target, starts_at: new Date(form.starts_at).toISOString(), ends_at: new Date(form.ends_at).toISOString() }),
+      });
+      setForm({ target: '', starts_at: '', ends_at: '' });
+      load();
+    } catch (err: any) {
+      onMessage(`오류: ${err.message}`);
+    }
+  }
+
+  async function cancel(id: string) {
+    try {
+      await apiFetch(`/zones/${zoneId}/planned-uses/${id}`, { method: 'DELETE' });
+      load();
+    } catch (err: any) {
+      onMessage(`오류: ${err.message}`);
+    }
+  }
+
+  const input = 'w-full rounded border border-slate-300 px-2 py-1 mt-0.5';
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm text-xs space-y-2">
+      <h2 className="text-sm font-bold text-slate-800">사용 시간 미리 입력</h2>
+      <p className="text-slate-500">이 시간에는 알리지 않고 점검 기록만 남깁니다.</p>
+      {uses.map((u) => (
+        <div key={u.id} className="flex items-center justify-between border-t border-slate-100 pt-1.5">
+          <span>{u.target} · {formatKST(u.starts_at)} ~ {formatKST(u.ends_at)}</span>
+          <button onClick={() => cancel(u.id)} className="text-red-600 hover:underline">취소</button>
+        </div>
+      ))}
+      <form onSubmit={add} className="space-y-1.5">
+        <label className="block">대상<input required className={input} value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} placeholder="예: 대차 2대" /></label>
+        <label className="block">시작<input required type="datetime-local" className={input} value={form.starts_at} onChange={(e) => setForm({ ...form, starts_at: e.target.value })} /></label>
+        <label className="block">종료<input required type="datetime-local" className={input} value={form.ends_at} onChange={(e) => setForm({ ...form, ends_at: e.target.value })} /></label>
+        <button className="w-full rounded bg-slate-800 py-1.5 font-semibold text-white">입력</button>
+      </form>
     </div>
   );
 }
@@ -323,6 +381,8 @@ export function RegisterObjectPage() {
   const [qty, setQty] = useState<string>('');
   const [dsSplit, setDsSplit] = useState<'train' | 'val' | 'test'>('train');
   const [isSyn, setIsSyn] = useState(true);
+  const [maxQty, setMaxQty] = useState('');
+  const [hazardous, setHazardous] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -355,6 +415,8 @@ export function RegisterObjectPage() {
           label,
           model_class_name: clsName,
           expected_qty: qty ? Number(qty) : null,
+          max_qty: maxQty ? Number(maxQty) : null,
+          is_hazardous: hazardous,
           seg_mask_json: segPoly,
           registration_mode: segPoly ? 'SEGMENTED' : 'MANUAL',
           reason: 'SCR-05 물체 등록 결재 상신',
@@ -419,7 +481,10 @@ export function RegisterObjectPage() {
                   {['cardboard_box', 'wood_crate', 'fire_extinguisher', 'jerrycan', 'hand_cart', 'person'].map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </label>
-              <label className="block">기준 수량(선택)<input type="number" min={1} className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={qty} onChange={(e) => setQty(e.target.value)} /></label>
+              <label className="block">최소 수량(선택)<input type="number" min={1} className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={qty} onChange={(e) => setQty(e.target.value)} /></label>
+              <label className="block">최대 수량(선택)<input type="number" min={1} className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={maxQty} onChange={(e) => setMaxQty(e.target.value)} /></label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={hazardous} onChange={(e) => setHazardous(e.target.checked)} />위험물</label>
+              <p className="text-slate-500">쌓이거나 가려져 보이지 않는 물건은 세지 못합니다.</p>
               {segPoly && (
                 <div className="rounded bg-emerald-50 border border-emerald-200 p-2 text-emerald-800">
                   "이게 맞나요?" 마스크 점 {segPoly.length}개 추출됨 ·{' '}

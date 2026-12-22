@@ -8,21 +8,25 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.security import ensure_utc, utcnow
-from app.models import Event, RuleAlertStreak, Zone, ZoneRule
+from app.models import Event, ObjectProfile, RuleAlertStreak, Zone, ZoneRule
 from app.services.geometry import alert_level_for
 
 MIN_CONFIRM_COUNT = 2
-OPEN_STATUSES = ("ALERT_OPEN", "ACKNOWLEDGED", "IN_PROGRESS", "EVENT_ENDED", "POST_ACTION_PENDING")
+ACTIVE_STATUSES = ("ALERT_OPEN", "ACKNOWLEDGED", "IN_PROGRESS", "EVENT_ENDED")
+OPEN_STATUSES = (*ACTIVE_STATUSES, "POST_ACTION_PENDING")
 LEVEL_ORDER = {"CAUTION": 1, "NEEDS_REVIEW": 2, "PRIORITY": 3}
 
+AMBIGUOUS = "NEEDS_REVIEW"  # 신뢰도가 낮은 물건 때문에 구역 상태를 정하지 못함
+_ABSENCE = ("LOW_QUANTITY", "FULL_ABSENCE")
 # 덜한 상태 -> 심한 상태
-_LADDERS = (("BOUNDARY", "VIOLATION_CANDIDATE"), ("LOW_QUANTITY", "FULL_ABSENCE"))
+_LADDERS = (("BOUNDARY", "VIOLATION_CANDIDATE"), _ABSENCE, ("OVER_QUANTITY",), ("WRONG_ITEM",), (AMBIGUOUS,))
 
 
 def state_of(verdict: str, absence_subtype: str | None) -> str:
@@ -31,15 +35,47 @@ def state_of(verdict: str, absence_subtype: str | None) -> str:
 
 def verdict_of(state: str) -> tuple[str, str | None]:
     """state_of의 역변환."""
-    return ("ABSENCE_CANDIDATE", state) if state in _LADDERS[1] else (state, None)
+    return ("ABSENCE_CANDIDATE", state) if state in _ABSENCE else (state, None)
 
 
-def required_count(zone: Zone, rule: ZoneRule, state: str) -> int:
-    """N = 올림(시간 / 점검 주기) + 1, 최솟값 2. 중요 구역은 시간과 무관하게 고정값."""
-    if zone.is_priority_safety:
-        return max(MIN_CONFIRM_COUNT, get_settings().priority_confirm_count)
-    seconds = rule.sustained_alert_sec if state in _LADDERS[1] else rule.violation_alert_sec
-    return max(MIN_CONFIRM_COUNT, math.ceil(seconds / max(1, rule.check_interval_sec)) + 1)
+@dataclass(frozen=True)
+class RuleContext:
+    """규칙 하나를 판정하고 알리는 데 필요한 값. 물건과 구역의 중요도가 다르면 높은 쪽을 쓴다 (A13)."""
+
+    zone: Zone
+    rule: ZoneRule
+    interval_sec: int  # 카메라가 실제로 찍는 주기
+    qty_object: ObjectProfile | None
+    priority: bool
+
+    @classmethod
+    def build(cls, zone: Zone, rule: ZoneRule, objects: list[ObjectProfile], interval_sec: int) -> RuleContext:
+        mine = [o for o in objects if o.model_class_name in (rule.target_classes_json or [])]
+        return cls(
+            zone=zone,
+            rule=rule,
+            interval_sec=interval_sec,
+            qty_object=next((o for o in mine if o.expected_qty or o.max_qty is not None), None),
+            priority=zone.is_priority_safety or any(o.importance == "HIGH" for o in mine),
+        )
+
+    def level(self, state: str) -> str:
+        return alert_level_for(
+            state,
+            self.priority,
+            counted=self.rule.rule_type == "ABSENCE_WATCH",
+            hazardous=bool(self.qty_object and self.qty_object.is_hazardous),
+        )
+
+    def required_count(self, state: str) -> int:
+        """N = 올림(시간 / 점검 주기) + 1, 최솟값 2. 중요 구역은 시간과 무관하게 고정값."""
+        if self.priority:
+            return max(MIN_CONFIRM_COUNT, get_settings().priority_confirm_count)
+        seconds = self.rule.sustained_alert_sec if state in _ABSENCE else self.rule.violation_alert_sec
+        return max(MIN_CONFIRM_COUNT, math.ceil(seconds / max(1, self.interval_sec)) + 1)
+
+    def would_newly_alert(self, state: str, open_level: int) -> bool:
+        return LEVEL_ORDER[self.level(state)] > open_level
 
 
 def _included_states(state: str) -> tuple[str, ...]:
@@ -48,12 +84,8 @@ def _included_states(state: str) -> tuple[str, ...]:
 
 
 def _open_event_level(db: Session, rule: ZoneRule) -> int:
-    levels = db.scalars(select(Event.alert_level).where(Event.rule_id == rule.id, Event.action_status.in_(OPEN_STATUSES)))
+    levels = db.scalars(select(Event.alert_level).where(Event.rule_id == rule.id, Event.action_status.in_(ACTIVE_STATUSES)))
     return max((LEVEL_ORDER.get(level, 0) for level in levels), default=0)
-
-
-def _would_newly_alert(zone: Zone, state: str, open_level: int) -> bool:
-    return LEVEL_ORDER[alert_level_for(state, zone.is_priority_safety)] > open_level
 
 
 def is_late(streak: RuleAlertStreak | None, captured_at: dt.datetime) -> bool:
@@ -65,29 +97,21 @@ def get_streak(db: Session, rule: ZoneRule) -> RuleAlertStreak | None:
     return db.scalar(select(RuleAlertStreak).where(RuleAlertStreak.rule_id == rule.id).with_for_update())
 
 
-def needs_real_detection(db: Session, zone: Zone, rules: list[ZoneRule]) -> bool:
+def needs_real_detection(db: Session, ctx: RuleContext) -> bool:
     """다음 관측에서 새 알림이 나갈 수 있으면 True. 그 관측은 앞 사진의 결과를 다시 쓰지 않고 실제로 탐지한다."""
-    for rule in rules:
-        streak = db.get(RuleAlertStreak, rule.id)
-        if streak is None:
-            continue
-        open_level = None
-        for state, count in streak.counts_json.items():
-            if count + 1 < required_count(zone, rule, state):
-                continue
-            if open_level is None:
-                open_level = _open_event_level(db, rule)
-            if _would_newly_alert(zone, state, open_level):
-                return True
-    return False
+    streak = db.get(RuleAlertStreak, ctx.rule.id)
+    due = [s for s, n in (streak.counts_json if streak else {}).items() if n + 1 >= ctx.required_count(s)]
+    if not due:
+        return False
+    open_level = _open_event_level(db, ctx.rule)
+    return any(ctx.would_newly_alert(s, open_level) for s in due)
 
 
 def observe(
     db: Session,
-    *,
-    zone: Zone,
-    rule: ZoneRule,
+    ctx: RuleContext,
     streak: RuleAlertStreak | None,
+    *,
     state: str | None,
     captured_at: dt.datetime,
     inspection_id: str,
@@ -96,9 +120,10 @@ def observe(
     """관측 하나를 반영하고 (연속 기록, 횟수를 채운 상태)를 돌려준다. state가 None이면 정상이라 0으로 되돌린다.
 
     볼 수 없는 사진은 이 함수를 부르지 않는다. 그래서 횟수에 더해지지도, 되돌려지지도 않는다.
+    애매한 관측(AMBIGUOUS)은 자기 횟수만 늘리고 다른 상태의 횟수는 그대로 둔다.
     """
     if streak is None:
-        streak = RuleAlertStreak(rule_id=rule.id, site_id=rule.site_id, counts_json={}, last_seen_at=captured_at)
+        streak = RuleAlertStreak(rule_id=ctx.rule.id, site_id=ctx.rule.site_id, counts_json={}, last_seen_at=captured_at)
         db.add(streak)
     # 카메라 시계가 앞서 있어도 이후 사진이 '늦은 사진'으로 버려지지 않게 서버 시각을 넘기지 않는다
     streak.last_seen_at = min(captured_at, utcnow())
@@ -110,13 +135,15 @@ def observe(
     if not streak.counts_json:
         streak.first_seen_at, streak.first_inspection_id = captured_at, inspection_id
     counts = {s: streak.counts_json.get(s, 0) + 1 for s in _included_states(state)}
+    if state == AMBIGUOUS:
+        counts = {**streak.counts_json, **counts}
     if reused:
         # 다시 쓴 탐지 결과만으로는 새 알림을 내지 않는다. 한 번의 오탐이 N회로 늘어나는 것을 막는다
-        open_level = _open_event_level(db, rule)
+        open_level = _open_event_level(db, ctx.rule)
         for s, n in counts.items():
-            need = required_count(zone, rule, s)
-            if n >= need and _would_newly_alert(zone, s, open_level):
+            need = ctx.required_count(s)
+            if n >= need and ctx.would_newly_alert(s, open_level):
                 counts[s] = need - 1
     streak.counts_json = counts
-    confirmed = [s for s, n in counts.items() if n >= required_count(zone, rule, s)]
+    confirmed = [s for s in _included_states(state) if counts[s] >= ctx.required_count(s)]
     return streak, confirmed[-1] if confirmed else None

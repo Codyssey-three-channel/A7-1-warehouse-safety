@@ -197,10 +197,16 @@ def edge_distance_range(a: Point, b: Point, polygon: list[Point]) -> tuple[float
     return min(dists), max(dists)
 
 
-def alert_level_for(state: str, is_priority_safety: bool) -> str:
-    """상태(판정 또는 부재 종류)별 알림 등급."""
+def alert_level_for(state: str, is_priority_safety: bool, *, counted: bool = False, hazardous: bool = False) -> str:
+    """상태별 알림 등급. counted는 수량을 세는 규칙인지, hazardous는 위험물인지 (B7)."""
     if state in ("BOUNDARY", "LOW_QUANTITY"):
         return "CAUTION"
+    if state == "OVER_QUANTITY":
+        return "NEEDS_REVIEW" if hazardous else "CAUTION"
+    if state in ("WRONG_ITEM", "NEEDS_REVIEW"):
+        return "NEEDS_REVIEW"
+    if state == "FULL_ABSENCE" and counted:
+        return "PRIORITY"
     return "PRIORITY" if is_priority_safety else "NEEDS_REVIEW"
 
 
@@ -222,6 +228,10 @@ def evaluate_absence_qty(
     }
 
 
+UNKNOWN_OBJECT = "unknown_object"  # 기준 사진과 달라진 곳. 종류를 모른다
+NOT_AN_ITEM = {"person", UNKNOWN_OBJECT}  # 지정석의 "다른 물건"으로 세지 않는다
+
+
 def evaluate_zone_detections(
     *,
     rule_type: str,
@@ -232,6 +242,8 @@ def evaluate_zone_detections(
     safety_margin_cm: float = 50.0,
     boundary_tolerance_cm: float = 10.0,
     expected_qty: int | None = None,
+    max_qty: int | None = None,
+    check_other_items: bool = False,
     is_priority_safety: bool = False,
     px_per_cm_fallback: float = 2.0,
 ) -> dict[str, Any]:
@@ -249,9 +261,11 @@ def evaluate_zone_detections(
     absence_subtype: str | None = None
     alert_level: str | None = None
 
+    other_items: list[str] = []
     for det in detections:
         cls_name = str(det.get("class_name", "")).strip().lower()
-        if target_set and cls_name not in target_set:
+        is_target = not target_set or cls_name in target_set or (rule_type == "KEEP_OUT" and cls_name == UNKNOWN_OBJECT)
+        if not is_target and (rule_type == "KEEP_OUT" or cls_name in NOT_AN_ITEM):
             continue
         fp_px = extract_footpoint_px(det["bbox_xyxy"], det.get("mask_polygon"))
         if homography_matrix is not None:
@@ -260,6 +274,10 @@ def evaluate_zone_detections(
             fp_cm = (fp_px[0] / px_per_cm_fallback, fp_px[1] / px_per_cm_fallback)
 
         dist_cm = signed_distance_to_polygon(fp_cm, zone_poly_cm)
+        if not is_target:
+            if dist_cm >= 0:
+                other_items.append(cls_name)
+            continue
         out_ratio = bbox_outside_ratio(det["bbox_xyxy"], zone_polygon_px)
         x1, _y1, x2, y2 = map(float, det["bbox_xyxy"])
         corners = [(x1, y2), (x2, y2)]
@@ -300,16 +318,22 @@ def evaluate_zone_detections(
     elif rule_type == "ABSENCE_WATCH":
         qty_in_zone = sum(1 for d in matched if d["margin_distance_cm"] >= -boundary_tolerance_cm)
         req_qty = expected_qty if expected_qty is not None else 1
-        res = evaluate_absence_qty(qty_in_zone, req_qty, is_priority_item=is_priority_safety)
+        res = evaluate_absence_qty(qty_in_zone, req_qty, is_priority_item=True)
         worst_verdict = res["verdict"]
         absence_subtype = res["absence_subtype"]
         alert_level = res["alert_level"]
+        if worst_verdict == "NORMAL" and max_qty is not None and qty_in_zone > max_qty:
+            worst_verdict, alert_level = "OVER_QUANTITY", "CAUTION"
+
+    if check_other_items and other_items and worst_verdict in ("NORMAL", "BOUNDARY", "OVER_QUANTITY"):
+        worst_verdict, alert_level = "WRONG_ITEM", "NEEDS_REVIEW"
 
     return {
         "verdict": worst_verdict,
         "absence_subtype": absence_subtype,
         "alert_level": alert_level,
-        "detected_qty": len(matched),
+        "detected_qty": qty_in_zone if rule_type == "ABSENCE_WATCH" else len(matched),
+        "other_items": other_items,
         "expected_qty": expected_qty,
         "calibration_missing": calibration_missing,
         "matched_detections": matched,

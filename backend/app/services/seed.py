@@ -93,7 +93,7 @@ def ensure_demo_seed(db: Session) -> Site:
 
     # 기본 시스템 설정 (Q35/Q36)
     for key, val in [
-        ("evidence_retention_days", 90),
+        ("evidence_retention_days", 30),
         ("face_blur_enabled", False),
         ("default_cooldown_sec", 600),
         ("priority_cooldown_sec", 0),
@@ -107,7 +107,7 @@ def ensure_demo_seed(db: Session) -> Site:
 
     # 기본 알림 정책
     for lvl, chs, rem, esc, role in [
-        ("CAUTION", ["SSE"], 3600, 14400, "ZONE_ASSIGNEE"),
+        ("CAUTION", ["SSE"], 1800, 14400, "ZONE_ASSIGNEE"),
         ("NEEDS_REVIEW", ["SSE", "SLACK"], 1800, 7200, "SAFETY_OFFICER"),
         ("PRIORITY", ["SSE", "SLACK", "SMTP"], 300, 900, "FIELD_MANAGER"),
     ]:
@@ -204,7 +204,7 @@ def ensure_demo_seed(db: Session) -> Site:
 
     # 물체 프로필
     db.add_all([
-        ObjectProfile(site_id=site.id, zone_id=z_jry.id, label="위험물 말통(20L)", model_class_name="jerrycan", importance="HIGH", expected_qty=3, allowed_absence_sec=1800, geometry_json={"bbox": [175, 410, 557, 545]}, memo="수량 PoC 2종 중 하나 (3→2→0 단계 전환)"),
+        ObjectProfile(site_id=site.id, zone_id=z_jry.id, label="위험물 말통(20L)", model_class_name="jerrycan", importance="HIGH", expected_qty=3, is_hazardous=True, allowed_absence_sec=1800, geometry_json={"bbox": [175, 410, 557, 545]}, memo="수량 PoC 2종 중 하나 (3→2→0 단계 전환)"),
         ObjectProfile(site_id=site.id, zone_id=z_ext.id, label="분말 소화기(3.3kg)", model_class_name="fire_extinguisher", importance="HIGH", expected_qty=2, allowed_absence_sec=900, geometry_json={"bbox": [835, 398, 1082, 545]}, memo="법정 참고 대상 — 최신 소방법 검증 필요"),
         ObjectProfile(site_id=site.id, zone_id=z_5s.id, label="포장 박스 적재물", model_class_name="cardboard_box", importance="NORMAL", expected_qty=2, geometry_json={"bbox": [985, 420, 1190, 548]}, memo="황색 구획선 안쪽 정위치 보관"),
     ])

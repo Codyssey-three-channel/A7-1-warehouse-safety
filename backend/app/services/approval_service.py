@@ -458,7 +458,7 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
         if rep is None:
             raise HTTPException(status_code=404, detail="대상 보고서를 찾을 수 없습니다.")
         rep.status = "APPROVED"
-        # 인용 증빙 is_pinned=True (90일 파기 제외, Q30)
+        # 인용 증빙 is_pinned=True (최대 1년 보관, B3)
         for aid in rep.cited_asset_ids_json or []:
             asset = db.scalar(select(EvidenceAsset).where(EvidenceAsset.id == aid, EvidenceAsset.site_id == req.site_id))
             if asset:
@@ -471,7 +471,7 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
             raise HTTPException(status_code=404, detail="대상 구역 규칙을 찾을 수 없습니다.")
         if req.target_version is not None and rule.version != req.target_version:
             raise HTTPException(status_code=409, detail="대상 규칙 버전이 변경되었습니다(낙관적 락 충돌). 최신본으로 재상신하세요.")
-        for field in ("name", "safety_margin_cm", "boundary_tolerance_cm", "check_interval_sec", "violation_alert_sec", "sustained_alert_sec", "cooldown_sec", "allow_auto_resolve", "is_legal_reference", "is_active"):
+        for field in ("name", "safety_margin_cm", "boundary_tolerance_cm", "check_interval_sec", "violation_alert_sec", "sustained_alert_sec", "cooldown_sec", "allow_auto_resolve", "check_other_items", "is_legal_reference", "is_active"):
             if field in payload:
                 setattr(rule, field, payload[field])
         rule.version += 1
@@ -514,7 +514,7 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
                 raise HTTPException(status_code=404, detail="대상 객체를 찾을 수 없습니다.")
             if req.target_version is not None and obj.version != req.target_version:
                 raise HTTPException(status_code=409, detail="대상 객체 버전이 변경되었습니다(낙관적 락 충돌).")
-            for field in ("label", "model_class_name", "importance", "expected_qty", "allowed_absence_sec", "check_interval_sec", "geometry_json", "seg_mask_json", "registration_mode", "is_active"):
+            for field in ("label", "model_class_name", "importance", "expected_qty", "max_qty", "is_hazardous", "allowed_absence_sec", "check_interval_sec", "geometry_json", "seg_mask_json", "registration_mode", "is_active"):
                 if field in payload:
                     setattr(obj, field, payload[field])
             obj.version += 1
@@ -527,6 +527,8 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
                 model_class_name=payload.get("model_class_name", "cardboard_box"),
                 importance=payload.get("importance", "NORMAL"),
                 expected_qty=payload.get("expected_qty"),
+                max_qty=payload.get("max_qty"),
+                is_hazardous=bool(payload.get("is_hazardous", False)),
                 allowed_absence_sec=payload.get("allowed_absence_sec"),
                 check_interval_sec=payload.get("check_interval_sec"),
                 geometry_json=payload.get("geometry_json", {}),
