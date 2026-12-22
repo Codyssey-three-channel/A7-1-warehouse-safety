@@ -14,6 +14,7 @@ import json
 import math
 import re
 import smtplib
+import threading
 import urllib.request
 from email.message import EmailMessage
 from pathlib import Path
@@ -81,6 +82,9 @@ _SEGMENTER_OVERRIDE: SegmenterAdapter | None = None
 _NOTIFIER_OVERRIDE: NotifierDriver | None = None
 _LLM_OVERRIDE: LLMAdapter | None = None
 _STORAGE_OVERRIDE: StorageDriver | None = None
+# 실제 모델은 로드가 비싸므로 가중치 파일이 바뀔 때까지 재사용한다.
+_DETECTOR_CACHE: dict[tuple, DetectorAdapter] = {}
+_DETECTOR_CACHE_LOCK = threading.Lock()
 
 
 def set_detector_adapter(adapter: DetectorAdapter | None) -> None:
@@ -115,6 +119,7 @@ def reset_adapters() -> None:
     _NOTIFIER_OVERRIDE = None
     _LLM_OVERRIDE = None
     _STORAGE_OVERRIDE = None
+    _DETECTOR_CACHE.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -149,6 +154,23 @@ def get_detector_adapter() -> DetectorAdapter:
     if _DETECTOR_OVERRIDE is not None:
         return _DETECTOR_OVERRIDE
     settings = get_settings()
+    weights = Path(settings.detector_weights_path) if settings.detector_weights_path else None
+    if settings.detector_backend.lower() == "mock" or weights is None or not weights.is_file():
+        return _build_detector_adapter()
+    stat = weights.stat()
+    key = (settings.detector_backend.lower(), str(weights), stat.st_mtime_ns, stat.st_size)
+    with _DETECTOR_CACHE_LOCK:
+        if key not in _DETECTOR_CACHE:
+            adapter = _build_detector_adapter()
+            if isinstance(adapter, MockDetectorAdapter):  # 로드 실패 폴백은 캐시하지 않는다
+                return adapter
+            _DETECTOR_CACHE.clear()
+            _DETECTOR_CACHE[key] = adapter
+        return _DETECTOR_CACHE[key]
+
+
+def _build_detector_adapter() -> DetectorAdapter:
+    settings = get_settings()
     backend = settings.detector_backend.lower()
     if backend == "yolov8":
         if not settings.detector_weights_path or not Path(settings.detector_weights_path).exists():
@@ -166,12 +188,14 @@ def get_detector_adapter() -> DetectorAdapter:
 
                     def __init__(self) -> None:
                         self._model = YOLO(settings.detector_weights_path)
+                        self._lock = threading.Lock()  # YOLO.predict는 스레드 안전하지 않다
 
                     def detect(self, image_bytes: bytes, conf_threshold: float, *, hint_detections=None):
                         from PIL import Image
 
                         img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-                        res = self._model.predict(img, conf=conf_threshold, verbose=False)[0]
+                        with self._lock:
+                            res = self._model.predict(img, conf=conf_threshold, verbose=False)[0]
                         out: list[DetectionResult] = []
                         for box in res.boxes:
                             cid = int(box.cls[0])

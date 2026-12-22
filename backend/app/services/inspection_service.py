@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import io
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -36,6 +37,7 @@ from app.models import (
 )
 from app.services.adapters import DetectionResult, get_detector_adapter, get_storage_adapter, send_notification
 from app.services.approval_service import write_audit
+from app.services.change_gate import GateDecision, compare_frames, parse_ignore_rects
 from app.services.geometry import evaluate_zone_detections
 from app.services.pubsub import broker
 from app.services.scene_renderer import render_overlay, render_warehouse_scene
@@ -49,8 +51,14 @@ def _compute_weights_sha256(weights_path: str) -> str | None:
     p = Path(weights_path)
     if not p.is_file():
         return None
+    stat = p.stat()
+    return _hash_file(str(p), stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=4)
+def _hash_file(path: str, _mtime_ns: int, _size: int) -> str:
     h = hashlib.sha256()
-    with p.open("rb") as fh:
+    with Path(path).open("rb") as fh:
         for chunk in iter(lambda: fh.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
@@ -195,6 +203,79 @@ def _classify_observation(detections: list[DetectionResult], *, force_ambiguous:
     return "DETECTED"
 
 
+def _usable_ignore_rects(image_bytes: bytes, zones: list[Zone]) -> list[tuple[float, float, float, float]]:
+    """활성 구역과 겹치는 무시 영역은 버린다. 구역 안의 변화를 못 보게 되기 때문이다."""
+    rects = parse_ignore_rects(get_settings().change_gate_ignore_rects)
+    if not rects:
+        return []
+    try:
+        w, h = Image.open(io.BytesIO(image_bytes)).size
+    except Exception:
+        return []
+    bounds = []
+    for z in zones:
+        xs, ys = [p[0] / w for p in z.polygon_json], [p[1] / h for p in z.polygon_json]
+        bounds.append((min(xs), min(ys), max(xs), max(ys)))
+    return [r for r in rects if not any(r[0] < b[2] and b[0] < r[2] and r[1] < b[3] and b[1] < r[3] for b in bounds)]
+
+
+def _check_change_gate(
+    db: Session,
+    *,
+    camera: Camera,
+    zones: list[Zone],
+    image_bytes: bytes,
+    captured_at: dt.datetime,
+    weights_sha256: str | None,
+) -> tuple[GateDecision, Inspection | None]:
+    """마지막으로 탐지기가 실제로 돈 점검과 비교한다. 조건이 하나라도 어긋나면 탐지를 요구한다."""
+    settings = get_settings()
+    ref = db.scalar(
+        select(Inspection)
+        .where(
+            Inspection.camera_id == camera.id,
+            Inspection.detection_source == "DETECTOR",
+            Inspection.captured_at <= captured_at,
+        )
+        .order_by(Inspection.captured_at.desc())
+        .limit(1)
+    )
+    if ref is None or ref.raw_detections_json is None:
+        return GateDecision(False, None, "NO_REFERENCE"), None
+    if captured_at - ensure_utc(ref.captured_at) >= dt.timedelta(seconds=settings.change_gate_max_reuse_sec):
+        return GateDecision(False, None, "REFERENCE_EXPIRED"), None
+    if ref.observation_status == "AMBIGUOUS" or ref.recheck_attempted:
+        return GateDecision(False, None, "REFERENCE_AMBIGUOUS"), None
+    if (
+        ref.weights_sha256 != weights_sha256
+        or ref.conf_threshold != settings.detector_conf_threshold
+        or ref.model_id.startswith("mock") != (settings.detector_backend.lower() == "mock")
+    ):
+        return GateDecision(False, None, "MODEL_CHANGED"), None
+    asset = db.get(EvidenceAsset, ref.raw_asset_id) if ref.raw_asset_id else None
+    data = get_storage_adapter().read_bytes(asset.storage_key, bucket=asset.bucket) if asset and asset.deleted_at is None else None
+    if not data:
+        return GateDecision(False, None, "NO_REFERENCE"), None
+    return compare_frames(data, image_bytes, _usable_ignore_rects(image_bytes, zones)), ref
+
+
+def _same_detections(a: list[DetectionResult], b: list[DetectionResult]) -> bool:
+    """클래스가 같고 IoU 0.5 이상으로 하나씩 짝지어지는지."""
+
+    def iou(p: list[float], q: list[float]) -> float:
+        inter = max(0.0, min(p[2], q[2]) - max(p[0], q[0])) * max(0.0, min(p[3], q[3]) - max(p[1], q[1]))
+        area = (p[2] - p[0]) * (p[3] - p[1]) + (q[2] - q[0]) * (q[3] - q[1]) - inter
+        return inter / area if area > 0 else 0.0
+
+    left = list(b)
+    for d in a:
+        match = next((o for o in left if o["class_name"] == d["class_name"] and iou(o["bbox_xyxy"], d["bbox_xyxy"]) >= 0.5), None)
+        if match is None:
+            return False
+        left.remove(match)
+    return not left
+
+
 def ingest_frame_and_evaluate(
     db: Session,
     *,
@@ -210,6 +291,7 @@ def ingest_frame_and_evaluate(
     force_ambiguous: bool = False,
     is_available: bool = True,
     error_code: str | None = None,
+    allow_detection_reuse: bool = True,
 ) -> dict[str, Any]:
     """카메라 프레임 1회 추론 -> 소속 활성 구역 전체 팬아웃 판정 (idempotent)."""
     existing = db.scalar(select(Inspection).where(Inspection.idempotency_key == idempotency_key))
@@ -249,8 +331,32 @@ def ingest_frame_and_evaluate(
         broker.publish(site_id, "camera.health", {"camera_id": camera.id, "status": "OFFLINE", "error_code": insp.error_code})
         return {"duplicate": False, "inspection_id": insp.id, "verdict": "INSPECTION_UNAVAILABLE", "events_created": []}
 
-    detector = get_detector_adapter()
-    dets = detector.detect(image_bytes, settings.detector_conf_threshold, hint_detections=hint_detections)
+    zones = list(
+        db.scalars(
+            select(Zone).where(Zone.camera_id == camera.id, Zone.site_id == site_id, Zone.is_active.is_(True))
+        ).all()
+    )
+    weights_sha256 = _compute_weights_sha256(settings.detector_weights_path)
+    simulated = hint_detections is not None or recheck_detections is not None or force_ambiguous or recheck_fail
+    gate, gate_ref = GateDecision(False, None, "OFF"), None
+    if settings.change_gate_mode != "off" and allow_detection_reuse and not simulated:
+        gate, gate_ref = _check_change_gate(
+            db, camera=camera, zones=zones, image_bytes=image_bytes, captured_at=cap_utc, weights_sha256=weights_sha256
+        )
+
+    detection_source = "DETECTOR"
+    if gate.unchanged and settings.change_gate_mode == "on":
+        # 추론만 생략한다. 아래의 구역 규칙 판정과 이벤트 처리는 똑같이 수행한다.
+        detection_source = "REUSED"
+        dets = [dict(d) for d in gate_ref.raw_detections_json]
+        model_id, model_version = gate_ref.model_id, gate_ref.model_version
+    else:
+        detector = get_detector_adapter()
+        dets = detector.detect(image_bytes, settings.detector_conf_threshold, hint_detections=hint_detections)
+        model_id, model_version = detector.model_id, detector.model_version
+        if gate.unchanged:
+            detection_source = "SHADOW_MATCH" if _same_detections(gate_ref.raw_detections_json, dets) else "SHADOW_MISMATCH"
+    raw_detections = None if simulated else [dict(d) for d in dets]
     stored_raw_bytes = image_bytes
     blur_applied = False
     if settings.face_blur_enabled:
@@ -283,7 +389,6 @@ def ingest_frame_and_evaluate(
     )
     h_matrix = calib.homography_matrix_json if calib and calib.mode == "HOMOGRAPHY" else None
     calibration_missing = h_matrix is None
-    weights_sha256 = _compute_weights_sha256(settings.detector_weights_path)
 
     insp = Inspection(
         site_id=site_id,
@@ -298,21 +403,19 @@ def ingest_frame_and_evaluate(
         recheck_result=recheck_result,
         is_available=True,
         calibration_missing=calibration_missing,
-        model_id=detector.model_id,
-        model_version=detector.model_version,
+        model_id=model_id,
+        model_version=model_version,
         weights_sha256=weights_sha256,
         conf_threshold=settings.detector_conf_threshold,
         raw_asset_id=raw_asset.id,
         recheck_asset_id=recheck_asset_id,
+        detection_source=detection_source,
+        detection_ref_inspection_id=gate_ref.id if gate.unchanged and gate_ref else None,
+        change_score=gate.score,
+        raw_detections_json=raw_detections,
     )
     db.add(insp)
     db.flush()
-
-    zones = list(
-        db.scalars(
-            select(Zone).where(Zone.camera_id == camera.id, Zone.site_id == site_id, Zone.is_active.is_(True))
-        ).all()
-    )
 
     all_overlay_dets: list[dict[str, Any]] = []
     worst_global_verdict = "NORMAL"
@@ -449,6 +552,8 @@ def ingest_frame_and_evaluate(
         "duplicate": False,
         "inspection_id": insp.id,
         "observation_status": obs_status,
+        "detection_source": detection_source,
+        "change_gate_reason": gate.reason,
         "verdict": worst_global_verdict,
         "recheck_attempted": recheck_attempted,
         "recheck_result": recheck_result,

@@ -314,6 +314,11 @@ class Inspection(Base):
     raw_asset_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("evidence_assets.id"), nullable=True)
     overlay_asset_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("evidence_assets.id"), nullable=True)
     recheck_asset_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("evidence_assets.id"), nullable=True)
+    # 변화 감지 게이트: DETECTOR(실제 추론) | REUSED(추론 생략) | SHADOW_MATCH | SHADOW_MISMATCH
+    detection_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    detection_ref_inspection_id: Mapped[str | None] = mapped_column(String(36), nullable=True)  # 외래 키 없음(0005 참고)
+    change_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    raw_detections_json: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 

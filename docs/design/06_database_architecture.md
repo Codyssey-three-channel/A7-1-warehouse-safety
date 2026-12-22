@@ -156,7 +156,7 @@ ALTER ROLE llm_ro SET statement_timeout = '3000ms';
 
 ## 5. 마이그레이션 · 시드 · 보존 전략
 
-- **마이그레이션:** Alembic 순차 버전 관리(`0001_initial`, `0002_report_pdf`, `0003_llm_views`, `0004_revoked_tokens` ~ ), CI/테스트에서 빈 DB `upgrade head` → `check` → `downgrade base` → `upgrade head` 검증. PostgreSQL 운영 환경에서는 마이그레이션 직후 `infra/postgres/post_migrate_hardening.sql` 실행 필수.
+- **마이그레이션:** Alembic 순차 버전 관리(`0001_initial`, `0002_report_pdf`, `0003_llm_views`, `0004_revoked_tokens`, `0005_change_gate` ~ ), CI/테스트에서 빈 DB `upgrade head` → `check` → `downgrade base` → `upgrade head` 검증. PostgreSQL 운영 환경에서는 마이그레이션 직후 `infra/postgres/post_migrate_hardening.sql` 실행 필수.
 - **JWT 폐기/회전 (`revoked_tokens`, `0004_revoked_tokens`):** `jti` PK, `site_id`, `user_id`, `token_type` (`access`/`refresh`), `reason` (`LOGOUT`/`ROTATED`), `expires_at` 인덱스를 추가해 로그아웃·Refresh Rotation 시 즉시 재사용 차단.
 - **참고 (`approval_snapshots.pdf_asset_id`):** ORM(`models.py`)에 향후 결재 스냅샷 직접 PDF 연결용 nullable FK로 예약되어 있으며, 현재 공식 보고서 PDF는 `reports.pdf_asset_id`(`0002_report_pdf`)를 사용한다.
 - **`llm_ro` 최소 노출 뷰 통일 완료 (`0003_llm_views`):** `v_llm_events`(`absence_subtype`·`occurrence_count` 포함), `v_llm_zones`, `v_llm_inspections`(`error_code` 포함) 뷰를 Alembic 및 `post_migrate_hardening.sql`에서 동일 컬럼 계약으로 유지하며, `backend/app/services/llm_query.py`는 원본 테이블 대신 `v_llm_*` 뷰만 파라미터 바인딩으로 조회한다.

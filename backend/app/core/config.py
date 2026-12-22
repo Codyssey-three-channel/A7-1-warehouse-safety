@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _WEAK_SECRET_PREFIXES = ("dev-local-only-", "dev-edge-token-", "CHANGE_ME", "REPLACE_")
@@ -47,6 +48,12 @@ class Settings(BaseSettings):
     min_box_area_px: float = 400.0
     allow_mock_fallback: bool = True
 
+    # 변화 감지 게이트: 마지막 탐지 프레임과 같으면 추론 생략 (docs/change_gate_and_zone_accuracy.md)
+    # off | shadow(비교만 하고 탐지도 수행해 일치 여부를 기록) | on
+    change_gate_mode: Literal["off", "shadow", "on"] = "off"
+    change_gate_max_reuse_sec: int = 1800  # 변화가 없어도 이 시간이 지나면 다시 탐지
+    change_gate_ignore_rects: str = ""  # 화면 시각 자막 등. "x1,y1,x2,y2;..." (0~1 비율)
+
     segmenter_backend: str = "mock"  # mock | mobilesam
     segmenter_weights_path: str = ""
     segmenter_idle_unload_sec: int = 60
@@ -82,6 +89,14 @@ class Settings(BaseSettings):
     enable_demo_seed: bool = True
     enable_demo_endpoints: bool = True
     cors_allow_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    @field_validator("change_gate_ignore_rects")
+    @classmethod
+    def _check_ignore_rects(cls, value: str) -> str:
+        from app.services.change_gate import parse_ignore_rects
+
+        parse_ignore_rects(value)
+        return value
 
     @property
     def is_production(self) -> bool:

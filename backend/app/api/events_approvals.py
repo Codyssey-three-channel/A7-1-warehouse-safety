@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, get_current_user, require_roles
@@ -151,9 +151,38 @@ async def upload_inspection_image(
         captured_at=now,
         idempotency_key=idem,
         source_resolution="upload",
+        allow_detection_reuse=False,  # 사람이 직접 요청한 점검은 항상 탐지기를 돌린다
     )
     db.commit()
     return res
+
+
+@router.get("/inspections/detection-reuse")
+def detection_reuse_stats(
+    days: int = Query(default=7, ge=1, le=90),
+    ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """변화 감지 게이트가 생략한(shadow면 생략했을) 추론 수와 shadow 불일치율."""
+    rows = db.execute(
+        select(Inspection.detection_source, func.count())
+        .where(
+            Inspection.site_id == ctx.site_id,
+            Inspection.detection_source.is_not(None),
+            Inspection.captured_at >= utcnow() - dt.timedelta(days=days),
+        )
+        .group_by(Inspection.detection_source)
+    ).all()
+    counts = {k: 0 for k in ("DETECTOR", "REUSED", "SHADOW_MATCH", "SHADOW_MISMATCH")} | dict(rows)
+    total = sum(counts.values())
+    shadow = counts["SHADOW_MATCH"] + counts["SHADOW_MISMATCH"]
+    return {
+        "mode": get_settings().change_gate_mode,
+        "days": days,
+        "counts": counts,
+        "reusable_rate": round((counts["REUSED"] + shadow) / total, 4) if total else None,
+        "shadow_mismatch_rate": round(counts["SHADOW_MISMATCH"] / shadow, 4) if shadow else None,
+    }
 
 
 @router.get("/events/stream")
