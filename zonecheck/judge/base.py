@@ -24,6 +24,9 @@ class Change:
     # 기준 사진의 좌표에 맞춘 지금 사진(BGR, 사진과 같은 크기). 구역과 mask가 이 좌표에 있다.
     # 판정 자리가 지금 사진을 직접 볼 때 쓴다. 거름망이 맞추지 않으면 None이고, 그때는 받은 사진을 그대로 본다
     aligned: np.ndarray | None = None
+    # 기준 사진의 좌표를 받은 사진의 좌표로 옮기는 2×3 행렬(사진 크기 기준). 맞추지 않았으면 None이다.
+    # 받은 사진에서 찾은 물건의 자리를 구역과 견줄 때 쓴다
+    warp: np.ndarray | None = None
 
 
 class ChangeFilter(Protocol):

@@ -523,6 +523,9 @@
     if (loop.suggest_rebaseline.active) {
       list.push({ cls: "alert", what: "기준 사진 확인", text: loop.suggest_rebaseline.message, href: "zones.html#baseline", link: "기준 사진 다시 잡기" });
     }
+    if (loop.precomputed_detections) {
+      list.push({ cls: "info", what: "미리 계산한 탐지", text: "'다른 물건'과 '수량 다름'은 이 사진들에서 미리 계산해 둔 탐지 결과로 봅니다. 새 사진에는 답하지 못합니다." });
+    }
     if (loop.source.waiting_setup) {
       list.push({ cls: "info", what: "재생 기다리는 중", text: "기준 사진과 구역을 등록하면 사진 묶음의 재생이 이어집니다." });
     }

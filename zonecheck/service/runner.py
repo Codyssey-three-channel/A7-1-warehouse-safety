@@ -51,6 +51,7 @@ from zonecheck.core.types import (
 )
 from zonecheck.judge.aligned import AlignedFilter
 from zonecheck.judge.base import Inspector
+from zonecheck.judge.detect import DetectionJudge, StoredDetector
 from zonecheck.judge.floor import BottomEdgeJudge, ScreenJudge
 from zonecheck.judge.inspector import BasicInspector
 from zonecheck.service.clock import Clock, ScaledClock, SystemClock, VirtualClock
@@ -108,7 +109,10 @@ class ReplayError(RuntimeError):
 def build_inspector(settings: ServiceSettings | None = None) -> Inspector:
     """판정 부품을 조립한다. 부품을 바꿀 때는 이 함수만 고친다. ref: D-08의 결정 1·2·6번"""
     judge = ScreenJudge() if settings is not None and settings.judge == "screen" else BottomEdgeJudge()
-    return BasicInspector(AlignedFilter(), judge)
+    items = None
+    if settings is not None and settings.detections_file is not None:
+        items = DetectionJudge(StoredDetector.load(settings.detections_file))
+    return BasicInspector(AlignedFilter(), judge, items)
 
 
 @dataclass
@@ -731,6 +735,7 @@ class InspectionLoop:
                 "height": None if ref is None else int(ref.shape[0]),
             },
             "inspector": self._inspector_label(),
+            "precomputed_detections": bool(getattr(getattr(getattr(self.inspector, "items", None), "detector", None), "precomputed", False)),
             "source": self._source_view(),
             "clock": self._clock_view(),
             "suggest_rebaseline": self._rebaseline_view(),

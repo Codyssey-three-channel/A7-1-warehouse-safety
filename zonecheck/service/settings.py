@@ -56,6 +56,8 @@ class ServiceSettings:
     interval_slack: float = 0.1
     # 판정 자리의 부품. bottom-edge(바닥 기준)가 기본이고 screen(화면 기준)은 견줄 때 쓴다. ref: D-08의 결정 6번, D-09
     judge: str = "bottom-edge"
+    # 미리 계산해 저장한 탐지 결과 파일. 넣으면 지정석의 종류와 개수(질문 4·5)도 본다. 학습한 모델이 나올 때까지 쓴다. ref: D-08의 결정 4번
+    detections_file: Path | None = None
     # 화면에 보여 주려고 기억해 두는 최근 문제의 수. AI 초기값
     problems_kept: int = 50
 
@@ -166,7 +168,7 @@ def _parse(name: str, default: Any, raw: str) -> Any:
             return int(raw)
         if isinstance(default, float):
             return float(raw)
-        if isinstance(default, Path) or name.endswith("_dir"):
+        if isinstance(default, Path) or name.endswith(("_dir", "_file")):
             return Path(raw)
         return raw
     except ValueError as error:

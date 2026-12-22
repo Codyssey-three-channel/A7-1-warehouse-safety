@@ -8,6 +8,7 @@ import numpy as np
 
 from zonecheck.core.types import Observation, UnseenReason, Value, Zone, ZoneKind
 from zonecheck.judge.base import Change, ChangeFilter, Question, SeatJudge, Verdict
+from zonecheck.judge.detect import DetectionJudge
 
 _NEEDED = frozenset({Question.FLOOR_INSIDE, Question.SEAT_EMPTY})
 
@@ -19,15 +20,20 @@ class BasicInspector:
     - 비워 둘 곳: 달라지지 않았으면 정상, 달라졌으면 바닥이 구역 안인지 묻는다.
     - 지정석: 비었는지 먼저 묻고, 비지 않았으면 바닥이 선을 넘었는지 묻는다.
       기준 사진에서 물건이 놓여 있던 자리(Zone.baseline_occupied)를 어떻게 읽는지는 판정 자리가 정한다.
+    - 물건 탐지를 꽂으면, 달라졌지만 비지도 넘지도 않은 지정석에서 종류와 개수를 더 묻는다(질문 4·5).
+      물건이 그대로인 자리에는 묻지 않는다. 탐지가 놓친 것을 '다른 물건'으로 읽지 않으려는 것이다.
     """
 
-    def __init__(self, filter: ChangeFilter, judge: SeatJudge):
+    def __init__(self, filter: ChangeFilter, judge: SeatJudge, items: DetectionJudge | None = None):
         missing = _NEEDED - judge.answers
         if missing:
             raise ValueError(f"판정 자리 {judge.name}이 답하지 못하는 질문: {sorted(q.value for q in missing)}")
         self.filter = filter
         self.judge = judge
+        self.items = items
         self.label = f"{filter.name}/{filter.version}+{judge.name}/{judge.version}"
+        if items is not None:
+            self.label += f"+{items.name}/{items.version}"
         self._reference: np.ndarray | None = None
 
     def fit(self, references: Sequence[np.ndarray]) -> None:
@@ -59,7 +65,31 @@ class BasicInspector:
                 seat = verdict.evidence
                 verdict = self._ask(image, zone, change, Question.FLOOR_INSIDE)
                 evidence = {"filter": seen, "seat": seat, "judge": verdict.evidence}  # 두 질문의 근거를 모두 남긴다
+                if verdict.value is Value.NORMAL and self._ask_items(zone, change, seat):
+                    floor, verdict = verdict, self._item(image, zone, change, seat)
+                    if verdict.evidence["answered"]:
+                        evidence = {"filter": seen, "seat": seat, "floor": floor.evidence, "judge": verdict.evidence}
+                    else:  # 탐지가 답하지 못한 사진이다. 바닥 기준의 답을 그대로 쓴다
+                        evidence["items"], verdict = verdict.evidence, floor
         return Observation(zone.id, captured_at, verdict.value, verdict.reason, verdict.confidence, self.label, evidence)
+
+    def _ask_items(self, zone: Zone, change: Change, seat: dict) -> bool:
+        if self.items is None or not change.changed or seat.get("branch") == "item_unchanged":
+            return False
+        return self.items.can_answer(zone)
+
+    def _item(self, image: np.ndarray, zone: Zone, change: Change, seat: dict) -> Verdict:
+        """종류를 먼저 묻고, 등록한 종류가 있으면 개수를 묻는다."""
+        verdict = self.items.judge(self._reference, image, zone, change, Question.ITEM_KIND)
+        if not verdict.evidence["answered"]:
+            return verdict
+        if verdict.value is Value.NORMAL:
+            return self.items.judge(self._reference, image, zone, change, Question.COUNT)
+        similarity = seat.get("floor_similarity")
+        if not verdict.evidence["counts"] and similarity is not None and similarity >= self.items.params.empty_floor_similarity:
+            note = f"{verdict.evidence['note']}. 자리가 둘레의 바닥과 닮았다"
+            return Verdict(Value.EMPTY_HOME, None, similarity, {**verdict.evidence, "note": note})
+        return verdict
 
     def _ask(self, image: np.ndarray, zone: Zone, change: Change, question: Question) -> Verdict:
         return self.judge.judge(self._reference, image, zone, change, question)

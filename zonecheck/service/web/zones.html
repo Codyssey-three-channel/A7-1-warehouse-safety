@@ -96,13 +96,15 @@
             <fieldset class="field">
               <legend>있어야 할 것 <span class="hint">(안 적어도 됩니다)</span></legend>
               <div class="toolbar">
-                <input type="text" id="expected-item" size="12" maxlength="100" placeholder="예: 소화기" aria-label="있어야 할 것의 종류">
+                <input type="text" id="expected-item" size="12" maxlength="100" placeholder="예: 대차" list="item-names" aria-label="있어야 할 것의 종류">
+                <datalist id="item-names"><option value="상자"><option value="통"><option value="대차"><option value="팔레트"></datalist>
                 <label class="hint" for="expected-min">최소</label>
                 <input type="number" id="expected-min" min="0" step="1" style="width: 4.5rem">
                 <label class="hint" for="expected-max">최대</label>
                 <input type="number" id="expected-max" min="0" step="1" style="width: 4.5rem">
                 <span class="hint">개</span>
               </div>
+              <div class="hint">상자, 통, 대차, 팔레트는 종류와 개수를 봅니다. 다른 이름은 기록만 합니다. 물건 탐지를 켰을 때만 해당합니다.</div>
             </fieldset>
           </div>
           <div id="form-error"></div>

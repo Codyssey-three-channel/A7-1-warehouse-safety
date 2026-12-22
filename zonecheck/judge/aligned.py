@@ -44,6 +44,7 @@ class _Frame:
     valid: np.ndarray | None = None  # 맞춘 뒤에도 사진 안에 있는 화소
     mask: np.ndarray | None = None  # 사진 크기의 달라진 화소
     aligned: np.ndarray | None = None  # 기준 사진에 맞춘 지금 사진(사진 크기)
+    warp: np.ndarray | None = None  # 기준 사진 좌표 → 받은 사진 좌표(사진 크기)
 
 
 class AlignedFilter:
@@ -103,7 +104,7 @@ class AlignedFilter:
         if seen < self.params.min_zone_valid:
             return Change(False, False, 0.0, None, UnseenReason.MISALIGNED, detail)
         score = float(frame.changed[inside].sum()) / pixels
-        return Change(True, score >= self.params.area, score, frame.mask, None, detail, frame.aligned)
+        return Change(True, score >= self.params.area, score, frame.mask, None, detail, frame.aligned, frame.warp)
 
     # ---- 사진 한 장에 한 번 하는 계산 ----
 
@@ -127,6 +128,10 @@ class AlignedFilter:
         if brightness < p.dark_level:
             return _Frame(False, UnseenReason.DARK, {"brightness": round(brightness, 1)})
         moved, valid, how = self._align(small)
+        warp = how.pop("warp", None)
+        if warp is not None:  # 계산 크기의 행렬을 사진 크기로 옮긴다. 이동만 배율을 탄다
+            warp = np.array(warp, float)
+            warp[:, 2] *= full_shape[1] / small.shape[1]
         detail = {"brightness": round(brightness, 1), **how}
         if how["similarity"] < p.min_similarity or how.get("move", 0.0) > p.max_move:
             return _Frame(False, UnseenReason.MISALIGNED, detail)
@@ -144,7 +149,7 @@ class AlignedFilter:
         if moved.shape != full_shape:
             aligned = cv2.resize(moved, (full_shape[1], full_shape[0]), interpolation=cv2.INTER_LINEAR)
         aligned.setflags(write=False)
-        return _Frame(True, None, detail, changed, valid, mask, aligned)
+        return _Frame(True, None, detail, changed, valid, mask, aligned, warp)
 
     def _shrink(self, image: np.ndarray) -> np.ndarray:
         h, w = image.shape[:2]
@@ -189,6 +194,7 @@ class AlignedFilter:
         # 네 귀퉁이가 움직인 거리 가운데 가장 큰 것을 사진 너비에 대한 비율로 적는다.
         corners = np.float32([[0, 0, 1], [w, 0, 1], [w, h, 1], [0, h, 1]])
         how["move"] = round(float(np.hypot(*(corners @ best.T - corners[:, :2]).T).max()) / w, 4)
+        how["warp"] = best
         return (*self._warp(image, best), how)
 
     def _refine(self, gray: np.ndarray, start: np.ndarray) -> np.ndarray | None:

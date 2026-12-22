@@ -22,6 +22,7 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--speed", type=float, help="재생 배속(기본은 설정값). 60이면 1초에 1분이 흐른다")
     serve.add_argument("--import-scene", action="store_true", help="묶음이 장면 폴더면 그 구역과 기준 사진을 먼저 등록한다")
     serve.add_argument("--watch", type=Path, help="새 사진이 떨어지는 폴더. 원본은 지우지 않는다")
+    serve.add_argument("--detections", type=Path, help="미리 계산한 탐지 결과 파일. 지정석의 종류와 개수도 본다")
     serve.add_argument("--data", type=Path, help="자료 폴더(데이터베이스, 기준 사진, 증거 사진). 기본은 runs/")
     serve.add_argument("--host", help="접속 주소. 기본 127.0.0.1은 이 PC에서만 접속된다")
     serve.add_argument("--port", type=int, help="포트")
@@ -42,7 +43,8 @@ def serve(args: argparse.Namespace) -> int:
         return 2
     try:
         settings = ServiceSettings.from_env(
-            data_dir=args.data, host=args.host, port=args.port, replay_speed=args.speed, lock_registration=args.lock
+            data_dir=args.data, host=args.host, port=args.port, replay_speed=args.speed, lock_registration=args.lock,
+            detections_file=args.detections,
         )
         # 폴더를 지켜볼 때는 시스템 시계로 돈다. 그 밖에는 루프가 고른다(재생으로 채운 자료 폴더는 가상 시각에서 잇는다).
         app = create_app(settings, clock=SystemClock() if args.watch else None)
