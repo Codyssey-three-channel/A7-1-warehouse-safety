@@ -8,7 +8,7 @@ import numpy as np
 
 from zonecheck.core.types import Observation, UnseenReason, Value, Zone, ZoneKind
 from zonecheck.judge.base import Change, ChangeFilter, Question, SeatJudge, Verdict
-from zonecheck.judge.detect import DetectionJudge
+from zonecheck.judge.detect import DetectionJudge, Place
 
 _NEEDED = frozenset({Question.FLOOR_INSIDE, Question.SEAT_EMPTY})
 
@@ -22,6 +22,7 @@ class BasicInspector:
       기준 사진에서 물건이 놓여 있던 자리(Zone.baseline_occupied)를 어떻게 읽는지는 판정 자리가 정한다.
     - 물건 탐지를 꽂으면, 달라졌지만 비지도 넘지도 않은 지정석에서 종류와 개수를 더 묻는다(질문 4·5).
       물건이 그대로인 자리에는 묻지 않는다. 탐지가 놓친 것을 '다른 물건'으로 읽지 않으려는 것이다.
+      '선 걸침'이면 그 물건이 정말 넘었는지 확인한다. 제자리에 있으면 앞의 다른 물건이 화면에서만 가린 것이다.
     """
 
     def __init__(self, filter: ChangeFilter, judge: SeatJudge, items: DetectionJudge | None = None):
@@ -71,6 +72,11 @@ class BasicInspector:
                         evidence = {"filter": seen, "seat": seat, "floor": floor.evidence, "judge": verdict.evidence}
                     else:  # 탐지가 답하지 못한 사진이다. 바닥 기준의 답을 그대로 쓴다
                         evidence["items"], verdict = verdict.evidence, floor
+                elif verdict.value is Value.OVER_LINE and self.items is not None and zone.baseline_occupied and self.items.can_answer(zone):
+                    checked = self._check_over_line(image, zone, change)
+                    if checked is not None:
+                        evidence = {"filter": seen, "seat": seat, "floor": verdict.evidence, "judge": checked.evidence}
+                        verdict = checked
         return Observation(zone.id, captured_at, verdict.value, verdict.reason, verdict.confidence, self.label, evidence)
 
     def _ask_items(self, zone: Zone, change: Change, seat: dict) -> bool:
@@ -90,6 +96,21 @@ class BasicInspector:
             note = f"{verdict.evidence['note']}. 자리가 둘레의 바닥과 닮았다"
             return Verdict(Value.EMPTY_HOME, None, similarity, {**verdict.evidence, "note": note})
         return verdict
+
+    def _check_over_line(self, image: np.ndarray, zone: Zone, change: Change) -> Verdict | None:
+        """바닥 기준이 '선 걸침'이라고 한 자리를 다시 본다. 바꿀 근거가 없으면 None."""
+        place = self.items.place(self._reference, image, zone, change)
+        if place is None:
+            return None
+        if place is Place.SAME:
+            verdict = self.items.judge(self._reference, image, zone, change, Question.COUNT)
+            why = "물건이 기준 사진과 같은 자리에 있다"
+        else:
+            verdict = self.items.judge(self._reference, image, zone, change, Question.ITEM_KIND)
+            why = "물건이 칸 밖으로 다 나가 옆에 있다"
+            if not verdict.evidence["counts"]:
+                verdict = Verdict(Value.EMPTY_HOME, None, None, verdict.evidence)
+        return Verdict(verdict.value, None, verdict.confidence, {**verdict.evidence, "place": place.value, "note": f"{verdict.evidence['note']}. {why}"})
 
     def _ask(self, image: np.ndarray, zone: Zone, change: Change, question: Question) -> Verdict:
         return self.judge.judge(self._reference, image, zone, change, question)

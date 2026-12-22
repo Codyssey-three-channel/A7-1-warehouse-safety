@@ -119,7 +119,6 @@ def test_nothing_found_reads_as_empty_only_when_the_spot_looks_like_the_floor():
     "floor, changed, value",
     [
         (FixedFloor(empty=Value.EMPTY_HOME), True, Value.EMPTY_HOME),
-        (FixedFloor(inside=Value.OVER_LINE), True, Value.OVER_LINE),
         (FixedFloor(inside=Value.UNSEEN), True, Value.UNSEEN),
         (FixedFloor(branch="item_unchanged"), True, Value.NORMAL),  # 탐지가 놓쳐도 물건은 그대로 있다
         (FixedFloor(branch="unchanged"), False, Value.NORMAL),
@@ -141,6 +140,48 @@ def test_photo_without_a_stored_result_keeps_the_floor_answer():
     got = look(stored(item("box")), photo=other)
     assert got.value is Value.NORMAL and got.evidence["judge"]["note"] == "바닥 기준"
     assert got.evidence["items"]["answered"] is False
+
+
+AFTER = np.full_like(PHOTO, 9)
+
+
+def over_line(before, now, photo=AFTER, change=None, zone=None):
+    """바닥 기준이 '선 걸침'이라고 한 자리. before와 now는 기준 사진과 지금 사진에서 찾은 물건이다."""
+    items = DetectionJudge(StoredDetector("fake", {photo_key(PHOTO): before, photo_key(AFTER): now}))
+    return look(items, FixedFloor(inside=Value.OVER_LINE), photo=photo, zone=zone)
+
+
+def test_item_still_in_its_place_is_only_hidden_by_something_in_front():
+    got = over_line([item("cart")], [item("cart"), item("pallet", x=170, foot=260)])
+    assert got.value is Value.NORMAL and got.evidence["judge"]["place"] == "same"
+
+
+def test_item_moved_within_the_seat_stays_over_line():
+    assert over_line([item("cart", foot=170)], [item("cart", foot=198)]).value is Value.OVER_LINE
+
+
+def test_item_standing_just_outside_leaves_the_seat_empty():
+    moved = item("cart", foot=222)  # 화면에서는 칸에 겹치지만 바닥 가운데는 칸 밖이다
+    got = over_line([item("cart", foot=170)], [moved])
+    assert got.value is Value.EMPTY_HOME and got.evidence["judge"]["place"] == "outside"
+    assert over_line([item("cart", foot=170)], [moved, item("box")]).value is Value.WRONG_ITEM
+
+
+def test_neighbour_in_its_own_place_is_not_taken_for_the_missing_item():
+    neighbour = item("cart", foot=222)
+    assert over_line([item("cart", foot=170), neighbour], [neighbour]).value is Value.OVER_LINE
+
+
+def test_over_line_stays_without_evidence():
+    assert over_line([item("cart")], []).value is Value.OVER_LINE  # 탐지가 놓쳤다
+    assert over_line([], [item("cart")]).value is Value.OVER_LINE  # 기준 사진에서 찾지 못했다
+    assert over_line([item("cart")], [item("cart")], photo=np.full_like(PHOTO, 5)).value is Value.OVER_LINE  # 저장된 결과가 없다
+
+
+def test_place_follows_the_shake_correction():
+    shifted = Change(True, True, 0.4, warp=np.array([[1, 0, 60.0], [0, 1, 0]]))
+    judge = DetectionJudge(StoredDetector("fake", {photo_key(PHOTO): [item("cart")], photo_key(AFTER): [item("cart", x=210)]}))
+    assert judge.place(PHOTO, AFTER, seat(), shifted).value == "same"
 
 
 def test_detections_follow_the_shake_correction():

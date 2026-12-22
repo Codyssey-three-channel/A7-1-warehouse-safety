@@ -9,6 +9,7 @@ import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Protocol
 
@@ -84,6 +85,38 @@ class StoredDetector:
         return self._photos.get(photo_key(image))
 
 
+class Place(str, Enum):
+    """기준 사진에서 자리에 있던 물건이 지금 있는 곳."""
+
+    SAME = "same"  # 기준 사진과 같은 곳
+    OUTSIDE = "outside"  # 칸 바로 옆. 바닥의 가운데가 칸 밖이다
+
+
+def _to_reference(box: tuple, change: Change) -> tuple:
+    """받은 사진의 상자를 기준 사진의 좌표로 옮긴다. 고정 카메라의 작은 흔들림이라 두 모서리만 옮긴다."""
+    if change.warp is None:
+        return box
+    back = cv2.invertAffineTransform(np.asarray(change.warp, float))
+    (x1, y1), (x2, y2) = np.array([[*box[:2], 1], [*box[2:], 1]]) @ back.T
+    return (x1, y1, x2, y2)
+
+
+def _iou(a: tuple, b: tuple) -> float:
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    area = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1])
+    return w * h / (area - w * h)
+
+
+def _touches(box: tuple, zone: Zone) -> bool:
+    """상자와 구역이 화면에서 겹치는가."""
+    x1, y1, x2, y2 = box
+    rect = np.float32([[x1, y1], [x2, y1], [x2, y2], [x1, y2]])
+    hull = cv2.convexHull(np.float32(zone.polygon))
+    return cv2.intersectConvexConvex(rect, hull)[0] > 0
+
+
 class DetectionJudge:
     """지정석 안에 선 물건을 종류별로 세어 등록한 것과 견준다."""
 
@@ -94,7 +127,7 @@ class DetectionJudge:
         self.detector = detector
         self.params = params or DetectParams()
         self.name = f"detect-{detector.name}"
-        self._last: tuple | None = None  # (사진, 지문, 탐지 결과). 한 사진의 구역들이 나눠 쓴다
+        self._last: dict[str, tuple] = {}  # 쓰임(지금, 기준) → (사진, 지문, 탐지 결과). 한 사진의 구역들이 나눠 쓴다
 
     def can_answer(self, zone: Zone) -> bool:
         return zone.expected is not None and kind_of(zone.expected.item) is not None
@@ -127,11 +160,40 @@ class DetectionJudge:
         wrong = (low is not None and n < low) or (high is not None and n > high)
         return Verdict(Value.COUNT_MISMATCH if wrong else Value.NORMAL, None, self._confidence(inside, kind), evidence)
 
-    def _detect(self, image: np.ndarray) -> Sequence[Detection] | None:
+    def place(self, reference: np.ndarray, image: np.ndarray, zone: Zone, change: Change) -> Place | None:
+        """기준 사진에서 자리에 있던 물건이 지금 어디 있는가. 가를 수 없으면 None.
+
+        바닥 기준은 달라진 덩어리만 봐서, 칸 앞에 선 다른 물건이 화면에서 칸을 가린 것과 이 자리의 물건이 넘은 것을
+        가르지 못한다. 등록한 종류의 상자가 기준 사진과 같은 곳에 있는지로 가른다. ref: D-08의 결정 4번, D-09의 결정 2번
+        """
+        kind = kind_of(zone.expected.item) if zone.expected is not None else None
+        before, now = self._detect(reference, "기준"), self._detect(image)
+        if kind is None or before is None or now is None:
+            return None
+        still = Change(True, False, 0.0)  # 기준 사진은 맞출 것이 없다
+        p = self.params
+        before = [d for d in before if d.kind == kind and d.score >= p.min_score]
+        now = [d for d in now if d.kind == kind and d.score >= p.min_score]
+        home = [d for d in before if self._stands_in(d, zone, still)]
+        if not home:
+            return None
+        moved = []
+        for d in now:
+            box = _to_reference(d.box, change)
+            if any(_iou(box, h.box) >= p.same_place_iou for h in home):
+                return Place.SAME
+            if not any(_iou(box, b.box) >= p.same_place_iou for b in before):  # 옆 칸에 그대로 있는 것은 뺀다
+                moved.append((d, box))
+        if any(self._stands_in(d, zone, change) for d, _ in moved):
+            return None  # 자리에 서 있지만 옮겨졌다. 선을 넘었는지는 바닥 기준이 본다
+        return Place.OUTSIDE if any(_touches(box, zone) for _, box in moved) else None
+
+    def _detect(self, image: np.ndarray, use: str = "지금") -> Sequence[Detection] | None:
         mark = hash(image[::31, ::37].tobytes())
-        if self._last is None or self._last[0] is not image or self._last[1] != mark:
-            self._last = (image, mark, self.detector.detect(image))
-        return self._last[2]
+        last = self._last.get(use)
+        if last is None or last[0] is not image or last[1] != mark:
+            last = self._last[use] = (image, mark, self.detector.detect(image))
+        return last[2]
 
     def _stands_in(self, d: Detection, zone: Zone, change: Change) -> bool:
         """물건이 선 자리(아랫변 가운데에서 조금 위)가 구역 안인가."""
