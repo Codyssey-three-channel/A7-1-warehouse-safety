@@ -471,7 +471,7 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
             raise HTTPException(status_code=404, detail="대상 구역 규칙을 찾을 수 없습니다.")
         if req.target_version is not None and rule.version != req.target_version:
             raise HTTPException(status_code=409, detail="대상 규칙 버전이 변경되었습니다(낙관적 락 충돌). 최신본으로 재상신하세요.")
-        for field in ("name", "safety_margin_cm", "boundary_tolerance_cm", "check_interval_sec", "sustained_alert_sec", "cooldown_sec", "allow_auto_resolve", "is_legal_reference", "is_active"):
+        for field in ("name", "safety_margin_cm", "boundary_tolerance_cm", "check_interval_sec", "violation_alert_sec", "sustained_alert_sec", "cooldown_sec", "allow_auto_resolve", "is_legal_reference", "is_active"):
             if field in payload:
                 setattr(rule, field, payload[field])
         rule.version += 1
@@ -609,6 +609,7 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
                     "safety_margin_cm",
                     "boundary_tolerance_cm",
                     "check_interval_sec",
+                    "violation_alert_sec",
                     "sustained_alert_sec",
                     "cooldown_sec",
                     "allow_auto_resolve",

@@ -23,8 +23,8 @@ from app.services.approval_service import evaluate_safe_dsl  # noqa: E402
 from app.services.geometry import (  # noqa: E402
     compute_homography,
     evaluate_absence_qty,
-    evaluate_keep_in_point,
     extract_footpoint_px,
+    judge_against_line,
     point_in_polygon,
     validate_polygon,
 )
@@ -53,10 +53,8 @@ def test_geometry_homography_concave_footpoint_and_qty() -> None:
     # 접지점 우선: 키 큰 박스 윗부분만 나가도 하단 접지점이 내부면 NORMAL
     fp_box = extract_footpoint_px([100, 10, 180, 220])
     assert fp_box == (140.0, 220.0)
-    verdict, dist = evaluate_keep_in_point((50.0, 50.0), [(0, 0), (100, 0), (100, 100), (0, 100)], 20.0, 10.0)
-    assert verdict == "NORMAL" and dist == 50.0
-    verdict_b, _ = evaluate_keep_in_point((105.0, 50.0), [(0, 0), (100, 0), (100, 100), (0, 100)], 20.0, 10.0)
-    assert verdict_b == "BOUNDARY"
+    assert judge_against_line(-50.0, -20.0, 10.0) == "NORMAL"
+    assert judge_against_line(-5.0, 15.0, 10.0) == "BOUNDARY"
 
     # 수량 3 -> 2 -> 0
     assert evaluate_absence_qty(3, 3)["verdict"] == "NORMAL"

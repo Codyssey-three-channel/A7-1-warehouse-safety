@@ -14,7 +14,7 @@
 |---|---|---|
 | 엣지 전송·재전송 | `edge/edge_agent.py` | 원본 24시간 임시 보관 추가 (5.8절) |
 | 결재, 본인 승인 금지 | `backend/app/services/approval_service.py` | 결재 대상을 C2 범위에 맞추기 |
-| cm 보정, 발점 | `backend/app/services/geometry.py` | 아랫변 걸침, 금지 구역 걸침 추가 (A2, A3) |
+| cm 보정, 발점 | `backend/app/services/geometry.py` | 아랫변 걸침, 금지 구역 걸침 추가 (A2, A3). **구현함** |
 | 물체 클릭 등록, 얼굴 블러 | `adapters.py`, `inspection_service.py` | 외부로 나갈 때 블러 기본 켜짐 (B2) |
 | 조회 안전장치 | `backend/app/services/llm_query.py` | 유지. 사업장 제한이 이미 있다 |
 | "사용 중" 만료 | `inspection_service.py`의 `expire_in_use_holds` | 일반 2시간 유지, 중요 구역 30분 추가 (A5) |
@@ -58,7 +58,7 @@
 
 ## 5. 작업 순서
 
-1. A1~A4 판정·알림 규칙
+1. A1~A4 판정·알림 규칙: **임시값으로 구현함**. cho 코드를 옮기지 않고 새로 썼다
 2. 공통 판정기 틀과 세 모델 연결
 3. 재알림, 볼 수 없음, 원본 저장
 4. 직접 찍은 사진으로 비교해 모델 선택

@@ -77,7 +77,7 @@ def print_summary(summary: dict[str, dict]) -> None:
             print(f"    정답 -> 판정: {k}: {n}")
 
 
-def judge(scene: zs.Scene, detections: list[dict]) -> list[str]:
+def judge(scene: zs.Scene, detections: list[dict], priority: bool = False) -> list[str]:
     # 보정 순서(좌상, 우상, 우하, 좌하)와 크기만 맞추면 cm 거리는 좌표 원점과 무관하다
     pts = [scene.project(*p) for p in [(-200, 700), (200, 700), (200, 250), (-200, 250)]]
     matrix, _ = compute_homography(pts, 400.0, 450.0)
@@ -91,13 +91,14 @@ def judge(scene: zs.Scene, detections: list[dict]) -> list[str]:
             safety_margin_cm=z.safety_margin_cm,
             boundary_tolerance_cm=z.boundary_tolerance_cm,
             expected_qty=z.expected_qty,
+            is_priority_safety=priority,
         )["verdict"]
         for z in scene.zones
     ]
 
 
-def _judge_scene(job: tuple[int, float, float]) -> list[tuple[str, str, str]]:
-    seed, jitter, miss = job
+def _judge_scene(job: tuple[int, float, float, bool]) -> list[tuple[str, str, str]]:
+    seed, jitter, miss, priority = job
     scene = zs.random_scene(seed)
     rng = np.random.default_rng(seed + 10_000_000)
     dets = []
@@ -107,7 +108,7 @@ def _judge_scene(job: tuple[int, float, float]) -> list[tuple[str, str, str]]:
         x1, y1, x2, y2 = d["bbox_xyxy"]
         e = rng.normal(0, jitter, 4) * [x2 - x1, y2 - y1, x2 - x1, y2 - y1]
         dets.append({**d, "bbox_xyxy": [x1 + e[0], y1 + e[1], x2 + e[2], y2 + e[3]]})
-    return [(z.rule_type, zs.truth(z, scene.boxes), v) for z, v in zip(scene.zones, judge(scene, dets))]
+    return [(z.rule_type, zs.truth(z, scene.boxes), v) for z, v in zip(scene.zones, judge(scene, dets, priority))]
 
 
 # ---- 게이트 ----
@@ -229,6 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     j.add_argument("--start", type=int, default=0)
     j.add_argument("--box-jitter", type=float, default=0.0, help="박스 변마다 크기 대비 표준편차")
     j.add_argument("--miss-rate", type=float, default=0.0, help="탐지기가 물체를 놓칠 확률")
+    j.add_argument("--priority", action="store_true", help="모든 구역을 중요 구역으로 판정")
     g = sub.add_parser("gate")
     g.add_argument("--sequences", type=int, default=6)
     g.add_argument("--frames", type=int, default=40)
@@ -250,9 +252,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         with ProcessPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) - 1)) as pool:
             if a.cmd == "judge":
-                jobs = [(s, a.box_jitter, a.miss_rate) for s in range(a.start, a.start + a.scenes)]
+                jobs = [(s, a.box_jitter, a.miss_rate, a.priority) for s in range(a.start, a.start + a.scenes)]
                 report = summarize([p for rows in pool.map(_judge_scene, jobs, chunksize=16) for p in rows])
-                print(f"합성 장면 {a.scenes}개, 박스 흔들림 {a.box_jitter:.0%}, 탐지 놓침 {a.miss_rate:.0%}")
+                print(f"{'중요' if a.priority else '일반'} 구역 기준, 합성 장면 {a.scenes}개, 박스 흔들림 {a.box_jitter:.0%}, 탐지 놓침 {a.miss_rate:.0%}")
                 print_summary(report)
             elif a.cmd == "sensitivity":
                 rows = [r for rs in pool.map(_sensitivity, range(a.start, a.start + a.pairs)) for r in rs]

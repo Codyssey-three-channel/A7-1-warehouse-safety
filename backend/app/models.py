@@ -228,8 +228,10 @@ class ZoneRule(Base):
     target_classes_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     safety_margin_cm: Mapped[float] = mapped_column(Float, default=50.0, nullable=False)
     boundary_tolerance_cm: Mapped[float] = mapped_column(Float, default=10.0, nullable=False)
-    check_interval_sec: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
-    sustained_alert_sec: Mapped[int] = mapped_column(Integer, default=1800, nullable=False)
+    check_interval_sec: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    # 일반 구역에서 첫 감지 후 알릴 때까지의 시간. 중요 구역은 PRIORITY_CONFIRM_COUNT를 쓴다
+    violation_alert_sec: Mapped[int] = mapped_column(Integer, default=60, server_default="60", nullable=False)  # 이탈·걸침
+    sustained_alert_sec: Mapped[int] = mapped_column(Integer, default=1800, nullable=False)  # 지정석이 빔·수량 부족
     cooldown_sec: Mapped[int] = mapped_column(Integer, default=600, nullable=False)
     allow_auto_resolve: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     consecutive_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
@@ -237,6 +239,19 @@ class ZoneRule(Base):
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class RuleAlertStreak(Base):
+    """규칙별 연속 관측 기록. 횟수를 채워야 이벤트를 연다 (통합 명세 A1·A4)."""
+
+    __tablename__ = "rule_alert_streaks"
+
+    rule_id: Mapped[str] = mapped_column(String(36), ForeignKey("zone_rules.id"), primary_key=True)
+    site_id: Mapped[str] = mapped_column(String(36), ForeignKey("sites.id"), nullable=False, index=True)
+    counts_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)  # 상태 -> 연속 횟수
+    first_seen_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_inspection_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    last_seen_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class ObjectProfile(Base):

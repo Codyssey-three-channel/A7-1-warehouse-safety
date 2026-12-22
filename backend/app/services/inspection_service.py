@@ -37,8 +37,19 @@ from app.models import (
 )
 from app.services.adapters import DetectionResult, get_detector_adapter, get_storage_adapter, send_notification
 from app.services.approval_service import write_audit
+from app.services.alert_confirm import (
+    LEVEL_ORDER,
+    OPEN_STATUSES,
+    get_streak,
+    is_late,
+    needs_real_detection,
+    observe,
+    required_count,
+    state_of,
+    verdict_of,
+)
 from app.services.change_gate import GateDecision, compare_frames, parse_ignore_rects
-from app.services.geometry import evaluate_zone_detections
+from app.services.geometry import alert_level_for, evaluate_zone_detections
 from app.services.pubsub import broker
 from app.services.scene_renderer import render_overlay, render_warehouse_scene
 
@@ -337,12 +348,20 @@ def ingest_frame_and_evaluate(
         ).all()
     )
     weights_sha256 = _compute_weights_sha256(settings.detector_weights_path)
+    zone_rules = {
+        zone.id: list(db.scalars(select(ZoneRule).where(ZoneRule.zone_id == zone.id, ZoneRule.is_active.is_(True))).all())
+        for zone in zones
+    }
     simulated = hint_detections is not None or recheck_detections is not None or force_ambiguous or recheck_fail
     gate, gate_ref = GateDecision(False, None, "OFF"), None
     if settings.change_gate_mode != "off" and allow_detection_reuse and not simulated:
         gate, gate_ref = _check_change_gate(
             db, camera=camera, zones=zones, image_bytes=image_bytes, captured_at=cap_utc, weights_sha256=weights_sha256
         )
+        if gate.unchanged and any(
+            is_alert_enabled_for_zone(db, z, cap_utc) and needs_real_detection(db, z, zone_rules[z.id]) for z in zones
+        ):
+            gate = GateDecision(False, gate.score, "PENDING_ALERT")
 
     detection_source = "DETECTOR"
     if gate.unchanged and settings.change_gate_mode == "on":
@@ -420,6 +439,7 @@ def ingest_frame_and_evaluate(
     all_overlay_dets: list[dict[str, Any]] = []
     worst_global_verdict = "NORMAL"
     created_event_ids: list[str] = []
+    pending_alerts: list[dict[str, Any]] = []
 
     if recheck_result in ("UNVERIFIABLE", "NEEDS_REVIEW") and zones:
         # 2단계 재확인 실패/모호 -> 절대 NORMAL 치환 금지!
@@ -446,17 +466,12 @@ def ingest_frame_and_evaluate(
             created_event_ids.append(ev.id)
     else:
         for zone in zones:
-            rules = list(
-                db.scalars(
-                    select(ZoneRule).where(ZoneRule.zone_id == zone.id, ZoneRule.is_active.is_(True))
-                ).all()
-            )
             zone_objs = list(
                 db.scalars(
                     select(ObjectProfile).where(ObjectProfile.zone_id == zone.id, ObjectProfile.is_active.is_(True))
                 ).all()
             )
-            for rule in rules:
+            for rule in zone_rules[zone.id]:
                 matched_obj = next((o for o in zone_objs if o.expected_qty and o.model_class_name in (rule.target_classes_json or [])), None)
                 exp_qty = matched_obj.expected_qty if matched_obj else None
                 res = evaluate_zone_detections(
@@ -490,8 +505,22 @@ def ingest_frame_and_evaluate(
                     )
 
                 verdict = res["verdict"]
+                streak = get_streak(db, rule)
+                late = is_late(streak, cap_utc)
+                if not late:
+                    streak, confirmed = observe(
+                        db,
+                        zone=zone,
+                        rule=rule,
+                        streak=streak,
+                        state=None if verdict == "NORMAL" else state_of(verdict, res["absence_subtype"]),
+                        captured_at=cap_utc,
+                        inspection_id=insp.id,
+                        reused=detection_source == "REUSED",
+                    )
                 if verdict == "NORMAL":
-                    _handle_resolved_observation(db, site_id=site_id, zone=zone, rule=rule, captured_at=cap_utc)
+                    if not late:
+                        _handle_resolved_observation(db, site_id=site_id, zone=zone, rule=rule, captured_at=cap_utc)
                     continue
 
                 if worst_global_verdict == "NORMAL" or verdict == "VIOLATION_CANDIDATE":
@@ -499,8 +528,26 @@ def ingest_frame_and_evaluate(
 
                 if not is_alert_enabled_for_zone(db, zone, cap_utc):
                     continue  # 일반 구역 비작업 시간 -> 기록만 저장, 알림 skip (Q21)
+                if late:
+                    continue  # 늦게 도착한 과거 사진 -> 기록만 저장
 
-                title, summary = _format_event_text(zone, rule, matched_obj, verdict, res["absence_subtype"], res["detected_qty"], exp_qty)
+                observed = state_of(verdict, res["absence_subtype"])
+                if confirmed != observed:
+                    pending_alerts.append(
+                        {
+                            "rule_id": rule.id,
+                            "zone_name": zone.name,
+                            "state": observed,
+                            "count": streak.counts_json[observed],
+                            "required": required_count(zone, rule, observed),
+                        }
+                    )
+                if confirmed is None:
+                    continue  # 연속 횟수를 채우기 전 -> 기록만 저장 (A1, A4)
+
+                # 관측은 이탈이어도 횟수를 채운 것이 걸침뿐이면 걸침으로 알린다
+                ev_verdict, ev_subtype = verdict_of(confirmed)
+                title, summary = _format_event_text(zone, rule, matched_obj, ev_verdict, ev_subtype, res["detected_qty"], exp_qty)
                 ev = _open_or_merge_event(
                     db,
                     site_id=site_id,
@@ -508,15 +555,16 @@ def ingest_frame_and_evaluate(
                     rule=rule,
                     obj=matched_obj,
                     insp=insp,
-                    verdict=verdict,
-                    alert_level=res["alert_level"] or "NEEDS_REVIEW",
-                    absence_subtype=res["absence_subtype"],
+                    verdict=ev_verdict,
+                    alert_level=alert_level_for(confirmed, zone.is_priority_safety),
+                    absence_subtype=ev_subtype,
                     detected_qty=res["detected_qty"],
                     expected_qty=exp_qty,
                     title=title,
                     summary=summary,
                     captured_at=cap_utc,
                     calibration_missing=calibration_missing,
+                    note=f"{streak.counts_json[confirmed]}회 연속 관측, 첫 감지 {ensure_utc(streak.first_seen_at).astimezone(KST):%Y-%m-%d %H:%M:%S} KST",
                 )
                 if ev:
                     created_event_ids.append(ev.id)
@@ -559,6 +607,7 @@ def ingest_frame_and_evaluate(
         "recheck_result": recheck_result,
         "calibration_missing": calibration_missing,
         "events_created": created_event_ids,
+        "pending_alerts": pending_alerts,
     }
 
 
@@ -572,7 +621,7 @@ def _format_event_text(
     expected_qty: int | None,
 ) -> tuple[str, str]:
     if verdict == "BOUNDARY":
-        return f"{zone.name} 경계 걸침 감지", "접지점이 안전 마진 경계 근처에 위치합니다(위반 집계 제외, 주의)."
+        return f"{zone.name} 경계 걸침 감지", "발점은 선을 넘지 않았지만 물체 아랫변이 선을 넘었습니다(위반 집계 제외, 주의)."
     if absence_subtype == "LOW_QUANTITY":
         label = obj.label if obj else zone.name
         return f"{label} 수량 감소 ({detected_qty}/{expected_qty})", f"기준 수량 {expected_qty}개 중 {detected_qty}개만 탐지되어 보충 확인이 필요합니다."
@@ -601,12 +650,12 @@ def _open_or_merge_event(
     summary: str,
     captured_at: dt.datetime,
     calibration_missing: bool,
+    note: str | None = None,
 ) -> Event | None:
-    open_statuses = ["ALERT_OPEN", "ACKNOWLEDGED", "IN_PROGRESS", "EVENT_ENDED", "POST_ACTION_PENDING"]
     stmt = select(Event).where(
         Event.site_id == site_id,
         Event.zone_id == zone.id,
-        Event.action_status.in_(open_statuses),
+        Event.action_status.in_(OPEN_STATUSES),
     )
     if rule is not None:
         stmt = stmt.where(Event.rule_id == rule.id)
@@ -625,14 +674,12 @@ def _open_or_merge_event(
         open_ev.detected_qty = detected_qty
         open_ev.expected_qty = expected_qty
         # 주의(LOW_QUANTITY) -> 우선 확인(FULL_ABSENCE) 등 등급 상향 반영
-        order = {"CAUTION": 1, "NEEDS_REVIEW": 2, "PRIORITY": 3}
-        if order.get(alert_level, 0) > order.get(open_ev.alert_level, 0):
+        if LEVEL_ORDER.get(alert_level, 0) > LEVEL_ORDER.get(open_ev.alert_level, 0):
             open_ev.alert_level = alert_level
             open_ev.inspection_verdict = verdict
             open_ev.absence_subtype = absence_subtype
             open_ev.title = title
             open_ev.summary = summary
-            open_ev.is_provisional_alert = alert_level == "PRIORITY"
             _dispatch_notifications(db, open_ev, zone)
             broker.publish(site_id, "event.escalated", {"event_id": open_ev.id, "alert_level": alert_level, "title": title})
         return open_ev
@@ -665,7 +712,6 @@ def _open_or_merge_event(
         inspection_verdict=verdict,
         absence_subtype=absence_subtype,
         action_status="ALERT_OPEN",
-        is_provisional_alert=alert_level == "PRIORITY",
         is_legal_reference=bool(rule.is_legal_reference) if rule else False,
         calibration_missing=calibration_missing,
         detected_qty=detected_qty,
@@ -682,7 +728,7 @@ def _open_or_merge_event(
             event_id=ev.id,
             from_status=None,
             to_status="ALERT_OPEN",
-            note=f"{alert_level} / {verdict}",
+            note=f"{alert_level} / {verdict}" + (f" / {note}" if note else ""),
             changed_at=captured_at,
         )
     )

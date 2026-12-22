@@ -1,6 +1,6 @@
 <div align="center">
 
-# A7-1 · 현장 안전선 CV 점검 시스템
+# A7-1 통합본 · 현장 안전선 CV 점검 시스템
 
 [초기화 후 복구 · Windows 데모 실행 · 데이터 재개](docs/recovery.md)
 
@@ -9,9 +9,9 @@
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](backend/requirements.txt)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)](backend/app/)
 [![React](https://img.shields.io/badge/React%20%2B%20TS-Frontend%201.4.0-61DAFB?logo=react&logoColor=black)](frontend/package.json)
-[![Tests](https://img.shields.io/badge/tests-146%20local-3fb950)](#-검증)
-[![CI](https://github.com/Codyssey-three-channel/A7-1-Kim_giyeop/actions/workflows/ci.yml/badge.svg)](https://github.com/Codyssey-three-channel/A7-1-Kim_giyeop/actions/workflows/ci.yml)
-[![Alembic](https://img.shields.io/badge/Alembic-5%20revisions-58a6ff)](backend/alembic/versions/)
+[![Tests](https://img.shields.io/badge/tests-162%20local-3fb950)](#-검증)
+[![CI](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml/badge.svg)](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml)
+[![Alembic](https://img.shields.io/badge/Alembic-6%20revisions-58a6ff)](backend/alembic/versions/)
 [![LLM%20Gold](https://img.shields.io/badge/LLM%20gold%20set-100%20cases-8957e5)](scripts/bench/llm_gold_v1.jsonl)
 [![Docs](https://img.shields.io/badge/docs-28개-58a6ff)](docs/)
 
@@ -22,6 +22,8 @@
 ---
 
 > **중요 고지:** 본 시스템의 자동 스냅샷 점검은 **법정 안전 점검 및 사람의 현장 확인을 대체하지 않습니다.**
+
+> **통합본의 상태:** [A7-1-Kim_giyeop](https://github.com/Codyssey-three-channel/A7-1-Kim_giyeop)의 커밋 이력을 이어받아 [통합 명세](docs/team_spec_2026-12-22.md)를 구현하는 저장소입니다. 명세의 AI 권장값과 바탕 저장소 선택은 **다음 팀 회의에서 정할 때까지 임시**입니다. cho와 cheol의 코드는 아직 옮기지 않았습니다. 구현한 범위는 [차용 계획의 작업 순서](docs/adoption_plan_2026-12-22.md#5-작업-순서)에 있습니다.
 
 ## 프로젝트 소개
 
@@ -96,9 +98,9 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 
 | 경로 | 규모 | 역할 |
 |---|---|---|
-| `backend/app/` | 24개 `.py` · DB 35개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
-| `backend/alembic/versions/` | 5개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` |
-| `backend/tests/` | 13개 파일 · **105 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
+| `backend/app/` | 25개 `.py` · DB 36개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
+| `backend/alembic/versions/` | 6개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` |
+| `backend/tests/` | 14개 파일 · **121 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
 | `frontend/src/` | 19개 TS/TSX · **13 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
 | `scripts/dataset/` | 파이프라인 + **12 passed** | AI-Hub `510` / Roboflow 매핑·병합·`test` 혼입 검증 |
 | `scripts/training/` | 학습/변환/게이트 + **4 passed** | `train_yolo.py`(`freeze` 지원), `export_onnx.py`, `eval_on_q40.py` |
@@ -119,22 +121,22 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 <td width="25%" align="center">
 
 **자동 검증 테스트**
-### 146 passed
-<sub>Backend 105 · FE 13 · Bench/Data/Train 28</sub>
+### 162 passed
+<sub>Backend 121 · FE 13 · Bench/Data/Train 28</sub>
 
 </td>
 <td width="25%" align="center">
 
 **GitHub Actions CI**
-### [실행 결과 확인](https://github.com/Codyssey-three-channel/A7-1-Kim_giyeop/actions/workflows/ci.yml)
+### [실행 결과 확인](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml)
 <sub>backend · frontend · gitleaks MIT</sub>
 
 </td>
 <td width="25%" align="center">
 
 **DB 마이그레이션**
-### 5 revisions
-<sub>Alembic 0001~0005 · 테이블 35개</sub>
+### 6 revisions
+<sub>Alembic 0001~0006 · 테이블 36개</sub>
 
 </td>
 <td width="25%" align="center">
@@ -155,7 +157,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 
 | 검사 | 명령 | 결과 |
 |---|---|---|
-| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **105 passed** |
+| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **121 passed** |
 | Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **13 passed** · 0 error |
 | Dataset 파이프라인 | `.venv/bin/python -m unittest scripts/dataset/test_dataset_pipeline.py -v` | **12 passed** |
 | 학습 · 승격 게이트 | `.venv/bin/python -m unittest scripts/training/test_training_pipeline.py -v` | **4 passed** |
@@ -172,7 +174,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 ### 로컬 Demo 실행 (AI 가중치 없이 즉시 구동)
 
 ```bash
-# 1) DB 마이그레이션 (Alembic 0005_change_gate head)
+# 1) DB 마이그레이션 (Alembic 0006_alert_confirm head)
 DATABASE_URL="sqlite:///./data/demo.db" .venv/bin/alembic -c backend/alembic.ini upgrade head
 
 # 2) Docker Compose (Demo)

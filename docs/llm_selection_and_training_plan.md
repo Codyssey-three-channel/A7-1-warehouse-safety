@@ -30,7 +30,7 @@
   - `_call_ollama()`가 단순 `"format": "json"` 대신 **엄격 JSON Schema(`QUERY_PLAN_JSON_SCHEMA` / `CONFIG_DRAFT_JSON_SCHEMA`)**를 `format` 필드로 전달해 Ollama 문법 제약 디코딩 강제
   - `"think": false`와 `"options": {"num_ctx": ..., "temperature": 0.0}` 기본 적용
   - `generate_query_plan()`에서 모델이 `{"reject": true, ...}` 반환 시 재시도 없이 즉시 반환 → `validate_and_execute_plan()`에서 정책 차단
-- *(참고: `CONFIG_DRAFT_JSON_SCHEMA`는 현행 `approval_service.py`가 실제 `ZoneRule`에 자동 반영하는 6개 허용 필드에 엄격 매핑되어 있으며, `llm_gold_v1.jsonl`의 `CONFIG_CHANGE` 20건은 향후 확장 필드(`face_blur_enabled`, `evidence_retention_days` 등)까지 포함한 상위 벤치마크 스키마를 검증합니다.)*
+- *(참고: `CONFIG_DRAFT_JSON_SCHEMA`는 현행 `approval_service.py`가 실제 `ZoneRule`에 자동 반영하는 7개 허용 필드에 엄격 매핑되어 있으며, `llm_gold_v1.jsonl`의 `CONFIG_CHANGE` 20건은 향후 확장 필드(`face_blur_enabled`, `evidence_retention_days` 등)까지 포함한 상위 벤치마크 스키마를 검증합니다.)*
 
 ---
 

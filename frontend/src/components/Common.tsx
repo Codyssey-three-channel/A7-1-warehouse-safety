@@ -124,7 +124,6 @@ export function DemoControlBar({ onRan }: { onRan: () => void }) {
   }
   const scenarios = [
     { code: 'UC-01', label: 'UC-01 비상구 막힘', cls: 'bg-red-600 hover:bg-red-700 text-white' },
-    { code: 'UC-02', label: 'UC-02 사람 진입', cls: 'bg-red-600 hover:bg-red-700 text-white' },
     { code: 'UC-03-HAZMAT', label: 'UC-03 위험물 적치', cls: 'bg-red-700 hover:bg-red-800 text-white' },
     { code: 'UC-03-CLEAR', label: '해소 검증(사후대기)', cls: 'bg-purple-600 hover:bg-purple-700 text-white' },
     { code: 'UC-04', label: 'UC-04 소화기 부재', cls: 'bg-orange-600 hover:bg-orange-700 text-white' },
@@ -141,7 +140,8 @@ export function DemoControlBar({ onRan }: { onRan: () => void }) {
     setMsg(null);
     try {
       const res = await apiFetch(`/demo/run/${code}`, { method: 'POST' });
-      setMsg(`[${code}] 실행 완료 → 판정: ${res.verdict || res.observation_status || 'OK'}`);
+      const shots = res.observations > 1 ? ` (${res.observations}회 연속 관측)` : '';
+      setMsg(`[${code}] 실행 완료${shots} → 판정: ${res.verdict || res.observation_status || 'OK'}`);
       onRan();
     } catch (e: any) {
       setMsg(`오류: ${e.message}`);

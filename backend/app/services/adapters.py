@@ -539,7 +539,7 @@ QUERY_PLAN_JSON_SCHEMA: dict[str, Any] = {
     "required": ["reject", "table", "filters", "limit", "summary_ko"],
 }
 
-# approval_service.py (_apply_approved_domain_change) 허용 ZoneRule 6개 필드와 100% 정합
+# approval_service.py (_apply_approved_domain_change) 허용 ZoneRule 7개 필드와 100% 정합
 CONFIG_DRAFT_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -553,6 +553,7 @@ CONFIG_DRAFT_JSON_SCHEMA: dict[str, Any] = {
                 "safety_margin_cm": {"type": "number", "minimum": 0},
                 "boundary_tolerance_cm": {"type": "number", "minimum": 0},
                 "check_interval_sec": {"type": "integer", "minimum": 1},
+                "violation_alert_sec": {"type": "integer", "minimum": 0},
                 "sustained_alert_sec": {"type": "integer", "minimum": 0},
                 "cooldown_sec": {"type": "integer", "minimum": 0},
                 "allow_auto_resolve": {"type": "boolean"},
@@ -703,7 +704,7 @@ class LocalLLMAdapter:
             system_msg = (
                 "Convert Korean zone-rule change requests into a strict JSON draft requiring F-15 approval. "
                 "Never apply changes directly. Allowed proposed_changes keys: safety_margin_cm, "
-                "boundary_tolerance_cm, check_interval_sec, sustained_alert_sec, cooldown_sec, allow_auto_resolve."
+                "boundary_tolerance_cm, check_interval_sec, violation_alert_sec, sustained_alert_sec, cooldown_sec, allow_auto_resolve."
             )
             try:
                 body = self._call_ollama(

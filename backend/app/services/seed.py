@@ -53,6 +53,13 @@ DEFAULT_TEMPLATES = [
 ]
 
 
+def _seed_observations(db: Session, *, first_at: dt.datetime, count: int, key: str, **frame) -> None:
+    for i in range(count):
+        ingest_frame_and_evaluate(
+            db, captured_at=first_at + dt.timedelta(seconds=30 * i), idempotency_key=f"{key}-{i + 1}", **frame
+        )
+
+
 def ensure_demo_seed(db: Session) -> Site:
     existing = db.scalar(select(Site).order_by(Site.created_at.asc()))
     if existing:
@@ -188,8 +195,8 @@ def ensure_demo_seed(db: Session) -> Site:
     db.add(ZoneSchedule(site_id=site.id, zone_id=z_5s.id, day_of_week=6, start_time="00:00", end_time="23:59", mode="RECORD_ONLY"))
 
     # 규칙
-    r_exit = ZoneRule(site_id=site.id, zone_id=z_exit.id, name="비상구 적치/진입 금지", rule_type="KEEP_OUT", target_classes_json=["cardboard_box", "wood_crate", "person", "hand_cart", "jerrycan"], safety_margin_cm=50.0, boundary_tolerance_cm=10.0, check_interval_sec=30, cooldown_sec=0, allow_auto_resolve=False, is_legal_reference=True)
-    r_5s = ZoneRule(site_id=site.id, zone_id=z_5s.id, name="3정5S 정위치 준수", rule_type="KEEP_IN", target_classes_json=["cardboard_box", "wood_crate", "hand_cart"], safety_margin_cm=15.0, boundary_tolerance_cm=35.0, check_interval_sec=300, cooldown_sec=600, allow_auto_resolve=True, is_legal_reference=False)
+    r_exit = ZoneRule(site_id=site.id, zone_id=z_exit.id, name="비상구 적치 금지", rule_type="KEEP_OUT", target_classes_json=["cardboard_box", "wood_crate", "hand_cart", "jerrycan"], safety_margin_cm=50.0, boundary_tolerance_cm=10.0, check_interval_sec=30, cooldown_sec=0, allow_auto_resolve=False, is_legal_reference=True)
+    r_5s = ZoneRule(site_id=site.id, zone_id=z_5s.id, name="3정5S 정위치 준수", rule_type="KEEP_IN", target_classes_json=["cardboard_box", "wood_crate", "hand_cart"], safety_margin_cm=15.0, boundary_tolerance_cm=10.0, check_interval_sec=30, cooldown_sec=600, allow_auto_resolve=True, is_legal_reference=False)
     r_jry = ZoneRule(site_id=site.id, zone_id=z_jry.id, name="말통 기준 수량 감시", rule_type="ABSENCE_WATCH", target_classes_json=["jerrycan"], safety_margin_cm=10.0, boundary_tolerance_cm=15.0, check_interval_sec=30, cooldown_sec=0, allow_auto_resolve=True, is_legal_reference=False)
     r_ext = ZoneRule(site_id=site.id, zone_id=z_ext.id, name="소화기 비치 감시(법정 참고)", rule_type="ABSENCE_WATCH", target_classes_json=["fire_extinguisher"], safety_margin_cm=10.0, boundary_tolerance_cm=15.0, check_interval_sec=30, cooldown_sec=0, allow_auto_resolve=False, is_legal_reference=True)
     db.add_all([r_exit, r_5s, r_jry, r_ext])
@@ -199,7 +206,7 @@ def ensure_demo_seed(db: Session) -> Site:
     db.add_all([
         ObjectProfile(site_id=site.id, zone_id=z_jry.id, label="위험물 말통(20L)", model_class_name="jerrycan", importance="HIGH", expected_qty=3, allowed_absence_sec=1800, geometry_json={"bbox": [175, 410, 557, 545]}, memo="수량 PoC 2종 중 하나 (3→2→0 단계 전환)"),
         ObjectProfile(site_id=site.id, zone_id=z_ext.id, label="분말 소화기(3.3kg)", model_class_name="fire_extinguisher", importance="HIGH", expected_qty=2, allowed_absence_sec=900, geometry_json={"bbox": [835, 398, 1082, 545]}, memo="법정 참고 대상 — 최신 소방법 검증 필요"),
-        ObjectProfile(site_id=site.id, zone_id=z_5s.id, label="포장 박스 적재물", model_class_name="cardboard_box", importance="NORMAL", expected_qty=2, geometry_json={"bbox": [940, 420, 1190, 548]}, memo="황색 구획선 안쪽 정위치 보관"),
+        ObjectProfile(site_id=site.id, zone_id=z_5s.id, label="포장 박스 적재물", model_class_name="cardboard_box", importance="NORMAL", expected_qty=2, geometry_json={"bbox": [985, 420, 1190, 548]}, memo="황색 구획선 안쪽 정위치 보관"),
     ])
 
     # 담당자 복수 지정
@@ -208,29 +215,31 @@ def ensure_demo_seed(db: Session) -> Site:
         db.add(Assignment(site_id=site.id, target_type="ZONE", target_id=z.id, user_id=users["SAFETY_OFFICER"].id, assignment_role="BACKUP"))
         db.add(Assignment(site_id=site.id, target_type="ZONE", target_id=z.id, user_id=users["FIELD_MANAGER"].id, assignment_role="CC"))
 
-    # 초기 시연 이벤트 3건 (실시간 대시보드 즉시 활성화)
+    # 초기 시연 이벤트 (실시간 대시보드 즉시 활성화). 연속 관측을 채워야 알리므로 30초 간격으로 넣는다
     now = utcnow()
     # 1) 비상구 막힘 (UC-01 우선 확인)
-    ingest_frame_and_evaluate(
+    _seed_observations(
         db,
         site_id=site.id,
         camera=cam1,
         image_bytes=render_warehouse_scene("CAM-01 EXIT & 5S", "exit_blocked"),
-        captured_at=now - dt.timedelta(minutes=18),
-        idempotency_key="seed-cam1-uc01",
+        first_at=now - dt.timedelta(minutes=18),
+        count=3,
+        key="seed-cam1-uc01",
         hint_detections=[
             {"class_name": "cardboard_box", "confidence": 0.91, "bbox_xyxy": [500, 360, 670, 515], "mask_polygon": None},
-            {"class_name": "cardboard_box", "confidence": 0.88, "bbox_xyxy": [940, 420, 1060, 540], "mask_polygon": None},
+            {"class_name": "cardboard_box", "confidence": 0.88, "bbox_xyxy": [985, 420, 1075, 540], "mask_polygon": None},
         ],
     )
     # 2) 말통 수량 감소 2/3 (UC-05 주의)
-    ingest_frame_and_evaluate(
+    _seed_observations(
         db,
         site_id=site.id,
         camera=cam2,
         image_bytes=render_warehouse_scene("CAM-02 JERRYCAN & EXT", "qty_2"),
-        captured_at=now - dt.timedelta(minutes=12),
-        idempotency_key="seed-cam2-uc05-low",
+        first_at=now - dt.timedelta(minutes=12),
+        count=2,
+        key="seed-cam2-uc05-low",
         hint_detections=[
             {"class_name": "jerrycan", "confidence": 0.89, "bbox_xyxy": [175, 410, 267, 545], "mask_polygon": None},
             {"class_name": "jerrycan", "confidence": 0.86, "bbox_xyxy": [320, 410, 412, 545], "mask_polygon": None},
@@ -239,13 +248,14 @@ def ensure_demo_seed(db: Session) -> Site:
         ],
     )
     # 3) 소화기 1/2 부재(법정 참고)
-    ingest_frame_and_evaluate(
+    _seed_observations(
         db,
         site_id=site.id,
         camera=cam2,
         image_bytes=render_warehouse_scene("CAM-02 JERRYCAN & EXT", "ext_missing"),
-        captured_at=now - dt.timedelta(minutes=6),
-        idempotency_key="seed-cam2-ext-missing",
+        first_at=now - dt.timedelta(minutes=6),
+        count=2,
+        key="seed-cam2-ext-missing",
         hint_detections=[
             {"class_name": "jerrycan", "confidence": 0.89, "bbox_xyxy": [175, 410, 267, 545], "mask_polygon": None},
             {"class_name": "jerrycan", "confidence": 0.86, "bbox_xyxy": [320, 410, 412, 545], "mask_polygon": None},

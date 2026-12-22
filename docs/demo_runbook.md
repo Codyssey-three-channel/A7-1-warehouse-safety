@@ -53,11 +53,11 @@ docker compose --profile central --profile edge up -d
 
 ## 3. 시연 순서 (`UC-01` ~ `UC-11` 라이브 워크스루)
 
-1. **`UC-01` 비상구 막힘 (`PRIORITY` 잠정 알림 + SSE 푸시)**
+1. **`UC-01` 비상구 막힘 (`PRIORITY` 알림 + SSE 푸시)**
    - `safety@local` 로그인 → 대시보드(`SCR-02`) 상단 **[UC-01 비상구 막힘]** 클릭
+   - 알림은 연속 관측을 채워야 나간다(중요 구역 2회). 버튼은 같은 장면을 알림이 나갈 때까지 이어서 넣어, 30초 간격 관측을 압축해 보여 준다
    - 우하단 SSE 토스트, 우선 확인 카운터 증가, 알림 목록(`SCR-06`) `조치 필요` 탭 노출 확인
-2. **`UC-02` 사람 진입 (`KEEP_OUT`)**
-   - **[UC-02 사람 진입]** 클릭 → 비상구-통로-01 `PRIORITY` 병합/알림 확인
+2. **`UC-02` 사람 진입**: 확장안이라 시연하지 않는다 (통합 명세 B1)
 3. **`UC-03` 현장 해소 → 자동 종결 금지 (`POST_ACTION_PENDING`) & `UC-03-HAZMAT`**
    - **[UC-03 해소(사후대기)]** 클릭 → `PRIORITY` 이벤트가 자동 `RESOLVED` 되지 않고 **`POST_ACTION_PENDING`**(사후 처리 대기) 상태로 유지됨을 확인
    - `UC-03-HAZMAT` (`POST /api/v1/demo/run/UC-03-HAZMAT`): 금지 구역 내 위험물(`jerrycan`) 침범 시나리오 확인

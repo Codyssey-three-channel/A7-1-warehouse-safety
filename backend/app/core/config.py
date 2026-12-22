@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     change_gate_max_reuse_sec: int = 1800  # 변화가 없어도 이 시간이 지나면 다시 탐지
     change_gate_ignore_rects: str = ""  # 화면 시각 자막 등. "x1,y1,x2,y2;..." (0~1 비율)
 
+    # 중요 구역에서 알리기까지의 연속 관측 횟수. 2보다 작게 넣어도 2로 본다 (통합 명세 A4)
+    priority_confirm_count: int = 2
+
     segmenter_backend: str = "mock"  # mock | mobilesam
     segmenter_weights_path: str = ""
     segmenter_idle_unload_sec: int = 60

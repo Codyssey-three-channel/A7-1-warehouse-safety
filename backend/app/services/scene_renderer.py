@@ -72,8 +72,8 @@ def render_warehouse_scene(
         draw.polygon([(870, 320), (1210, 320), (1235, 615), (890, 615)], fill=(108, 114, 122), outline=(248, 206, 54), width=6)
         draw.text((945, 336), "5S ZONE A", fill=(255, 232, 128), font=_font(17))
 
-        # 기본 정위치 박스 & 대차
-        draw.rectangle([940, 420, 1060, 540], fill=(192, 148, 94), outline=(126, 92, 50), width=3)
+        # 기본 정위치 박스 & 대차 (박스는 비상구 안전 거리 50cm 밖)
+        draw.rectangle([985, 420, 1075, 540], fill=(192, 148, 94), outline=(126, 92, 50), width=3)
         draw.rectangle([1085, 445, 1190, 548], fill=(166, 124, 78), outline=(112, 82, 46), width=3)
 
         if scene == "exit_blocked":

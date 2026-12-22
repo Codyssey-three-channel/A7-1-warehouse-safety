@@ -312,7 +312,7 @@ def test_ollama_strict_schema_no_think_and_reject_guard(
     assert blocked["rows"] == []
     assert "차단" in blocked["error"]
 
-    # 3) 설정 초안: CONFIG_DRAFT_JSON_SCHEMA(ZoneRule 6개 허용 필드) 엄격 전달
+    # 3) 설정 초안: CONFIG_DRAFT_JSON_SCHEMA(ZoneRule 7개 허용 필드) 엄격 전달
     captured.clear()
     draft, used_d = llm.generate_config_draft("안전 마진 70cm")
     assert used_d == "ollama:qwen3:4b"
@@ -324,6 +324,7 @@ def test_ollama_strict_schema_no_think_and_reject_guard(
         "safety_margin_cm",
         "boundary_tolerance_cm",
         "check_interval_sec",
+        "violation_alert_sec",
         "sustained_alert_sec",
         "cooldown_sec",
         "allow_auto_resolve",

@@ -221,7 +221,8 @@ def test_weights_sha256_outside_ratio_and_real_face_blur(
             captured_at=utcnow(),
             idempotency_key="wave2:blur-and-sha",
             hint_detections=[
-                {"class_name": "person", "confidence": 0.94, "bbox_xyxy": [500, 260, 620, 520], "mask_polygon": None}
+                {"class_name": "person", "confidence": 0.94, "bbox_xyxy": [500, 260, 620, 520], "mask_polygon": None},
+                {"class_name": "cardboard_box", "confidence": 0.90, "bbox_xyxy": [985, 420, 1075, 540], "mask_polygon": None},
             ],
         )
         db.commit()

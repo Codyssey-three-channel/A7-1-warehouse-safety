@@ -65,7 +65,6 @@ def test_t_insp_03_to_06_uc_01_through_uc_08_end_to_end(demo_client: TestClient)
     sh = get_demo_user_headers(demo_client, "safety@local")
     for code, expected_verdict in [
         ("UC-01", "VIOLATION_CANDIDATE"),
-        ("UC-02", "VIOLATION_CANDIDATE"),
         ("UC-03-CLEAR", "NORMAL"),
         ("UC-04", "ABSENCE_CANDIDATE"),
         ("UC-05-LOW", "ABSENCE_CANDIDATE"),

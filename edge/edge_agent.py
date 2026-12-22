@@ -262,7 +262,7 @@ def capture_rtsp_loop(
     outbox: EdgeOutbox,
     ingest_url: str,
     edge_token: str,
-    interval_sec: float = 5.0,
+    interval_sec: float = 30.0,
     max_frames: int = 0,
     disk_warn_pct: float = 85.0,
 ) -> dict[str, int]:
@@ -278,39 +278,40 @@ def capture_rtsp_loop(
 
     import shutil
 
-    cap = cv2.VideoCapture(rtsp_url)
     captured = 0
     failed_reads = 0
-    try:
-        while max_frames <= 0 or captured < max_frames:
-            usage = shutil.disk_usage(outbox.db_path.parent)
-            used_pct = (usage.used / usage.total) * 100.0 if usage.total else 0.0
-            if used_pct >= disk_warn_pct:
-                print(json.dumps({"level": "WARN", "event": "DISK_USAGE_HIGH", "used_pct": round(used_pct, 1)}))
+    while max_frames <= 0 or captured < max_frames:
+        usage = shutil.disk_usage(outbox.db_path.parent)
+        used_pct = (usage.used / usage.total) * 100.0 if usage.total else 0.0
+        if used_pct >= disk_warn_pct:
+            print(json.dumps({"level": "WARN", "event": "DISK_USAGE_HIGH", "used_pct": round(used_pct, 1)}))
+        # 연결을 연 채로 쉬면 버퍼에 쌓인 지난 프레임을 읽는다. 매번 새로 연결해 지금 화면을 찍고, 끊겨도 다시 붙는다
+        cap = cv2.VideoCapture(rtsp_url)
+        try:
             ok, frame = cap.read()
-            if not ok or frame is None:
-                failed_reads += 1
-                time.sleep(min(interval_sec, 5.0))
-                continue
-            enc_ok, buf = cv2.imencode(".jpg", frame)
-            if not enc_ok:
-                failed_reads += 1
-                continue
-            frame_bytes = buf.tobytes()
-            now = dt.datetime.now(dt.timezone.utc)
-            outbox.enqueue(
-                camera_id=camera_id,
-                captured_at=now,
-                payload={"source": "rtsp", "resolution": f"{frame.shape[1]}x{frame.shape[0]}"},
-                frame_bytes=frame_bytes,
-                priority=0,
-            )
-            captured += 1
-            outbox.flush(ingest_url, edge_token)
-            if max_frames <= 0 or captured < max_frames:
-                time.sleep(interval_sec)
-    finally:
-        cap.release()
+        finally:
+            cap.release()
+        if not ok or frame is None:
+            failed_reads += 1
+            time.sleep(min(interval_sec, 5.0))
+            continue
+        enc_ok, buf = cv2.imencode(".jpg", frame)
+        if not enc_ok:
+            failed_reads += 1
+            continue
+        frame_bytes = buf.tobytes()
+        now = dt.datetime.now(dt.timezone.utc)
+        outbox.enqueue(
+            camera_id=camera_id,
+            captured_at=now,
+            payload={"source": "rtsp", "resolution": f"{frame.shape[1]}x{frame.shape[0]}"},
+            frame_bytes=frame_bytes,
+            priority=0,
+        )
+        captured += 1
+        outbox.flush(ingest_url, edge_token)
+        if max_frames <= 0 or captured < max_frames:
+            time.sleep(interval_sec)
     return {"captured": captured, "failed_reads": failed_reads, "pending": outbox.pending_count()}
 
 
@@ -326,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stream", action="store_true", help="실시간 RTSP 캡처 루프 실행 (opencv 필수)")
     parser.add_argument("--rtsp-url", default=os.environ.get("RTSP_URL", ""))
     parser.add_argument("--camera-id", default=os.environ.get("CAMERA_ID", "CAM-01"))
-    parser.add_argument("--interval-sec", type=float, default=float(os.environ.get("CAPTURE_INTERVAL_SEC", "5.0")))
+    parser.add_argument("--interval-sec", type=float, default=float(os.environ.get("CAPTURE_INTERVAL_SEC", "30")))
     parser.add_argument("--max-frames", type=int, default=0)
     args = parser.parse_args(argv)
 

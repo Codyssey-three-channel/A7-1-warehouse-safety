@@ -77,3 +77,32 @@ def test_t_edge_04_flush_success_and_failure(tmp_path: Path):
         assert len(received) == 2
     finally:
         srv.shutdown()
+
+
+def test_rtsp_loop_reconnects_for_every_shot(tmp_path, monkeypatch):
+    """연결을 연 채로 두면 버퍼의 지난 프레임을 찍는다. 끊긴 뒤에도 다음 촬영에서 다시 연결해야 한다."""
+    import sys
+    import types
+
+    from edge import edge_agent
+
+    opened, released = [], []
+
+    class FakeCapture:
+        def __init__(self, url):
+            opened.append(url)
+
+        def read(self):
+            return (False, None) if len(opened) == 2 else (True, types.SimpleNamespace(shape=(4, 4, 3)))
+
+        def release(self):
+            released.append(1)
+
+    encoded = types.SimpleNamespace(tobytes=lambda: b"jpg")
+    monkeypatch.setitem(sys.modules, "cv2", types.SimpleNamespace(VideoCapture=FakeCapture, imencode=lambda ext, f: (True, encoded)))
+    monkeypatch.setattr(edge_agent.time, "sleep", lambda s: None)
+    monkeypatch.setattr(edge_agent.EdgeOutbox, "flush", lambda self, *a, **k: {})
+    out = edge_agent.capture_rtsp_loop(
+        rtsp_url="rtsp://x", camera_id="c", outbox=edge_agent.EdgeOutbox(tmp_path / "o.db"), ingest_url="u", edge_token="t", max_frames=2
+    )
+    assert (out["captured"], out["failed_reads"], len(opened), len(released)) == (2, 1, 3, 3)
