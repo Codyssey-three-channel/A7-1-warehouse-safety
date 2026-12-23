@@ -1,0 +1,124 @@
+# 역할별로 구현할 명세
+
+[통합 명세](team_spec_2026-12-22.md)의 27개 항목(A1~A14, B1~B9, C1~C4)을 [역할](roles.md)에 맞춰 나눴다. 항목마다 **주담당은 한 명**이다. 2026-12-23의 코드를 기준으로 적었다.
+
+| 상태 | 뜻 |
+|---|---|
+| **됨** | 코드와 자동 시험이 있다. 담당은 고장 나면 고치고, 값이나 규칙을 바꿀 때 책임진다 |
+| **확인 필요** | 코드는 있지만 실제 장비, 서비스, 사진으로 확인하지 못했다 |
+| **구현 필요** | 코드를 새로 쓰거나 고쳐야 한다 |
+| **나중** | 지금은 하지 않기로 했다 |
+
+> cho와 cheol 작성자의 확인은 아직 받지 않았다. 어렵다고 하면 이 문서와 역할 문서를 함께 고친다.
+
+## 1. 먼저 할 일
+
+| 순서 | 할 일 | 명세 | 담당 | 앞서 필요한 것 |
+|---|---|---|---|---|
+| 1 | 평가 사진 촬영 (12/28까지) | A11 | giyeop | 장소 두 곳 |
+| 1 | 클릭하면 실제 사진에서 물체 모양 제안하기 | B8 | giyeop | 없음 |
+| 1 | 실제 GPT로 질문 조회 확인 | C1 | cho | giyeop이 서버에 OpenAI 키를 넣는다 |
+| 1 | RF-DETR 학습과 YOLO26s 비교 | A10 | giyeop | 학습 PC ([순서](rfdetr_comparison.md)) |
+| 2 | 평가 사진의 정답 확인 (12/30까지) | A11 | cho | 찍은 사진 |
+| 3 | 평가 사진으로 모델과 걸침 기준 재기 (1/4까지) | A3, A10 | cheol | 정답표 |
+| 4 | 실제 카메라 연결 | A14 | giyeop | 현장 접속 정보 |
+
+1번 일들은 서로 기다리지 않고 동시에 시작할 수 있다.
+
+## 2. giyeop 작성자
+
+서버, 화면, 배포, 데이터와 학습을 맡는다.
+
+### 앞으로 할 것
+
+| 명세 | 할 일 | 상태 | 끝난 기준 |
+|---|---|---|---|
+| **B8** 물체 등록 | 지금은 모양 제안 모델에 **빈 그림**을 넣어서 실제 물체와 상관없는 모양이 나온다. 운영 서버에는 그 모델(MobileSAM)도 설치되지 않는다. ① 클릭한 점과 함께 사진 번호를 보내 실제 사진으로 계산 ② 네모가 아니라 물체의 윤곽을 돌려줌 ③ 관리자가 점을 끌어 고치는 화면 ④ 서버 이미지에 모델 설치 | **구현 필요** | 실제 사진에서 상자를 누르면 상자 윤곽이 나오고, 고친 모양이 결재 뒤 저장된다 |
+| **A11** 학습 자료 | 평가 사진 촬영. 말통과 소화기 학습 사진 모으기. 나무상자를 점검 대상으로 둘지 결정 | 자료 필요 | 말통이 "점검 불가"가 아니라 개수로 나온다 |
+| **A14** 카메라 입력 | 실제 NVR 연결, 끊겼다가 다시 이어지는지 확인 | 확인 필요 | 실제 카메라 사진이 30초마다 들어오고, 선을 뽑았다 꽂아도 이어진다 |
+| **A7** 알림 채널 | 실제 메일 서버와 메신저로 보내 보기 | 확인 필요 | 구역 담당자가 메일을 받고, 메신저 방에 글자만 온다 |
+| **B2** 얼굴 가리기 | 실제 사진으로 만든 보고서 PDF에서 얼굴이 모두 가려지는지 확인 | 확인 필요 | 사람이 있는 사진 여러 장에서 보이는 얼굴이 없다 |
+| **C3** 다중 사업장 | 두 번째 사업장을 만드는 기능 | 나중 | 두 번째 사업장이 정해지면 시작한다 |
+
+### 이미 된 것
+
+| 명세 | 내용 | 주로 보는 곳 |
+|---|---|---|
+| A2 | 발점과 아랫변으로 위치 판정 | `backend/app/services/geometry.py` |
+| A3 | 걸침은 "주의", 위반 건수에서 제외. 기준값은 cheol이 다시 잰다 | `backend/app/services/geometry.py`, `backend/app/services/inspection_service.py` |
+| A5 | "사용 중" 미리 입력, 일괄 처리, 유효 시간 | `backend/app/api/events_approvals.py`, `frontend/src/pages/AlertPages.tsx` |
+| A6 | 안전 알림 3단계 | `backend/app/services/alert_confirm.py`, `frontend/src/lib/labels.ts` |
+| A9 | "주의"만 자동 종결, 정상 복귀 뒤 사유 입력 대기 | `backend/app/services/inspection_service.py` |
+| A12 | 엣지와 중앙 분리, React, PostgreSQL | `edge/`, `docker-compose*.yml` |
+| A13 | 물체·구역 중요도 등록과 결재 | `backend/app/api/registration.py`, `frontend/src/pages/SectorPages.tsx` |
+| B3 | 사진 30일, 보고서 인용 사진 1년, PDF 3년. 법령 원문은 cho가 확인한다 | `backend/app/services/inspection_service.py`, `backend/app/core/config.py` |
+| B5 | 구역별·물건별 안전 거리, 더 큰 값 적용 | `backend/app/services/geometry.py` |
+| B6 | 바닥 4점과 실제 길이로 cm 환산 | `backend/app/services/geometry.py`, `frontend/src/pages/ZoneEditors.tsx` |
+| C2 | 전자결재, 본인 승인 금지 | `backend/app/services/approval_service.py` |
+| C3 | 로그인, 역할별 권한, 교육 관리 | `backend/app/api/deps.py`, `backend/app/api/reports_admin.py` |
+
+**B1(사람 진입)**은 확장안이라 만들지 않는다. 하기로 하면 giyeop이 맡는다.
+
+## 3. cho 작성자
+
+연속 관측 알림, 질문 조회, 보고서를 맡는다.
+
+### 앞으로 할 것
+
+| 명세 | 할 일 | 상태 | 끝난 기준 |
+|---|---|---|---|
+| **C1** 질문 조회 | 실제 GPT로 질문을 넣어 보고 틀리는 것을 고친다. 밖으로 나가는 내용에 이름, 메모, 조회 결과가 없는지 확인한다 | 확인 필요 | `scripts/bench/llm_gold_v1.jsonl`의 문항을 실제 GPT로 돌린 점수가 문서에 있고, 보낸 내용에 이름이 없다 |
+| **A11** 정답 확인 | 평가 사진의 이탈·정상을 찍은 사람과 따로 판정한다 | 사진을 기다림 | `q40_manifest.py`로 만든 정답표가 완성된다 |
+| **A1·A4** 알림 횟수 | 현장 사진에서 1분, 2회, 30분이 너무 잦거나 늦지 않은지 본다 | 확인 필요 | 하루치 기록에서 헛알림 수를 세고 값을 유지할지 정한다 |
+| **B3** 보관 기간의 근거 | 사진 30일과 유해화학물질 기록 5년의 법령 원문을 국가법령정보센터에서 확인한다 | 확인 필요 | [법령 참고표](legal_reference_table.md)에 조문과 확인한 날짜가 있다 |
+| **B3** 기록 삭제 | 3년(유해화학물질 5년)이 지난 점검·조치 기록을 지우는 기능 | 나중 | 원문 확인 뒤에 만든다. 가장 이른 기록이 2029년에 3년이 된다 |
+
+### 이미 된 것
+
+| 명세 | 내용 | 주로 보는 곳 |
+|---|---|---|
+| A1, A4 | 연속 N회 뒤 알림. 중요 구역은 2회 | `backend/app/services/alert_confirm.py` |
+| A8 | 일·주·월·년 보고서, 구역별 집계, 미결 표시. 공식본의 PDF와 결재 부분은 giyeop이 돕는다 | `backend/app/api/reports_admin.py`, `backend/app/services/pdf_builder.py` |
+| C1 | 읽기 전용 조회, 자기 사업장만, 이름을 별칭으로 바꿔 전송. 가짜 서버로 시험했다 | `backend/app/services/llm_query.py`, `backend/app/services/adapters.py` |
+
+## 4. cheol 작성자
+
+구역 판정기, 재알림, 채점을 맡는다.
+
+### 앞으로 할 것
+
+| 명세 | 할 일 | 상태 | 끝난 기준 |
+|---|---|---|---|
+| **A10** 판정 모델 | 평가 사진으로 YOLO26s, YOLOv8n, 기준 사진 비교 + RF-DETR을 구역 판정까지 비교한다. 신뢰도는 **평가 사진과 다른 사진**으로 맞춘다 | 사진을 기다림 | 같은 사진으로 잰 비교표가 있고, YOLO26s를 유지할지 정한다 |
+| **A3** 걸침 기준 | 합성 장면에서는 걸친 물건의 57%를 이탈로 봤다. 실제 사진으로 다시 재고 값을 제안한다. 코드 변경은 giyeop과 함께 한다 | 사진을 기다림 | 실제 사진으로 잰 표가 [결정 목록 4절](open_questions_2026-12-22.md#4-6번을-재-본-결과)에 있다 |
+| **B7** 수량, **C4** 정품 | 실제 사진에서 개수와 다른 물건을 맞게 보는지 확인한다. 말통은 학습한 뒤에 잰다 | 확인 필요 | 놓침과 헛것 수가 문서에 있다 |
+| **B4** 볼 수 없음 | 실제로 카메라를 가리고 끄면서 10분, 90초에 알림이 오는지 본다 | 확인 필요 | 실제 카메라에서 두 경우 모두 확인한 기록이 있다 |
+| **변화 감지** (명세 밖의 비용 절감) | 지금은 꺼져 있다. 현장 사진으로 `shadow` 상태에서 놓치는 변화가 없는지 잰 뒤 켤지 정한다 | 확인 필요 | 줄어든 탐지 횟수와 놓친 변화 수가 [문서](change_gate_and_zone_accuracy.md)에 있다 |
+
+### 이미 된 것
+
+| 명세 | 내용 | 주로 보는 곳 |
+|---|---|---|
+| A10 | 판정기를 바꿔 끼우는 틀, 기준 사진 비교 | `backend/app/services/zone_inspector.py` |
+| B4 | 중요 구역을 볼 수 없으면 "확인 필요" | `backend/app/services/unseen.py` |
+| B7 | 최소·최대·정해진 수량, 물건마다 따로 셈 | `backend/app/services/geometry.py`, `backend/app/services/zone_inspector.py` |
+| B9 | 30분·5분 재알림, 3회 뒤 상급자 | `backend/app/services/reminders.py` |
+| C4 | 지정석의 다른 종류 물건 | `backend/app/services/zone_inspector.py` |
+
+## 5. 셋이 이어지는 곳
+
+| 넘겨주는 것 | 누가 → 누구에게 | 약속한 형식 |
+|---|---|---|
+| 평가 사진 | giyeop → cho → cheol | [촬영 가이드](q40_test_capture_guide.md)의 정답표 |
+| 학습한 모델 | giyeop → cheol | 모델 파일은 팀 드라이브, 해시와 학습 개수는 `backend/app/model_cards.json` |
+| 구역 판정 결과 | cheol → cho | `backend/app/services/zone_inspector.py`의 `ZoneResult`. 바꿀 때는 먼저 알린다 |
+| 알릴 이벤트 | cho → cheol, giyeop | `backend/app/services/alert_confirm.py`가 횟수를 채운 것만 이벤트가 된다 |
+
+## 6. 명세에 없어서 먼저 정해야 하는 것
+
+| 내용 | 정해지면 맡을 사람 |
+|---|---|
+| 조치한 뒤 나아졌는지, 다시 생겼는지 기록 (cho 저장소의 `follow_up`) | cho |
+| 구역 담당자가 **맡지 않은 구역의 알림도** 처리할 수 있는 것을 막을지 ([역할 4절](roles.md#4-프로그램-안의-역할)) | giyeop |
+
+작업할 때의 브랜치, 커밋, 시험 규칙은 [컨벤션](conventions.md)을 따른다. 끝나면 이 문서의 상태를 고친다.

@@ -75,7 +75,7 @@ cho와 cheol의 코드를 옮기지 않고 규칙만 참고해 새로 썼다.
 | 1 | [남은 결정](open_questions_2026-12-22.md#1-남은-것) 확인 | 팀 | |
 | 1 | 평가 사진 촬영 (12/28까지) | giyeop 작성자 | 장소 두 곳. [촬영 순서](q40_test_capture_guide.md#0-촬영과-정답-확인-순서) |
 | 2 | 정답 확인 (12/30까지) | cho 작성자 | 찍은 사진 |
-| 2 | **Kaggle에서 Roboflow·합성 사진으로 시험 학습** | 정해야 함 | Kaggle 계정, Roboflow 자료의 버전 번호. [안내](kaggle_training_guide.md) |
+| 2 | **Kaggle에서 Roboflow·합성 사진으로 시험 학습** | giyeop 작성자 | Kaggle 계정, Roboflow 자료의 버전 번호. [안내](kaggle_training_guide.md) |
 | 3 | AI-Hub 사진을 넣은 학습 | AI-Hub 승인 계정이 있는 사람 | RTX 3060 Ti PC. **Kaggle에는 올리지 않기로 했다** ([명령](kaggle_training_guide.md#7-ai-hub-사진은-우리-pc에서-학습한다)) |
 | 4 | 모델 세 가지 비교와 선택 | 팀 | 평가 사진, 학습한 모델 |
 | 5 | 현장 카메라 연결, 4점 보정, 알림 없이 병행 점검 | 현장 담당 | 고른 모델, 현장 접속 정보 |
