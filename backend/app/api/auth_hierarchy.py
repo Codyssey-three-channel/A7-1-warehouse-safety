@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import AwareDatetime, BaseModel, Field
@@ -45,6 +45,7 @@ from app.models import (
 )
 from app.services.adapters import get_detector_adapter, get_segmenter_adapter, get_storage_adapter, known_classes
 from app.services.approval_service import create_and_submit_request, write_audit
+from app.services.inspection_service import planned_kinds
 from app.services.geometry import compute_homography, polygon_area, validate_polygon
 
 router = APIRouter()
@@ -200,6 +201,7 @@ def list_facilities(ctx: AuthContext = Depends(get_current_user), db: Session = 
     lines = list(db.scalars(select(Line).where(Line.site_id == ctx.site_id)).all())
     zones = list(db.scalars(select(Zone).where(Zone.site_id == ctx.site_id)).all())
     cams = {c.id: c for c in db.scalars(select(Camera).where(Camera.site_id == ctx.site_id)).all()}
+    planned = planned_kinds(db, ctx.site_id, utcnow())
     out = []
     for f in facs:
         f_lines = []
@@ -211,6 +213,7 @@ def list_facilities(ctx: AuthContext = Depends(get_current_user), db: Session = 
                     "camera_id": z.camera_id,
                     "camera_name": cams[z.camera_id].name if z.camera_id in cams else "",
                     "is_priority_safety": z.is_priority_safety,
+                    "planned": planned.get(z.id),
                     "is_active": z.is_active,
                     "version": z.version,
                 }
@@ -348,13 +351,14 @@ def get_zone_detail(zone_id: str, ctx: AuthContext = Depends(get_current_user), 
 
 
 class PlannedUseBody(BaseModel):
+    kind: Literal["IN_USE", "UNDER_REPAIR"] = "IN_USE"
     target: str = Field(min_length=1, max_length=120)
     starts_at: AwareDatetime
     ends_at: AwareDatetime
 
 
 def _planned_use_out(p: PlannedUse) -> dict[str, Any]:
-    return {"id": p.id, "target": p.target, "starts_at": ensure_utc(p.starts_at).isoformat(), "ends_at": ensure_utc(p.ends_at).isoformat()}
+    return {"id": p.id, "kind": p.kind, "target": p.target, "starts_at": ensure_utc(p.starts_at).isoformat(), "ends_at": ensure_utc(p.ends_at).isoformat()}
 
 
 @router.get("/zones/{zone_id}/planned-uses")
@@ -374,7 +378,7 @@ def add_planned_use(
     ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """미리 입력하는 '사용 중' (통합 명세 A5). 이 시간에는 일반 구역의 알림을 내지 않는다."""
+    """미리 입력하는 '사용 중'과 '고장 수리 중' (통합 명세 A5). 이 시간에는 일반 구역의 알림을 내지 않는다."""
     zone = db.scalar(select(Zone).where(Zone.id == zone_id, Zone.site_id == ctx.site_id))
     if not zone:
         raise HTTPException(status_code=404, detail="구역을 찾을 수 없습니다.")
@@ -382,10 +386,13 @@ def add_planned_use(
         raise HTTPException(status_code=422, detail="중요 구역은 사용 중을 미리 입력할 수 없습니다. 알림이 온 뒤 건별로 처리하세요.")
     if body.ends_at <= body.starts_at or body.ends_at <= utcnow():
         raise HTTPException(status_code=422, detail="종료 시각은 시작 시각과 지금보다 뒤여야 합니다.")
-    if body.ends_at - body.starts_at > dt.timedelta(hours=24):
-        raise HTTPException(status_code=422, detail="한 번에 최대 24시간까지 입력할 수 있습니다.")
+    days = get_settings().repair_max_days
+    if body.kind == "UNDER_REPAIR" and body.ends_at - body.starts_at > dt.timedelta(days=days):
+        raise HTTPException(status_code=422, detail=f"고장 수리 중은 한 번에 최대 {days}일까지 입력할 수 있습니다.")
+    if body.kind == "IN_USE" and body.ends_at - body.starts_at > dt.timedelta(hours=24):
+        raise HTTPException(status_code=422, detail="사용 중은 한 번에 최대 24시간까지 입력할 수 있습니다. 며칠 걸리는 수리는 '고장 수리 중'으로 입력하세요.")
     use = PlannedUse(
-        site_id=ctx.site_id, zone_id=zone_id, target=body.target, created_by=ctx.user.id,
+        site_id=ctx.site_id, zone_id=zone_id, kind=body.kind, target=body.target, created_by=ctx.user.id,
         starts_at=body.starts_at.astimezone(dt.timezone.utc), ends_at=body.ends_at.astimezone(dt.timezone.utc),
     )
     db.add(use)

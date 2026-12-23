@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core import config as cfg_mod
-from app.models import AuditLog, GlossaryTerm, Zone
+from app.models import AuditLog, Event, GlossaryTerm, Zone
 from app.services import adapters, glossary
 from app.services.adapters import LocalLLMAdapter
 from tests.conftest import get_demo_user_headers
@@ -168,3 +168,24 @@ def test_other_site_terms_are_not_used(api, db):  # noqa: F811
     other = glossary.find_terms(db, "other-site", zone.name, glossary.get_embedder(), str)
     _add(api, "뒷문", "뜻")
     assert other == [] == glossary.find_terms(db, "other-site", "뒷문", glossary.get_embedder(), str)
+
+
+def test_same_object_by_another_name(api, db):  # noqa: F811
+    events = list(db.scalars(select(Event)))
+    for e in events:
+        e.object_classes = ""
+    events[0].object_classes = ",cardboard_box,hand_cart,"
+    db.commit()
+    api.plan = {**api.plan, "filters": {"object_class": "hand_cart"}}
+    r = api.ask("끌차 알림 보여줘").json()
+    assert r["valid"] and [x["id"] for x in r["rows"]] == [events[0].id]
+    assert "끌차" in _system(api) and "자키" in _system(api)
+
+    # LLM이 아는 이름을 모른다고 해도 물건 조건을 잃지 않는다
+    api.plan = {**api.plan, "filters": {}, "unknown_terms": ["핸드 카트"]}
+    r = api.ask("핸드 카트 알림 보여줘").json()
+    assert r["valid"] and r["applied_plan"]["filters"] == {"object_class": "hand_cart"} and r["unknown_terms"] == []
+
+    api.plan = {**api.plan, "filters": {"object_class": "%"}, "unknown_terms": []}
+    assert not api.ask("알림").json()["valid"]
+    assert ["대차", "끌차"] == next(n for n in api.client.get(URL, headers=_headers(api)).json()["builtin"] if n[0] == "대차")[:2]

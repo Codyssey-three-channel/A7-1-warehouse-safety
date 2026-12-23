@@ -84,6 +84,9 @@ export default function Layout() {
             setToast(`[실시간] ${parsed.data?.title || '안전 알림 갱신'}`);
             setTimeout(() => setToast(null), 5000);
             refreshBadges();
+          } else if (parsed.type === 'event.reminded') {
+            setToast(`[다시 알림] ${parsed.data?.title || '처리되지 않은 알림'}`);
+            setTimeout(() => setToast(null), 5000);
           } else if (parsed.type === 'glossary.missing') {
             setToast(`사전에 없는 말: ${parsed.data?.terms?.join(', ')}. 질문 조회 화면에서 뜻을 추가해 주세요`);
             setTimeout(() => setToast(null), 5000);
@@ -257,7 +260,7 @@ export default function Layout() {
 
         <footer className="no-print bg-slate-50 border-t border-slate-200 px-5 py-2 text-[11px] text-slate-500 flex justify-between">
           <span>※ 본 시스템의 자동 스냅샷 점검은 법정 안전 점검 및 사람의 현장 확인을 대체하지 않습니다.</span>
-          <span>알림 사진 30일, 보고서에 인용한 사진 최대 1년, 보고서 PDF 3년 보관</span>
+          <span>알림 사진 30일, 보고서에 인용한 사진 최대 1년(사업장 방침), 보고서 PDF 3년 보관</span>
         </footer>
       </div>
     </div>

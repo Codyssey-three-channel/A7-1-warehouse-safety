@@ -61,6 +61,9 @@ def demo_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
     monkeypatch.setenv("LOCAL_STORAGE_DIR", str(storage_dir))
     monkeypatch.setenv("EDGE_API_TOKEN", "test-edge-token-demo")
+    # 개발자의 .env에 진짜 키가 있어도 테스트가 밖으로 나가지 않는다
+    for key, value in {"LLM_BACKEND": "mock", "LLM_API_KEY": "", "LLM_API_HEADERS": "", "EMBEDDING_BACKEND": "ngram"}.items():
+        monkeypatch.setenv(key, value)
     cfg_mod.get_settings.cache_clear()
     db_mod.reconfigure_database(f"sqlite:///{db_file}")
     app = create_app()

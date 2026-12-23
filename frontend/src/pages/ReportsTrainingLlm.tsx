@@ -187,7 +187,7 @@ export function ReportsPage() {
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <h2 className="text-sm font-bold text-slate-800 mb-2">미결 {data.open_events}건</h2>
+            <h2 className="text-sm font-bold text-slate-800 mb-2">기간이 끝날 때 처리되지 않은 알림 {data.open_events}건</h2>
             <div className="space-y-1 text-xs">
               {(data.open_cases || []).map((c: any) => (
                 <div key={c.id} className="flex flex-wrap items-center gap-2">
@@ -195,6 +195,7 @@ export function ReportsPage() {
                   <Link to={`/alerts/${c.id}`} className="font-medium text-slate-800 hover:underline">{c.title}</Link>
                   <StatusBadge status={c.action_status} />
                   <span className="text-slate-500">{formatKST(c.opened_at)}</span>
+                  {c.remind_count > 0 && <span className="text-orange-700">재알림 {c.remind_count}회</span>}
                 </div>
               ))}
               {data.open_events > (data.open_cases || []).length && <div className="text-slate-500">오래된 {data.open_cases.length}건만 표시합니다.</div>}
@@ -346,7 +347,7 @@ function TermForm({ term, saveLabel, onSaved }: { term?: string; saveLabel: stri
 }
 
 function GlossaryPanel({ version }: { version: number }) {
-  const [data, setData] = useState<{ terms: any[]; gaps: any[] }>({ terms: [], gaps: [] });
+  const [data, setData] = useState<{ terms: any[]; gaps: any[]; builtin?: string[][] }>({ terms: [], gaps: [] });
   const [error, setError] = useState<string | null>(null);
 
   function load() {
@@ -382,6 +383,12 @@ function GlossaryPanel({ version }: { version: number }) {
         </div>
       )}
       <TermForm saveLabel="추가" onSaved={load} />
+      {data.builtin && (
+        <details className="text-slate-600">
+          <summary className="cursor-pointer">미리 넣어 둔 물건 이름 (등록하지 않아도 알아듣습니다)</summary>
+          {data.builtin.map((names) => <div key={names[0]} className="pt-1">{names[0]} = {names.slice(1).join(', ')}</div>)}
+        </details>
+      )}
       {data.terms.length === 0 ? (
         <p className="text-slate-500">아직 추가한 말이 없습니다.</p>
       ) : (

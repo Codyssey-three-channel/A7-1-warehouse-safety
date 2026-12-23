@@ -93,11 +93,12 @@ def _build_reportlab_korean_pdf(
         f"총 이벤트: {summary.get('total_events', 0)}건 | 잠정 알림: {summary.get('provisional_alerts', 0)}건 | 확정 위반: {summary.get('confirmed_violations', 0)}건",
         f"종결 건수: {summary.get('closed_events', 0)}건 | 종결률(%): {summary.get('closure_rate_pct')}",
         f"미결 건수: {summary.get('open_events', 0)}건",
-        *[f"  - {c['opened_at'][:10]} {c['title'][:40]}" for c in summary.get("open_cases", [])[:10]],
+        *[f"  - {c['opened_at'][:10]} {c['title'][:40]} (재알림 {c.get('remind_count', 0)}회)" for c in summary.get("open_cases", [])[:10]],
+        *([f"  - 그 밖에 {summary['open_events'] - 10}건"] if summary.get("open_events", 0) > 10 else []),
         f"평균 확인(분): {summary.get('avg_ack_minutes')} | 평균 종결(분): {summary.get('avg_resolve_minutes')}",
         "--------------------------------------------------------------------",
         "면책 고지: 본 자동 CV 스냅샷 점검 결과는 법정 안전 점검 및 사람의 현장 확인을 대체하지 않습니다.",
-        f"보관 안내: 이 PDF는 승인한 날부터 {get_settings().report_pdf_retention_days // 365}년, 인용한 사진 파일은 최대 1년 동안 서버에 보관합니다.",
+        f"보관 안내: 이 PDF는 승인한 날부터 {get_settings().report_pdf_retention_days // 365}년, 인용한 사진 파일은 사업장 방침에 따라 최대 1년 동안 서버에 보관합니다.",
     ]
     for row in rows:
         c.drawString(40, y, row)

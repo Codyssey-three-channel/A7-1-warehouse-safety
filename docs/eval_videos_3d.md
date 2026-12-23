@@ -52,6 +52,8 @@ FACE_BLUR_ENABLED=true DATABASE_URL=sqlite:///./data/virtual_videos.db LOCAL_STO
 PYTHONPATH=backend .venv/bin/uvicorn app.main:app --port 8000
 ```
 
+질문 조회까지 시연하려면 먼저 `.env`에 LLM 주소와 키를 적는다([LLM 연결](llm_connection.md)). 위 명령은 저장소 폴더의 `.env`를 함께 읽는다.
+
 **2번: 화면**
 
 ```bash

@@ -2,7 +2,7 @@ import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, formatKST, getSavedUser } from '../lib/api';
 import { useLiveReload } from '../lib/live';
-import { className, DAYS, OBJECT_CLASSES, ROLES, RULE_TYPES } from '../lib/labels';
+import { className, DAYS, OBJECT_CLASSES, PLANNED, ROLES, RULE_TYPES } from '../lib/labels';
 import { AuthImage } from '../components/Common';
 import PointPicker, { addPoint, Point } from '../components/PointPicker';
 import { AssignmentEditor, CameraCreateForm, ObjectEditor, RuleEditor, ScheduleEditor, useObjectFields, ZoneEditor } from './ZoneEditors';
@@ -195,7 +195,7 @@ export function SectorDetailPage() {
 
 function PlannedUseCard({ zoneId, onMessage }: { zoneId: string; onMessage: (m: string) => void }) {
   const [uses, setUses] = useState<any[]>([]);
-  const [form, setForm] = useState({ target: '', starts_at: '', ends_at: '' });
+  const [form, setForm] = useState({ kind: 'IN_USE', target: '', starts_at: '', ends_at: '' });
 
   async function load() {
     setUses(await apiFetch<any[]>(`/zones/${zoneId}/planned-uses`));
@@ -210,9 +210,9 @@ function PlannedUseCard({ zoneId, onMessage }: { zoneId: string; onMessage: (m: 
     try {
       await apiFetch(`/zones/${zoneId}/planned-uses`, {
         method: 'POST',
-        body: JSON.stringify({ target: form.target, starts_at: new Date(form.starts_at).toISOString(), ends_at: new Date(form.ends_at).toISOString() }),
+        body: JSON.stringify({ kind: form.kind, target: form.target, starts_at: new Date(form.starts_at).toISOString(), ends_at: new Date(form.ends_at).toISOString() }),
       });
-      setForm({ target: '', starts_at: '', ends_at: '' });
+      setForm({ kind: 'IN_USE', target: '', starts_at: '', ends_at: '' });
       load();
     } catch (err: any) {
       onMessage(`오류: ${err.message}`);
@@ -231,15 +231,16 @@ function PlannedUseCard({ zoneId, onMessage }: { zoneId: string; onMessage: (m: 
   const input = 'w-full rounded border border-slate-300 px-2 py-1 mt-0.5';
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm text-xs space-y-2">
-      <h2 className="text-sm font-bold text-slate-800">사용 시간 미리 입력</h2>
-      <p className="text-slate-500">이 시간에는 알리지 않고 점검 기록만 남깁니다.</p>
+      <h2 className="text-sm font-bold text-slate-800">사용 중 · 고장 수리 중 미리 입력</h2>
+      <p className="text-slate-500">이 시간에는 알리지 않고 점검 기록만 남깁니다. 며칠 걸리면 고장 수리 중으로 입력하세요.</p>
       {uses.map((u) => (
         <div key={u.id} className="flex items-center justify-between border-t border-slate-100 pt-1.5">
-          <span>{u.target} · {formatKST(u.starts_at)} ~ {formatKST(u.ends_at)}</span>
-          <button onClick={() => cancel(u.id)} className="text-red-600 hover:underline">취소</button>
+          <span><strong>{PLANNED[u.kind]}</strong> · {u.target} · {formatKST(u.starts_at)} ~ {formatKST(u.ends_at)}</span>
+          <button onClick={() => cancel(u.id)} className="ml-2 shrink-0 text-red-600 hover:underline">취소</button>
         </div>
       ))}
       <form onSubmit={add} className="space-y-1.5">
+        <label className="block">상태<select className={input} value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>{Object.entries(PLANNED).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label className="block">대상<input required className={input} value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} placeholder="예: 대차 2대" /></label>
         <label className="block">시작<input required type="datetime-local" className={input} value={form.starts_at} onChange={(e) => setForm({ ...form, starts_at: e.target.value })} /></label>
         <label className="block">종료<input required type="datetime-local" className={input} value={form.ends_at} onChange={(e) => setForm({ ...form, ends_at: e.target.value })} /></label>

@@ -64,6 +64,8 @@ class Settings(BaseSettings):
 
     obscured_alert_sec: int = 600  # 가려짐·어두움이 이만큼 이어지면 중요 구역을 알린다 (B4)
     priority_in_use_max_min: int = 30  # 중요 구역의 "사용 중" 최대 시간 (A5)
+    repair_max_days: int = 7  # "고장 수리 중"을 한 번에 넣을 수 있는 기간. 팀이 정하지 않은 임시값 (A5)
+    remind_max_count: int = 3  # "우선 확인"이 아닌 알림을 다시 알리는 횟수. 그 뒤에는 세기만 한다 (B9)
 
     segmenter_backend: str = "mock"  # mock | mobilesam
     segmenter_weights_path: str = ""
@@ -74,6 +76,7 @@ class Settings(BaseSettings):
     llm_api_base_url: str = ""  # 예: https://<제공자>/v1
     llm_api_key: str = ""
     llm_api_model: str = ""
+    llm_api_headers: str = ""  # 제공자가 따로 요구하는 헤더. JSON
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen3:4b"
     ollama_keep_alive: str = "2m"

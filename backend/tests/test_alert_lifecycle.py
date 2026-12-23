@@ -52,19 +52,61 @@ def test_priority_is_reminded_every_5_minutes_and_escalated_after_third(db):  # 
     assert managers and managers <= got
 
 
-def test_general_is_reminded_every_30_minutes_and_not_escalated(db):  # noqa: F811
+def test_general_alerts_three_times_then_only_counts(db):  # noqa: F811
     rig, ev = alerted(db)
     ev.last_notified_at = ev.opened_at
+    first = sent(db, ev)
     base = later(ev, 0)
     for minute in range(0, 241, 10):
         run_reminders(db, rig.zone.site_id, base + dt.timedelta(minutes=minute))
+    db.flush()
     assert (ev.alert_level, ev.remind_count, ev.escalated_at) == ("NEEDS_REVIEW", 8, None)
+    assert sent(db, ev) - first == 3
+
+
+def test_priority_keeps_alerting_until_someone_confirms(db):  # noqa: F811
+    rig, ev = alerted(db, priority=True)
+    ev.last_notified_at = ev.opened_at
+    first = sent(db, ev)
+    for minute in range(5, 101, 5):
+        run_reminders(db, rig.zone.site_id, later(ev, minute))
+    db.flush()
+    assert ev.remind_count == 20 and sent(db, ev) - first == 20
+
+
+def test_planned_time_pauses_reminders_of_an_open_alert(db):  # noqa: F811
+    rig, ev = alerted(db)
+    ev.last_notified_at = ev.opened_at
+    db.add(PlannedUse(site_id=rig.zone.site_id, zone_id=rig.zone.id, kind="UNDER_REPAIR", target="대차", starts_at=ev.opened_at, ends_at=later(ev, 24 * 60), created_by=db.scalar(select(User.id))))
+    db.flush()
+    run_reminders(db, rig.zone.site_id, later(ev, 60))
+    assert ev.remind_count == 0
+    run_reminders(db, rig.zone.site_id, later(ev, 24 * 60 + 1))
+    assert ev.remind_count == 1
+
+
+def test_everyone_can_see_who_handled_the_alert(db, demo_client):  # noqa: F811
+    _, ev = alerted(db)
+    db.commit()
+    seen_by = get_demo_user_headers(demo_client, "admin@local")
+
+    def handled():
+        rows = {e["id"]: e for e in demo_client.get("/api/v1/events?tab=all", headers=seen_by).json()}
+        assert demo_client.get(f"/api/v1/events/{ev.id}", headers=seen_by).json()["event"]["handled"] == rows[ev.id]["handled"]
+        return rows[ev.id]["handled"]
+
+    assert handled() is None
+    demo_client.post(f"/api/v1/events/{ev.id}/ack", headers=get_demo_user_headers(demo_client, "assignee@local"))
+    assert handled()["by"].startswith("김구역")
+    demo_client.post(f"/api/v1/events/{ev.id}/resolve", headers=get_demo_user_headers(demo_client, "safety@local"), json={"note": "치움"})
+    assert handled()["by"].startswith("박안전")
 
 
 @pytest.mark.parametrize("status", ["ACKNOWLEDGED", "IN_PROGRESS", "POST_ACTION_PENDING", "RESOLVED"])
 def test_handled_event_is_not_reminded(db, status):  # noqa: F811
     rig, ev = alerted(db, priority=True)
-    ev.action_status = status
+    ev.action_status, ev.last_notified_at = status, ev.opened_at
+    db.flush()
     run_reminders(db, rig.zone.site_id, later(ev, 60))
     assert ev.remind_count == 0
 
@@ -73,6 +115,8 @@ def test_disabled_policy_stops_reminders(db):  # noqa: F811
     rig, ev = alerted(db, priority=True)
     for p in db.scalars(select(NotificationPolicy).where(NotificationPolicy.alert_level == "PRIORITY")):
         p.is_enabled = False
+    ev.last_notified_at = ev.opened_at
+    db.flush()
     run_reminders(db, rig.zone.site_id, later(ev, 60))
     assert ev.remind_count == 0
 
@@ -203,6 +247,11 @@ def test_planned_use_api_rules(db, demo_client):  # noqa: F811
     assert len(demo_client.get(url.format(zones[False]), headers=headers).json()) == 1
     assert demo_client.delete(f"{url.format(zones[False])}/{use.json()['id']}", headers=headers).status_code == 200
     assert demo_client.get(url.format(zones[False]), headers=headers).json() == []
+    for days, status in ((3, 201), (8, 422)):  # 고장 수리 중은 며칠까지 된다
+        repair = {**ok, "kind": "UNDER_REPAIR", "ends_at": (now + dt.timedelta(days=days)).isoformat()}
+        assert demo_client.post(url.format(zones[False]), headers=headers, json=repair).status_code == status
+    shown = {z["id"]: z["planned"] for f in demo_client.get("/api/v1/facilities", headers=headers).json() for ln in f["lines"] for z in ln["zones"]}
+    assert shown[zones[False]] == "UNDER_REPAIR" and shown[zones[True]] is None
 
 
 # ---- B7 수량, C4 다른 물건 ----
@@ -266,3 +315,34 @@ def test_retention_deletes_cited_after_a_year_but_never_reference(db):  # noqa: 
     db.flush()
     run_retention_sweep(db, site_id=site_id)
     assert {n for n, a in assets.items() if a.deleted_at} == {"old", "cited_old"}
+
+
+def test_alert_remembers_which_object_caused_it(db):  # noqa: F811
+    rig = Rig(db)
+    for _ in range(3):
+        rig.shoot(OUT, INSIDE)
+    assert [e.object_classes for e in rig.events()] == [",cardboard_box,"]
+    other = Rig(db, check_other_items=True)
+    for _ in range(3):
+        other.shoot(INSIDE, cls="jerrycan")
+    assert [e.object_classes for e in other.events()] == [",jerrycan,"]
+
+
+def test_old_demo_db_gets_new_columns(tmp_path):
+    from sqlalchemy import inspect, text
+
+    from app.core import database as db_mod
+
+    before = str(db_mod.engine.url)
+    db_mod.reconfigure_database(f"sqlite:///{tmp_path}/old.db")
+    try:
+        db_mod.init_db()
+        with db_mod.engine.begin() as conn:
+            conn.execute(text("DROP VIEW v_llm_events"))
+            conn.execute(text("ALTER TABLE events DROP COLUMN object_classes"))
+            conn.execute(text("ALTER TABLE planned_uses DROP COLUMN kind"))
+        db_mod.init_db()
+        assert "object_classes" in {c["name"] for c in inspect(db_mod.engine).get_columns("v_llm_events")}
+        assert "kind" in {c["name"] for c in inspect(db_mod.engine).get_columns("planned_uses")}
+    finally:
+        db_mod.reconfigure_database(before)

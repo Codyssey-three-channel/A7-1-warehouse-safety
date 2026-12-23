@@ -264,6 +264,7 @@ def evaluate_zone_detections(
     alert_level: str | None = None
 
     other_items: list[str] = []
+    offenders: list[str] = []
     for det in detections:
         cls_name = str(det.get("class_name", "")).strip().lower()
         is_target = not target_set or cls_name in target_set or (rule_type == "KEEP_OUT" and cls_name == UNKNOWN_OBJECT)
@@ -317,6 +318,8 @@ def evaluate_zone_detections(
                 inset = margin if is_priority_safety else 0.0
                 foot_depth, edge_depth = inset - d["margin_distance_cm"], inset - edge_min
             v = judge_against_line(foot_depth, edge_depth, boundary_tolerance_cm, is_priority_safety=is_priority_safety)
+            if v != "NORMAL":
+                offenders.append(name)
             if v == "VIOLATION_CANDIDATE" or (v == "BOUNDARY" and worst_verdict == "NORMAL"):
                 worst_verdict = v
                 alert_level = alert_level_for(v, is_priority_safety)
@@ -340,6 +343,7 @@ def evaluate_zone_detections(
         "alert_level": alert_level,
         "detected_qty": qty_in_zone if rule_type == "ABSENCE_WATCH" else len(matched),
         "other_items": other_items,
+        "offenders": offenders,
         "expected_qty": expected_qty,
         "calibration_missing": calibration_missing,
         "matched_detections": matched,

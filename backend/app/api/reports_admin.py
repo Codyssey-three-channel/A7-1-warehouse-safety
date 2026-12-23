@@ -363,6 +363,7 @@ def llm_query(
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     plan = aliases.restore(plan)
+    glossary.use_object_names(plan)
     if dates := glossary.date_words(plan):
         plan["summary_ko"] = f"{plan.get('summary_ko', '')} (날짜 조건은 적용하지 못함: {', '.join(dates)})".strip()
     unknown = [] if plan.get("reject") is True else glossary.record_unknown(db, ctx.site_id, body.prompt, plan.get("unknown_terms"))
@@ -398,6 +399,7 @@ def list_glossary(ctx: AuthContext = Depends(get_current_user), db: Session = De
     terms = db.scalars(select(GlossaryTerm).where(GlossaryTerm.site_id == ctx.site_id).order_by(GlossaryTerm.term))
     gaps = db.scalars(select(GlossaryGap).where(GlossaryGap.site_id == ctx.site_id, GlossaryGap.status == "OPEN").order_by(GlossaryGap.last_asked_at.desc()))
     return {
+        "builtin": [list(names) for names in glossary.OBJECT_NAMES.values() if len(names) > 1],
         "terms": [{"id": t.id, "term": t.term, "meaning": t.meaning} for t in terms],
         "gaps": [{"id": g.id, "term": g.term, "question": g.question, "asked_count": g.asked_count} for g in gaps],
     }
@@ -546,7 +548,7 @@ def get_settings_all(ctx: AuthContext = Depends(get_current_user), db: Session =
     s = get_settings()
     return {
         "일반 증거 사진 보관": f"{s.evidence_retention_days}일",
-        "보고서에 쓴 사진, 미결 건의 가린 사진 보관": f"최대 {s.pinned_evidence_retention_days}일",
+        "보고서에 쓴 사진, 미결 건의 가린 사진 보관": f"최대 {s.pinned_evidence_retention_days}일 (사업장 방침)",
         "보고서 PDF 보관": f"승인한 날부터 {s.report_pdf_retention_days}일",
         "처음 감지한 사진 보관": f"{s.first_detection_retention_hours}시간",
         "평소 사진 보관": f"{s.routine_photo_retention_min}분",
@@ -554,6 +556,8 @@ def get_settings_all(ctx: AuthContext = Depends(get_current_user), db: Session =
         "중요 구역 알림까지의 연속 감지": f"{max(2, s.priority_confirm_count)}회",
         "중요 구역이 가려졌을 때 알림": f"{s.obscured_alert_sec // 60}분 뒤",
         "중요 구역 '사용 중' 최대 시간": f"{s.priority_in_use_max_min}분",
+        "'고장 수리 중' 최대 기간": f"{s.repair_max_days}일 (임시)",
+        "'우선 확인'이 아닌 알림의 재알림": f"{s.remind_max_count}회까지",
         "판정 모델과 신뢰도": f"{s.detector_backend} {s.detector_confidence}",
     }
 

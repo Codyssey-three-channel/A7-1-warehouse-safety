@@ -104,6 +104,35 @@ def test_wrong_key_is_not_retried_but_busy_server_is(api, monkeypatch, code, cal
     assert api.ask("알림 보여줘").status_code == 503 and len(tried) == calls
 
 
+def test_address_model_and_headers_come_from_env(api, monkeypatch):
+    sent = []
+
+    def urlopen(req, timeout):
+        sent.append(req)
+        return io.BytesIO(json.dumps({"choices": [{"message": {"content": json.dumps(api.plan)}}]}).encode())
+
+    adapters.set_llm_adapter(None)
+    monkeypatch.setattr(adapters.urllib.request, "urlopen", urlopen)
+    monkeypatch.setenv("LLM_API_BASE_URL", "https://api.openai.com/v1/")
+    monkeypatch.setenv("LLM_API_MODEL", "other-model")
+    monkeypatch.setenv("LLM_API_HEADERS", '{"X-Codyssey-Session-Id": "a7-1-demo"}')
+    cfg_mod.get_settings.cache_clear()
+    assert api.ask("알림 보여줘").json()["valid"]
+    (req,) = sent
+    assert req.full_url == "https://api.openai.com/v1/chat/completions" and json.loads(req.data)["model"] == "other-model"
+    assert req.get_header("X-codyssey-session-id") == "a7-1-demo" and req.get_header("Authorization") == "Bearer k-secret"
+
+
+@pytest.mark.parametrize(("name", "value"), [("LLM_API_KEY", ""), ("LLM_API_BASE_URL", " "), ("LLM_API_HEADERS", "X-Id: 1"), ("LLM_API_BASE_URL", "http://x/v1")])
+def test_wrong_env_value_is_named_in_the_message(api, monkeypatch, name, value):
+    adapters.set_llm_adapter(None)
+    monkeypatch.setattr(adapters.urllib.request, "urlopen", lambda *a, **k: pytest.fail("보내면 안 된다"))
+    monkeypatch.setenv(name, value)
+    cfg_mod.get_settings.cache_clear()
+    r = api.ask("알림 보여줘")
+    assert r.status_code == 503 and name in r.json()["detail"]
+
+
 def test_config_draft_is_not_sent_outside(api):
     r = api.client.post("/api/v1/llm/config-drafts", headers=get_demo_user_headers(api.client, "manager@local"), json={"prompt": "안전 거리 60cm로"})
     assert r.status_code == 503 and api.sent == []
@@ -125,6 +154,10 @@ def test_daily_report_counts_one_korean_day_and_lists_older_open_cases(demo_clie
     assert then["total_events"] == 1 and ev.id in [c["id"] for c in then["open_cases"]]
     assert ev.id in [c["id"] for c in now["open_cases"]]
     assert ev.id not in [c["id"] for c in before["open_cases"]]
+    ev.action_status, ev.resolved_at, ev.remind_count = "RESOLVED", utcnow(), 5
+    db.commit()
+    (left,) = [c for c in report(today - dt.timedelta(days=3))["open_cases"] if c["id"] == ev.id]  # 그날 처리되지 않은 것은 나중에 처리해도 남는다
+    assert left["remind_count"] == 5 and ev.id not in [c["id"] for c in report(today)["open_cases"]]
     assert demo_client.get("/api/v1/reports/summary?granularity=hourly", headers=headers).status_code == 422
 
 
