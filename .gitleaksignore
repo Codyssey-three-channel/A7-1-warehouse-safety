@@ -1,4 +1,4 @@
-# 3D 평가 영상의 이름표("key": "uc01-1_exit_box")를 API 키로 오해한 것. 8건 모두 확인했다
+# 3D 평가 영상의 이름을 API 키로 오해한 것. 모두 영상 이름임을 확인했다
 01d4f6159057094d0ba746c3d1126a7bde793e6d:docs/assets/eval_videos/uc01-1_exit_box.json:generic-api-key:1
 01d4f6159057094d0ba746c3d1126a7bde793e6d:docs/assets/eval_videos/uc01-2_exit_cart.json:generic-api-key:1
 01d4f6159057094d0ba746c3d1126a7bde793e6d:docs/assets/eval_videos/uc01-3_exit_normal.json:generic-api-key:1
@@ -7,3 +7,4 @@
 01d4f6159057094d0ba746c3d1126a7bde793e6d:docs/assets/eval_videos/uc05-1_cans_empty.json:generic-api-key:1
 01d4f6159057094d0ba746c3d1126a7bde793e6d:docs/assets/eval_videos/uc05-2_cans_refilled.json:generic-api-key:1
 01d4f6159057094d0ba746c3d1126a7bde793e6d:docs/assets/eval_videos/uc07-1_blackout.json:generic-api-key:1
+2cc70055fd1e36dc65158aaabf99d9900e2b6523:.gitleaksignore:generic-api-key:1
