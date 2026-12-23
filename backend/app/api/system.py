@@ -12,10 +12,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import hash_password
-from app.models import ApprovalTemplate, ApprovalTemplateStep, Site, User, UserRole
+from app.models import User
 from app.services.approval_service import write_audit
-from app.services.seed import DEFAULT_TEMPLATES, add_default_policies
+from app.services.sites import create_site
 
 router = APIRouter()
 
@@ -60,46 +59,7 @@ def bootstrap_admin(
     if existing_user is not None:
         raise HTTPException(status_code=409, detail="이미 초기화된 시스템입니다 (최초 1회만 허용).")
 
-    site = Site(
-        name=body.site_name.strip(),
-        timezone=settings.timezone,
-        annual_report_basis="CALENDAR_YEAR",
-        settings_json={"mode": "production"},
-    )
-    db.add(site)
-    db.flush()
-
-    user = User(
-        site_id=site.id,
-        email=body.email.strip().lower(),
-        password_hash=hash_password(body.password),
-        name=body.name.strip(),
-    )
-    db.add(user)
-    db.flush()
-    db.add(UserRole(user_id=user.id, role_code="SITE_ADMIN"))
-
-    add_default_policies(db, site.id)
-
-    # 운영 기본 Q34 결재 템플릿 11종 적재 (데모 계정/이벤트는 생성하지 않음)
-    for doc_type, tname, steps in DEFAULT_TEMPLATES:
-        tmpl = ApprovalTemplate(site_id=site.id, doc_type=doc_type, name=tname, policy_mode="MANDATORY")
-        db.add(tmpl)
-        db.flush()
-        for idx, (stype, role_ref, due_h, rem_h, esc_ref) in enumerate(steps, start=1):
-            db.add(
-                ApprovalTemplateStep(
-                    template_id=tmpl.id,
-                    step_order=idx,
-                    step_type=stype,
-                    assignee_type="ROLE",
-                    assignee_ref=role_ref,
-                    due_hours=due_h,
-                    remind_hours=rem_h,
-                    escalate_to_ref=esc_ref,
-                )
-            )
-
+    site, user = create_site(db, name=body.site_name, admin_email=body.email, admin_name=body.name, admin_password=body.password)
     write_audit(
         db,
         site_id=site.id,

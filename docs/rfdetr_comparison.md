@@ -34,6 +34,14 @@
 
 ## 3. 학습 PC에서 할 일
 
+**짧게 하는 법:** ①로 환경을 만든 뒤 아래 한 줄이 ②~⑥을 차례로 한다. 멈추면 같은 명령을 다시 실행한다. 끝난 단계는 건너뛰고 학습은 끝난 에폭부터 이어서 한다. 사진 수가 지난번과 다르면 학습 전에 멈춘다. 시간을 미리 알고 싶으면 ③을 먼저 한다.
+
+```powershell
+.venv-compare\Scripts\python scripts/training/run_rfdetr_comparison.py --dataset "<filtered_dataset>" --yolo models/yolo26s_best_epoch67_run87.pt
+```
+
+GPU 메모리가 모자라면 `--batch 2`, 그래도 모자라면 `--save-memory`를 더한다. 결과는 `runs/rfdetr_comparison/`에 생긴다.
+
 저장소 폴더의 PowerShell에서 차례로 실행한다. `<filtered_dataset>`은 지난번 학습에 쓴 `filtered_dataset` 폴더다.
 
 **① 환경 만들기.** 지난번 환경을 건드리지 않게 새로 만든다.

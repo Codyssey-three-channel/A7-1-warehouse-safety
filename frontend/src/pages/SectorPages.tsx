@@ -405,14 +405,20 @@ export function RegisterObjectPage() {
     });
   }, [zoneId]);
 
-  async function onClickSegment([x, y]: Point, size: { w: number; h: number }) {
-    if (mode !== 'segment') return;
-    const r = await apiFetch('/objects/segment-preview', {
-      method: 'POST',
-      body: JSON.stringify({ point_x: x, point_y: y, image_width: size.w, image_height: size.h }),
-    });
-    setSegPoly(r.polygon);
-    setMsg(`(${r.model_id}) ${r.prompt_ko}`);
+  async function onClickSegment([x, y]: Point) {
+    if (mode !== 'segment' || !zone?.latest_raw_asset_id) return;
+    setMsg('윤곽을 찾는 중입니다.');
+    try {
+      const r = await apiFetch('/objects/segment-preview', {
+        method: 'POST',
+        body: JSON.stringify({ asset_id: zone.latest_raw_asset_id, point_x: x, point_y: y }),
+      });
+      setSegPoly(r.polygon);
+      setMsg(r.prompt_ko);
+    } catch (err: any) {
+      setSegPoly(null);
+      setMsg(`오류: ${err.message}`);
+    }
   }
 
   async function submitObject(e: FormEvent) {
@@ -467,9 +473,9 @@ export function RegisterObjectPage() {
       <div className="grid lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="text-xs text-slate-500 mb-2">
-            {mode === 'segment' ? '기준 이미지 위 물체를 클릭하면 MobileSAM(Mock) 윤곽이 제안됩니다.' : '기준 이미지 미리보기'}
+            {mode === 'segment' ? '사진에서 물건의 가운데를 찍으면 윤곽을 찾아 줍니다.' : '기준 이미지 미리보기'}
           </div>
-          <PointPicker assetId={zone?.latest_raw_asset_id} alt="점검 사진" points={segPoly || []} onPoint={onClickSegment} />
+          <PointPicker assetId={zone?.latest_raw_asset_id} alt="점검 사진" points={segPoly || []} onPoint={onClickSegment} onMove={(i, p) => setSegPoly((poly) => poly && poly.map((q, n) => (n === i ? p : q)))} />
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -486,8 +492,8 @@ export function RegisterObjectPage() {
               <p className="text-slate-500">수량을 넣으면 수량 규칙을 함께 만듭니다. 쌓이거나 가려져 보이지 않는 물건은 세지 못합니다.</p>
               {segPoly && (
                 <div className="rounded bg-emerald-50 border border-emerald-200 p-2 text-emerald-800">
-                  "이게 맞나요?" 마스크 점 {segPoly.length}개 추출됨 ·{' '}
-                  <button type="button" onClick={() => setSegPoly(null)} className="underline">수동으로 초기화</button>
+                  파란 윤곽이 물건과 맞는지 보세요. 흰 점을 끌어 고치거나 다른 곳을 다시 찍을 수 있습니다. ·{' '}
+                  <button type="button" onClick={() => setSegPoly(null)} className="underline">윤곽 지우기</button>
                 </div>
               )}
               <button className="w-full rounded-lg bg-sky-600 py-2 font-semibold text-white hover:bg-sky-700">등록 결재 올리기</button>

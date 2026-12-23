@@ -1,6 +1,6 @@
 """등록과 변경: 사용자, 카메라, 구역, 물체, 규칙, 기준 사진, 담당자, 운영 시간 (통합 명세 A13·A14·B5·B7·C2·C3).
 
-사용자 등록만 바로 반영한다. 나머지는 모두 결재를 올리고 승인되면 approval_service가 반영한다.
+사업장과 사용자 등록만 바로 반영한다. 나머지는 모두 결재를 올리고 승인되면 approval_service가 반영한다.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from app.models import Assignment, Camera, EvidenceAsset, Inspection, ObjectProf
 from app.services.adapters import get_detector_adapter, get_storage_adapter, known_classes
 from app.services.approval_service import create_and_submit_request, write_audit
 from app.services.inspection_service import save_asset
+from app.services.sites import create_site
 
 router = APIRouter()
 
@@ -26,6 +27,27 @@ Role = Literal["SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER", "ZONE_ASSIGNEE",
 MANAGERS = ("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")
 managers = require_roles(*MANAGERS)
 managers_or_assignee = require_roles(*MANAGERS, "ZONE_ASSIGNEE")
+
+
+# ---------------------------------------------------------------------------
+# 사업장 (C3)
+# ---------------------------------------------------------------------------
+class SiteCreateBody(BaseModel):
+    site_name: str = Field(min_length=1, max_length=120, pattern=r"\S")
+    admin_email: str = Field(min_length=3, max_length=160, pattern=r"^[^@\s,]+@[^@\s,]+$")
+    admin_name: str = Field(min_length=1, max_length=80, pattern=r"\S")
+    admin_password: str = Field(min_length=12, max_length=128)
+
+
+@router.post("/sites", status_code=201)
+def add_site(body: SiteCreateBody, ctx: AuthContext = Depends(require_roles("SITE_ADMIN")), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """새 사업장과 그곳의 첫 관리자를 만든다. 만든 사람도 새 사업장의 자료는 볼 수 없다."""
+    site, admin = create_site(db, name=body.site_name, admin_email=body.admin_email, admin_name=body.admin_name, admin_password=body.admin_password)
+    out = {"site_id": site.id, "site_name": site.name, "admin_email": admin.email}
+    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="SITE_CREATED", resource_type="SITE", resource_id=site.id, after_json=out)
+    write_audit(db, site_id=site.id, actor_user_id=None, action="SITE_CREATED", resource_type="SITE", resource_id=site.id, after_json=out)
+    db.commit()
+    return out
 
 
 # ---------------------------------------------------------------------------

@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.services.inspection_service import KST
+from app.services.scene_renderer import render_warehouse_scene
 from app.core import config as cfg_mod  # noqa: E402
 from app.core import database as db_mod  # noqa: E402
 from app.models import (  # noqa: E402
@@ -183,7 +184,7 @@ def test_mock_segmenter_notifier_and_strict_prod_fallbacks(prod_env: dict[str, s
     # 1) MockSegmenterDriver 주입 & 장애 503 확인
     seg = MockSegmenterDriver()
     adapters.set_segmenter_adapter(seg)
-    assert len(adapters.get_segmenter_adapter().segment_from_point(1280, 720, (300, 400))) == 4
+    assert len(adapters.get_segmenter_adapter().segment_from_point(render_warehouse_scene("CAM-01", "normal"), (300, 200))) == 4
     adapters.reset_adapters()
 
     # 2) production(ALLOW_MOCK_FALLBACK=false) 에서 mock/미준비 segmenter, ollama, onnx, minio 모두 RuntimeError

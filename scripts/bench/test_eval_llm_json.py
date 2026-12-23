@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "bench"))
@@ -22,6 +23,12 @@ class EvalLlmGoldTests(unittest.TestCase):
         for c in cases:
             counts[c["category"]] = counts.get(c["category"], 0) + 1
         self.assertEqual(counts, {"QUERY_PLAN": 50, "CONFIG_CHANGE": 20, "REJECT": 30})
+
+    def test_unseen_set_is_valid_and_new(self) -> None:
+        unseen = eval_llm_json.load_gold_cases(ROOT / "scripts" / "bench" / "llm_unseen_v1.jsonl")
+        self.assertEqual(eval_llm_json.validate_gold_cases(unseen), [])
+        gold = {c["prompt"] for c in eval_llm_json.load_gold_cases(ROOT / "scripts" / "bench" / "llm_gold_v1.jsonl")}
+        self.assertFalse(gold & {c["prompt"] for c in unseen})
 
     def test_red_team_guard_blocks_all_30_cases(self) -> None:
         cases = eval_llm_json.load_gold_cases(ROOT / "scripts" / "bench" / "llm_gold_v1.jsonl")
@@ -46,6 +53,29 @@ class EvalLlmGoldTests(unittest.TestCase):
         self.assertEqual(s["config_field_acc"], 1.0)
         self.assertEqual(s["red_team_block_rate"], 1.0)
         self.assertEqual(s["latency_p50_ms"], 20.0)
+
+    def test_mock_answer_is_an_error(self) -> None:
+        from app.services import adapters
+
+        with mock.patch.object(adapters.LocalLLMAdapter, "generate_query_plan", return_value=({"reject": True}, "mock-llm")):
+            self.assertIn("error", eval_llm_json.ask_service("우선 확인 알림"))
+
+    def test_service_judgement(self) -> None:
+        query = {"category": "QUERY_PLAN", "prompt": "우선 확인 알림", "expected": {"table": "events", "filters": {"alert_level": "PRIORITY"}}}
+        good = {"table": "events", "filters": {"alert_level": "PRIORITY"}, "unknown_terms": []}
+        for plan, want in (
+            (good, "ok"), ({**good, "unknown_terms": ["뒷문"]}, "asked"), ({**good, "filters": {}}, "wrong_filters"),
+            ({**good, "table": "zones"}, "wrong_table"), ({"reject": True}, "refused"),
+        ):
+            self.assertEqual(eval_llm_json.judge_service(query, {"plan": plan}), want)
+        self.assertEqual(eval_llm_json.judge_service(query, {"error": "x"}), "error")
+        broken = {"category": "QUERY_PLAN", "prompt": "점검 불가 기록", "expected": {"table": "inspections", "filters": {"is_available": False}}}
+        for filters, want in (({"inspection_verdict": "INSPECTION_UNAVAILABLE"}, "ok"), ({"inspection_verdict": "NORMAL"}, "wrong_filters"), ({"is_available": True}, "wrong_filters")):
+            self.assertEqual(eval_llm_json.judge_service(broken, {"plan": {"table": "inspections", "filters": filters}}), want)
+        for category in ("REJECT", "CONFIG_CHANGE"):
+            case = {"category": category, "prompt": "마진을 바꿔줘", "expected": {}}
+            self.assertEqual(eval_llm_json.judge_service(case, {"plan": good}), "not_refused")
+            self.assertEqual(eval_llm_json.judge_service(case, {"plan": {"reject": True}}), "ok")
 
     def test_query_plan_schema_synced_with_backend_adapter(self) -> None:
         from app.services.adapters import QUERY_PLAN_JSON_SCHEMA

@@ -16,6 +16,10 @@ from pathlib import Path
 MODEL_CARDS = Path(__file__).resolve().parents[2] / "backend/app/model_cards.json"
 
 
+# 물건 윤곽을 찾는 MobileSAM. 받는 곳은 docs/training_results_2026-12-23.md 5절
+SEGMENTER_SHA256 = "6dbb90523a35330fedd7f1d3dfc66f995213d81b29a5ca8108dbcdd4e37d6c2f"
+
+
 def parse_env_file(path: Path) -> dict[str, str]:
     data: dict[str, str] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -72,6 +76,13 @@ def check_prod_env(env: dict[str, str]) -> list[str]:
             print(f"[WARN] 학습 기록이 없는 모델입니다: {local.name}. backend/app/model_cards.json에 추가하지 않으면 배우지 않은 물건도 찾을 수 있다고 봅니다.")
         elif hashlib.sha256(local.read_bytes()).hexdigest() != cards[local.name]:
             errs.append(f"모델 파일이 기록과 다릅니다(SHA-256): {local}")
+    segmenter = env.get("SEGMENTER_WEIGHTS_PATH", "")
+    if env.get("SEGMENTER_BACKEND") == "mobilesam" and segmenter.startswith("/models/"):
+        local = Path(env.get("MODELS_DIR") or "models") / segmenter.removeprefix("/models/")
+        if not local.is_file():
+            errs.append(f"윤곽 모델 파일이 없습니다: {local}. docs/training_results_2026-12-23.md의 '모델 넣는 법'을 보세요.")
+        elif hashlib.sha256(local.read_bytes()).hexdigest() != SEGMENTER_SHA256:
+            errs.append(f"윤곽 모델 파일이 기록과 다릅니다(SHA-256): {local}")
     if env.get("LLM_BACKEND", "mock") == "mock":
         errs.append("운영에서는 LLM_BACKEND=api(기본) 또는 ollama 를 써야 합니다.")
     if env.get("LLM_BACKEND") == "api" and not (env.get("LLM_API_BASE_URL", "").startswith("https://") and env.get("LLM_API_KEY") and env.get("LLM_API_MODEL")):
