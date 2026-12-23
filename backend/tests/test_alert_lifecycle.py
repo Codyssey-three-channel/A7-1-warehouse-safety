@@ -8,9 +8,9 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core.security import ensure_utc, utcnow
-from app.models import EvidenceAsset, Inspection, NotificationDelivery, NotificationPolicy, PlannedUse, User, UserRole, Zone
-from app.services.inspection_service import expire_in_use_holds, run_retention_sweep, save_asset
-from app.services.reminders import run_reminders
+from app.models import EventStateHistory, EvidenceAsset, Inspection, NotificationDelivery, NotificationPolicy, PlannedUse, User, UserRole, Zone
+from app.services.inspection_service import compute_report_summary, expire_in_use_holds, run_retention_sweep, save_asset
+from app.services.reminders import run_reminders, send_daily_digest
 from app.services.unseen import check_unseen
 from tests.conftest import get_demo_user_headers
 from tests.test_alert_confirm import INSIDE, OUT, STRADDLE, Rig, db  # noqa: F401
@@ -107,8 +107,63 @@ def test_handled_event_is_not_reminded(db, status):  # noqa: F811
     rig, ev = alerted(db, priority=True)
     ev.action_status, ev.last_notified_at = status, ev.opened_at
     db.flush()
-    run_reminders(db, rig.zone.site_id, later(ev, 60))
-    assert ev.remind_count == 0
+    run_reminders(db, rig.zone.site_id, later(ev, 55))
+    assert (ev.remind_count, ev.action_status) == (0, status)
+
+
+def test_confirmed_but_unattended_priority_alert_is_reopened_after_an_hour(db):  # noqa: F811
+    rig, ev = alerted(db, priority=True)
+    base = utcnow()
+    ev.action_status, ev.last_notified_at, ev.escalated_at, ev.remind_count = "ACKNOWLEDGED", base, base, 4
+    db.add(EventStateHistory(site_id=ev.site_id, event_id=ev.id, from_status="ALERT_OPEN", to_status="ACKNOWLEDGED", changed_at=base))
+    db.flush()
+    first = sent(db, ev)
+    run_reminders(db, ev.site_id, base + dt.timedelta(minutes=59))
+    assert ev.action_status == "ACKNOWLEDGED"
+    assert run_reminders(db, ev.site_id, base + dt.timedelta(minutes=60))["reminded"] == 1
+    db.flush()
+    assert (ev.action_status, ev.remind_count, ev.escalated_at) == ("ALERT_OPEN", 0, None) and sent(db, ev) >= first
+    assert db.scalar(select(func.count()).select_from(EventStateHistory).where(EventStateHistory.event_id == ev.id, EventStateHistory.note.contains("조치 기록이 없어"))) == 1
+
+
+def test_general_alert_that_was_confirmed_is_not_reopened(db):  # noqa: F811
+    rig, ev = alerted(db)
+    ev.action_status = "ACKNOWLEDGED"
+    db.flush()
+    run_reminders(db, ev.site_id, later(ev, 24 * 60))
+    assert ev.action_status == "ACKNOWLEDGED"
+
+
+def test_superior_is_told_again_every_30_minutes(db):  # noqa: F811
+    rig, ev = alerted(db, priority=True)
+    ev.last_notified_at = ev.opened_at
+    db.flush()
+    manager = db.scalar(select(User.id).join(UserRole, UserRole.user_id == User.id).where(UserRole.role_code == "FIELD_MANAGER"))
+    told = []
+    for minute in range(5, 81, 5):
+        before = db.scalar(select(func.count()).select_from(NotificationDelivery).where(NotificationDelivery.event_id == ev.id, NotificationDelivery.recipient_user_id == manager))
+        run_reminders(db, ev.site_id, later(ev, minute))
+        db.flush()
+        after = db.scalar(select(func.count()).select_from(NotificationDelivery).where(NotificationDelivery.event_id == ev.id, NotificationDelivery.recipient_user_id == manager))
+        if after > before:
+            told.append(minute)
+    assert told == [15, 45, 75]
+
+
+def test_daily_digest_goes_once_each_morning_to_field_managers(db, monkeypatch):  # noqa: F811
+    rig, ev = alerted(db)
+    db.flush()
+    mails = []
+    monkeypatch.setattr("app.services.reminders.send_notification", lambda ch, title, message, *, to=None: mails.append((ch, title, message, to)) or ("SENT", None))
+    morning = dt.datetime(2026, 12, 23, 23, 0, tzinfo=dt.timezone.utc)  # 한국 시간 8시
+    assert send_daily_digest(db, ev.site_id, morning - dt.timedelta(minutes=1)) == 0
+    n = send_daily_digest(db, ev.site_id, morning)
+    db.flush()
+    assert n >= 1 and send_daily_digest(db, ev.site_id, morning + dt.timedelta(hours=1)) == 0
+    ((ch, _, message, to),) = mails
+    assert ch == "SMTP" and ev.title in message and to == list(db.scalars(select(User.email).join(UserRole, UserRole.user_id == User.id).where(UserRole.role_code == "FIELD_MANAGER")))
+    assert send_daily_digest(db, ev.site_id, morning + dt.timedelta(days=1, hours=5)) == 0  # 늦게 켜지면 그날은 보내지 않는다
+    assert send_daily_digest(db, ev.site_id, morning + dt.timedelta(days=2)) == n
 
 
 def test_disabled_policy_stops_reminders(db):  # noqa: F811
@@ -252,6 +307,67 @@ def test_planned_use_api_rules(db, demo_client):  # noqa: F811
         assert demo_client.post(url.format(zones[False]), headers=headers, json=repair).status_code == status
     shown = {z["id"]: z["planned"] for f in demo_client.get("/api/v1/facilities", headers=headers).json() for ln in f["lines"] for z in ln["zones"]}
     assert shown[zones[False]] == "UNDER_REPAIR" and shown[zones[True]] is None
+
+
+def repair(rig, **kw):
+    return PlannedUse(**{"site_id": rig.zone.site_id, "zone_id": rig.zone.id, "kind": "UNDER_REPAIR", "target": "소화기", "substitute": "예비 소화기", "starts_at": rig.t0 - dt.timedelta(hours=1), "ends_at": rig.t0 + dt.timedelta(days=1), "created_by": rig.db.scalar(select(User.id)), **kw})
+
+
+@pytest.mark.parametrize(("substitute", "alerts"), [("예비 소화기", 0), ("", 1)])
+def test_only_approved_repair_silences_absence_in_important_zone(db, substitute, alerts):  # noqa: F811
+    rig = Rig(db, priority=True, rule_type="ABSENCE_WATCH", expected_qty=1, sustained_alert_sec=60)
+    db.add(repair(rig, substitute=substitute))
+    db.flush()
+    for _ in range(4):
+        rig.shoot()
+    assert len(rig.events()) == alerts
+
+
+def test_approved_repair_does_not_silence_a_blocked_important_zone(db):  # noqa: F811
+    rig = Rig(db, priority=True)
+    db.add(repair(rig))
+    db.flush()
+    for _ in range(3):
+        rig.shoot(OUT)
+    assert len(rig.events()) == 1
+
+
+@pytest.mark.parametrize("zone_only", [True, False])
+def test_planned_time_is_left_out_of_the_normal_rate(db, zone_only):  # noqa: F811
+    rig = Rig(db)
+    day = (rig.t0 + dt.timedelta(hours=9)).date()
+
+    def summary():
+        db.flush()
+        return compute_report_summary(db, site_id=rig.zone.site_id, period_start=day - dt.timedelta(days=1), period_end=day + dt.timedelta(days=1), zone_id=rig.zone.id if zone_only else None)
+
+    base = summary()
+    rig.shoot(INSIDE, at=0)
+    for i in range(1, 4):
+        rig.shoot(OUT, at=i)
+    before = summary()
+    db.add(repair(rig, starts_at=rig.t0 + dt.timedelta(seconds=15), substitute=""))
+    after = summary()
+    assert (before["planned_count"], after["planned_count"], after["total_inspections"]) == (0, 3, before["total_inspections"])
+    if zone_only:
+        assert base["total_inspections"] == 0 and (before["normal_rate_pct"], after["normal_rate_pct"]) == (25.0, 100.0)
+
+
+def test_important_zone_repair_needs_a_substitute_and_approval(db, demo_client):  # noqa: F811
+    zone = db.scalar(select(Zone.id).where(Zone.is_priority_safety.is_(True)))
+    url, now = f"/api/v1/zones/{zone}/planned-uses", utcnow()
+    who = {k: get_demo_user_headers(demo_client, f"{k}@local") for k in ("admin", "safety", "manager")}
+    ok = {"kind": "UNDER_REPAIR", "target": "소화기", "substitute": "예비 소화기 1대", "starts_at": now.isoformat(), "ends_at": (now + dt.timedelta(days=3)).isoformat()}
+    for bad in ({"substitute": " "}, {"ends_at": (now + dt.timedelta(days=8)).isoformat()}, {"ends_at": (now - dt.timedelta(days=1)).isoformat()}):
+        assert demo_client.post(url, headers=who["admin"], json={**ok, **bad}).status_code == 422
+    r = demo_client.post(url, headers=who["admin"], json=ok)
+    assert r.status_code == 201 and r.json()["status"] == "PENDING_APPROVAL"
+    assert demo_client.get(url, headers=who["admin"]).json() == []  # 승인 전에는 알림을 멈추지 않는다
+    for k in ("safety", "manager"):
+        assert demo_client.post(f"/api/v1/approvals/{r.json()['approval_request_id']}/approve", headers=who[k], json={"comment": "확인"}).status_code == 200
+    (use,) = demo_client.get(url, headers=who["admin"]).json()
+    assert (use["kind"], use["substitute"]) == ("UNDER_REPAIR", "예비 소화기 1대")
+    assert demo_client.delete(f"{url}/{use['id']}", headers=who["admin"]).status_code == 200
 
 
 # ---- B7 수량, C4 다른 물건 ----

@@ -44,8 +44,9 @@ from app.models import (
     ZoneSchedule,
 )
 from app.services.adapters import get_detector_adapter, get_segmenter_adapter, get_storage_adapter, known_classes
+from app.services.alert_confirm import is_important_zone
 from app.services.approval_service import create_and_submit_request, write_audit
-from app.services.inspection_service import planned_kinds
+from app.services.inspection_service import KST, planned_now
 from app.services.geometry import compute_homography, polygon_area, validate_polygon
 
 router = APIRouter()
@@ -201,7 +202,7 @@ def list_facilities(ctx: AuthContext = Depends(get_current_user), db: Session = 
     lines = list(db.scalars(select(Line).where(Line.site_id == ctx.site_id)).all())
     zones = list(db.scalars(select(Zone).where(Zone.site_id == ctx.site_id)).all())
     cams = {c.id: c for c in db.scalars(select(Camera).where(Camera.site_id == ctx.site_id)).all()}
-    planned = planned_kinds(db, ctx.site_id, utcnow())
+    planned = planned_now(db, ctx.site_id, utcnow())
     out = []
     for f in facs:
         f_lines = []
@@ -213,7 +214,7 @@ def list_facilities(ctx: AuthContext = Depends(get_current_user), db: Session = 
                     "camera_id": z.camera_id,
                     "camera_name": cams[z.camera_id].name if z.camera_id in cams else "",
                     "is_priority_safety": z.is_priority_safety,
-                    "planned": planned.get(z.id),
+                    "planned": planned[z.id].kind if z.id in planned else None,
                     "is_active": z.is_active,
                     "version": z.version,
                 }
@@ -353,12 +354,13 @@ def get_zone_detail(zone_id: str, ctx: AuthContext = Depends(get_current_user), 
 class PlannedUseBody(BaseModel):
     kind: Literal["IN_USE", "UNDER_REPAIR"] = "IN_USE"
     target: str = Field(min_length=1, max_length=120)
+    substitute: str = Field(default="", max_length=120)  # 중요 구역의 수리일 때 대신 둔 물건
     starts_at: AwareDatetime
     ends_at: AwareDatetime
 
 
 def _planned_use_out(p: PlannedUse) -> dict[str, Any]:
-    return {"id": p.id, "kind": p.kind, "target": p.target, "starts_at": ensure_utc(p.starts_at).isoformat(), "ends_at": ensure_utc(p.ends_at).isoformat()}
+    return {"id": p.id, "kind": p.kind, "target": p.target, "substitute": p.substitute, "starts_at": ensure_utc(p.starts_at).isoformat(), "ends_at": ensure_utc(p.ends_at).isoformat()}
 
 
 @router.get("/zones/{zone_id}/planned-uses")
@@ -382,6 +384,15 @@ def add_planned_use(
     zone = db.scalar(select(Zone).where(Zone.id == zone_id, Zone.site_id == ctx.site_id))
     if not zone:
         raise HTTPException(status_code=404, detail="구역을 찾을 수 없습니다.")
+    if body.kind == "UNDER_REPAIR" and is_important_zone(db, zone):
+        payload = {"target": body.target, "substitute": body.substitute, "starts_at": body.starts_at.isoformat(), "ends_at": body.ends_at.isoformat()}
+        period = " ~ ".join(f"{t.astimezone(KST):%m-%d %H:%M}" for t in (body.starts_at, body.ends_at))
+        req = create_and_submit_request(
+            db, site_id=ctx.site_id, requester=ctx.user, doc_type="SCHEDULE_CHANGE", target_type="PLANNED_REPAIR", target_id=zone_id, zone_id=zone_id,
+            title=f"{zone.name} 고장 수리 중: {body.target}"[:200], reason=f"수리 기간 {period}. 대신 둔 물건: {body.substitute}", draft_payload=payload,
+        )
+        db.commit()
+        return {"status": "PENDING_APPROVAL", "approval_request_id": req.id, "message": "중요 구역이라 결재를 올렸습니다. 승인될 때까지는 계속 알립니다."}
     if zone.is_priority_safety:
         raise HTTPException(status_code=422, detail="중요 구역은 사용 중을 미리 입력할 수 없습니다. 알림이 온 뒤 건별로 처리하세요.")
     if body.ends_at <= body.starts_at or body.ends_at <= utcnow():

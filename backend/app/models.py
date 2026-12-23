@@ -267,6 +267,8 @@ class PlannedUse(Base):
     zone_id: Mapped[str] = mapped_column(String(36), ForeignKey("zones.id"), nullable=False, index=True)
     kind: Mapped[str] = mapped_column(String(16), default="IN_USE", server_default="IN_USE", nullable=False)
     target: Mapped[str] = mapped_column(String(120), nullable=False)
+    # 중요 구역은 결재를 받아야 하고, 이때 대신 둔 물건이 꼭 있다. 비어 있으면 결재를 거치지 않은 것이다
+    substitute: Mapped[str] = mapped_column(String(120), default="", server_default="", nullable=False)
     starts_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ends_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)

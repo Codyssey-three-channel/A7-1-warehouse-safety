@@ -20,7 +20,7 @@ from app.models import Camera, EvidenceAsset, Inspection, Site
 from app.services.adapters import get_detector_adapter, get_storage_adapter
 from app.services.approval_service import escalate_overdue_steps
 from app.services.inspection_service import _classify_observation, expire_in_use_holds, run_retention_sweep
-from app.services.reminders import run_reminders
+from app.services.reminders import run_reminders, send_daily_digest
 from app.services.unseen import check_unseen
 
 _RUNNING = True
@@ -33,7 +33,7 @@ def _stop(_sig, _frame) -> None:
 
 def run_once(queue: str) -> dict[str, int]:
     """단발성 점검(테스트·cron·운영 점검용)."""
-    totals = {"escalated": 0, "retention_deleted": 0, "expired_holds": 0, "rechecked": 0, "reminded": 0, "event_escalated": 0, "unseen": 0}
+    totals = {"escalated": 0, "retention_deleted": 0, "expired_holds": 0, "rechecked": 0, "reminded": 0, "event_escalated": 0, "digest": 0, "unseen": 0}
     with db_mod.SessionLocal() as db:
         for site in db.scalars(select(Site)).all():
             if queue == "default":
@@ -41,6 +41,7 @@ def run_once(queue: str) -> dict[str, int]:
                 totals["expired_holds"] += expire_in_use_holds(db, site.id)
                 for key, n in run_reminders(db, site.id).items():
                     totals[key] += n
+                totals["digest"] += send_daily_digest(db, site.id)
                 if get_settings().is_production:  # 데모 카메라는 계속 찍지 않으므로 끊김으로 보지 않는다
                     for cam in db.scalars(select(Camera).where(Camera.site_id == site.id, Camera.is_active.is_(True))).all():
                         totals["unseen"] += len(check_unseen(db, cam, utcnow()))

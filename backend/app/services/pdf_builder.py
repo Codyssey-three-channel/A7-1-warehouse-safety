@@ -89,7 +89,7 @@ def _build_reportlab_korean_pdf(
         "--------------------------------------------------------------------",
         f"총 점검 수: {summary.get('total_inspections', 0)}건 | 정상: {summary.get('normal_count', 0)}건",
         f"점검 불가(정상률 분모 제외): {summary.get('unavailable_count', 0)}건 | 경계 걸침(위반 제외): {summary.get('boundary_count', 0)}건",
-        f"정상률(%): {summary.get('normal_rate_pct')}",
+        f"정상률(%): {summary.get('normal_rate_pct')} | 사용·수리로 미리 입력한 시간(정상률 분모 제외): {summary.get('planned_count', 0)}건",
         f"총 이벤트: {summary.get('total_events', 0)}건 | 잠정 알림: {summary.get('provisional_alerts', 0)}건 | 확정 위반: {summary.get('confirmed_violations', 0)}건",
         f"종결 건수: {summary.get('closed_events', 0)}건 | 종결률(%): {summary.get('closure_rate_pct')}",
         f"미결 건수: {summary.get('open_events', 0)}건",

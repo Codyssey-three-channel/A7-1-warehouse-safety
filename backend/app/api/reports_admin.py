@@ -177,6 +177,7 @@ def export_report_csv(
         "normal_count",
         "unavailable_count",
         "boundary_count",
+        "planned_count",
         "normal_rate_pct",
         "total_events",
         "provisional_alerts",
@@ -557,6 +558,9 @@ def get_settings_all(ctx: AuthContext = Depends(get_current_user), db: Session =
         "중요 구역이 가려졌을 때 알림": f"{s.obscured_alert_sec // 60}분 뒤",
         "중요 구역 '사용 중' 최대 시간": f"{s.priority_in_use_max_min}분",
         "'고장 수리 중' 최대 기간": f"{s.repair_max_days}일 (임시)",
+        "'우선 확인'을 확인만 하고 조치가 없을 때": f"{s.ack_no_action_min}분 뒤 다시 알림 (임시)",
+        "상급자 재알림": f"{s.superior_repeat_min}분마다 (임시)",
+        "처리되지 않은 알림 목록 메일": f"매일 {s.daily_digest_hour}시, 현장 관리자 (임시)" if s.daily_digest_hour >= 0 else "꺼짐",
         "'우선 확인'이 아닌 알림의 재알림": f"{s.remind_max_count}회까지",
         "판정 모델과 신뢰도": f"{s.detector_backend} {s.detector_confidence}",
     }
