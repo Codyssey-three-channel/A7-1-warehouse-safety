@@ -2,7 +2,7 @@
 
 두 가지를 나눠 적는다. **1~3절은 팀에서 누가 무엇을 맡는지**, **4절은 프로그램 안에서 사용자가 무엇을 할 수 있는지**다.
 
-> **상태:** 회의록에서 역할 배분은 기준 저장소를 고른 뒤로 미뤄져 있고 아직 정해지지 않았다. 1절만 정해진 것이고, 2절과 3절은 AI가 제안한 임시안이다. 회의에서 정하면 이 문서를 고친다.
+> **상태:** 1절과 2절은 정했다. 2절의 담당은 2026-12-23에 giyeop 작성자가 "각 부분을 가져온 원본 저장소의 작성자가 맡는다"로 정했다. **cho와 cheol 작성자 본인의 확인은 아직 받지 않았다.** 3절은 AI가 제안한 임시안이다.
 
 ## 1. 정해진 것
 
@@ -13,22 +13,35 @@
 
 찍은 사람과 정답을 확인하는 사람은 달라야 한다. 자기가 찍은 사진은 답을 알고 보게 되기 때문이다.
 
-## 2. 맡을 영역 (제안)
+## 2. 영역별 담당
 
-[프로젝트 계획](../04_project_plan.md)에 있던 역할 후보 9개를 다섯으로 묶었다. "먼저 생각해 볼 사람"은 **각자 저장소에서 이미 만들어 본 것**만 보고 적은 것이다. 본인의 뜻을 묻지 않았다.
+**기준:** 그 부분의 코드나 규칙을 가져온 원본 저장소의 작성자가 맡는다. 무엇이 어디에서 왔는지는 [코드 출처](code_origins.md)를 따른다.
 
-| 영역 | 하는 일 | 주로 보는 곳 | 먼저 생각해 볼 사람 | 담당 |
-|---|---|---|---|---|
-| 진행과 명세 | 회의, 결정 기록, 일정, 명세와 코드가 맞는지 확인 | `docs/` | 회의에서 | 미정 |
-| 판정과 평가 | 구역 판정, 알림 규칙, 채점 | `services/geometry.py`, `alert_confirm.py`, `change_gate.py`, `scripts/bench/` | cheol 작성자 (판정기와 채점 도구) | 미정 |
-| 데이터와 학습 | 사진 모으기, 나누기, 학습, 모델 고르기 | `scripts/dataset/`, `scripts/training/`, `configs/` | giyeop 작성자 (AI-Hub 자료 준비) | 미정 |
-| 서버와 화면 | API, DB, 결재, 보고서, LLM 조회, 화면 | `backend/app/`, `frontend/src/` | cho 작성자 (보고서와 질문 조회) | 미정 |
-| 배포와 보안 | Docker, 현장 장비, 카메라, 백업, 비밀번호와 키 | `docker-compose*.yml`, `infra/`, `edge/`, `scripts/ops/` | giyeop 작성자 (엣지와 배포) | 미정 |
+| 담당 | 맡는 부분 | 주로 보는 곳 |
+|---|---|---|
+| **giyeop 작성자** | 서버와 DB, 로그인·권한, 전자결재, 보고서 PDF | `backend/app/`, `backend/alembic/` |
+| | 화면 | `frontend/src/` |
+| | 현장 장비, 배포, 백업, 보안 | `edge/`, `infra/`, `docker-compose*.yml`, `scripts/ops/` |
+| | 데이터 준비와 학습 | `scripts/dataset/`, `scripts/training/`, `configs/` |
+| | 결정 로그와 설계 문서 | `docs/` |
+| **cho 작성자** | 연속 관측 뒤 알림 | `backend/app/services/alert_confirm.py` |
+| | 질문 조회와 외부 LLM API | `backend/app/services/llm_query.py`, `backend/app/services/adapters.py`의 LLM 부분 |
+| | 일간 보고서 | `backend/app/api/reports_admin.py` |
+| | YOLO26s 탐지기 | `backend/app/services/adapters.py`의 탐지 부분, `backend/app/model_cards.json` |
+| **cheol 작성자** | 구역 판정기, 기준 사진 비교, 다른 물건과 수량 | `backend/app/services/zone_inspector.py`, `backend/app/services/geometry.py`의 수량·다른 물건 부분 |
+| | 변화 감지 | `backend/app/services/change_gate.py` |
+| | 재알림, 볼 수 없음 | `backend/app/services/reminders.py`, `backend/app/services/unseen.py` |
+| | 판정 채점 도구 | `scripts/bench/` |
+| | 작업 규칙 | [컨벤션](conventions.md) |
 
-**함께 정할 것**
+- 한 파일에 여러 출처가 섞이면 **표에 적힌 부분만** 그 사람이 맡고, 나머지는 giyeop 작성자가 맡는다.
+- 통합하면서 새로 만든 것은 그것이 붙는 부분의 담당이 맡는다. 예를 들어 구역 등록 화면은 화면 담당, 모델 비교 도구는 학습 담당이다.
 
-- 영역마다 **담당 1명과 대신 볼 사람 1명**을 정한다.
-- 모두가 AI 작업을 한 번은 해 보기로 했다. "판정과 평가"나 "데이터와 학습"의 일을 각자 하나씩 맡으면 된다.
+**남은 것**
+
+- cho와 cheol 작성자에게 이 표를 보여 주고 맡을 수 있는지 확인한다.
+- 바탕이 giyeop 저장소라 **giyeop 작성자의 몫이 가장 크다.** 많으면 화면이나 배포를 나눈다.
+- 자리를 비울 때 대신 볼 사람과, 회의·일정을 챙길 사람은 원본 저장소로 정할 수 없어 아직 없다.
 - 법령 표와 책임 문구를 확인할 안전 담당자나 멘토를 정한다.
 
 ## 3. 일할 때의 역할 (제안)
