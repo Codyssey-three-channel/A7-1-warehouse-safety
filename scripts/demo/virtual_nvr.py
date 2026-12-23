@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""평가 사진을 CCTV 영상처럼 틀어 주는 가상 NVR.
+"""평가 사진이나 3D 평가 영상을 CCTV처럼 틀어 주는 가상 NVR.
 
-사진 폴더에서 시연용 촬영분 3개를 골라 RTSP 채널 3개(ch1~ch3)로 내보내고, 채널마다 엣지 에이전트를 하나씩 붙인다.
+사진이면 시연용 촬영분 3개를 골라 RTSP 채널 3개(ch1~ch3)로, 영상이면 영상마다 채널 하나로 내보낸다.
+채널마다 엣지 에이전트를 하나씩 붙인다.
 엣지 에이전트는 실제 현장과 같은 방법으로 화면을 찍어 중앙 서버로 보낸다. 끝낼 때는 Ctrl+C를 누른다.
 
   시연:                    virtual_nvr.py --photos <데이터셋 폴더>
+  3D 평가 영상:             virtual_nvr.py --videos <영상 폴더> --only uc01,5s-1
   다른 PC로 옮길 사진만 모으기: virtual_nvr.py --photos <데이터셋 폴더> --collect <새 폴더>
 
 mediamtx와 ffmpeg가 필요하다 (맥: brew install mediamtx ffmpeg).
@@ -28,6 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENES = json.loads((ROOT / "backend/app/virtual_cctv.json").read_text(encoding="utf-8"))
+VIDEO_SCENES = json.loads((ROOT / "backend/app/virtual_videos.json").read_text(encoding="utf-8"))
 DEMO_TOKEN = "dev-edge-token-change-in-production"  # backend/app/core/config.py의 시연용 기본값
 WIDTH, HEIGHT = 1920, 1080  # 구역 좌표의 기준 크기
 
@@ -65,6 +68,21 @@ def publish_command(ffmpeg: str, folder: Path, suffix: str, seconds: float, url:
         "-vf", f"fps=5,scale={WIDTH}:{HEIGHT},setsar=1,format=yuv420p",
         "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-crf", "20", "-g", "1",
         "-f", "rtsp", "-rtsp_transport", "tcp", url,
+    ]
+
+
+def find_videos(folder: Path, only: str) -> dict[str, Path]:
+    """채널별 영상 파일. only는 채널 이름의 앞부분을 쉼표로 이은 것이다 (uc01은 uc01-1, uc01-2, …)."""
+    wanted = tuple(w.strip().lower() for w in only.split(",") if w.strip())
+    scenes = [s for s in VIDEO_SCENES if not wanted or s["channel"].startswith(wanted)]
+    return {s["channel"]: folder / s["video"] for s in scenes if (folder / s["video"]).is_file()}
+
+
+def replay_command(ffmpeg: str, video: Path, url: str) -> list[str]:
+    """영상을 다시 압축하지 않고 끝없이 되풀이한다. 여러 편을 한꺼번에 틀어도 CPU를 거의 쓰지 않는다."""
+    return [
+        ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-re", "-stream_loop", "-1", "-i", str(video),
+        "-an", "-c:v", "copy", "-f", "rtsp", "-rtsp_transport", "tcp", url,
     ]
 
 
@@ -117,7 +135,10 @@ def server_is_up(ingest_url: str) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--photos", type=Path, required=True, help="평가 사진이 있는 폴더. 하위 폴더까지 찾는다")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--photos", type=Path, help="평가 사진이 있는 폴더. 하위 폴더까지 찾는다")
+    source.add_argument("--videos", type=Path, help="3D 평가 영상(mp4)이 있는 폴더 (docs/eval_videos_3d.md)")
+    parser.add_argument("--only", default="", help="--videos에서 틀 영상. 이름의 앞부분을 쉼표로 잇는다 (예: uc01,5s-1)")
     parser.add_argument("--collect", type=Path, help="영상을 틀지 않고 필요한 사진만 이 새 폴더로 복사한다")
     parser.add_argument("--seconds", type=float, default=5.0, help="사진 한 장을 보여 주는 시간(초)")
     parser.add_argument("--ingest-url", default=os.environ.get("CENTRAL_INGEST_URL", "http://127.0.0.1:8000/api/v1/edge/ingest"))
@@ -126,22 +147,38 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hls-port", type=int, default=8888)
     args = parser.parse_args(argv)
 
-    if not args.photos.is_dir():
-        parser.error(f"사진 폴더가 없습니다: {args.photos}")
+    folder = args.photos or args.videos
+    if not folder.is_dir():
+        parser.error(f"폴더가 없습니다: {folder}")
     if args.seconds <= 0:
         parser.error("--seconds는 0보다 커야 합니다.")
-    photos = {s["channel"]: find_photos(args.photos, s) for s in SCENES}
-    for s in SCENES:
-        count = len(photos[s["channel"]])
-        print(f"{s['channel']}  {s['camera']}: 사진 {count}장" + ("" if count else f"  ← 없음. 이름이 {s['clip']}_로 시작하는 사진이 필요합니다"))
-    photos = {ch: files for ch, files in photos.items() if files}
-    if not photos:
-        print("이 폴더에 시연용 평가 사진이 없습니다. 사진 받는 법: docs/virtual_cctv.md", file=sys.stderr)
-        return 1
+    photos: dict[str, list[Path]] = {}
+    videos: dict[str, Path] = {}
+    if args.videos:
+        if args.collect:
+            parser.error("--collect는 --photos와 함께 씁니다.")
+        videos = find_videos(args.videos, args.only)
+        for s in VIDEO_SCENES:
+            if s["channel"] in videos:
+                print(f"{s['channel']}  {s['camera']}")
+        if not videos:
+            print("틀 영상이 없습니다. --only의 이름과 폴더를 확인하세요: docs/eval_videos_3d.md", file=sys.stderr)
+            return 1
+    else:
+        photos = {s["channel"]: find_photos(args.photos, s) for s in SCENES}
+        for s in SCENES:
+            count = len(photos[s["channel"]])
+            print(f"{s['channel']}  {s['camera']}: 사진 {count}장" + ("" if count else f"  ← 없음. 이름이 {s['clip']}_로 시작하는 사진이 필요합니다"))
+        photos = {ch: files for ch, files in photos.items() if files}
+        if not photos:
+            print("이 폴더에 시연용 평가 사진이 없습니다. 사진 받는 법: docs/virtual_cctv.md", file=sys.stderr)
+            return 1
     if args.collect:
         collect(photos, args.collect)
         print(f"{sum(map(len, photos.values()))}장을 {args.collect}에 복사했습니다. AI-Hub 사진이므로 Git이나 공개된 곳에 올리지 마세요.")
         return 0
+    playing = [s for s in SCENES + VIDEO_SCENES if s["channel"] in photos or s["channel"] in videos]
+    channels = [s["channel"] for s in playing]
 
     tools = {name: shutil.which(name) for name in ("mediamtx", "ffmpeg")}
     if missing := [name for name, path in tools.items() if not path]:
@@ -166,7 +203,7 @@ def main(argv: list[str] | None = None) -> int:
         work = Path(tmp)
         config = work / "mediamtx.yml"
         config.write_text(server_config(args.rtsp_port, args.hls_port), encoding="utf-8")
-        outboxes = {ch: work / f"edge_{ch}" / "outbox.db" for ch in photos}
+        outboxes = {ch: work / f"edge_{ch}" / "outbox.db" for ch in channels}
         log_path = work / "mediamtx.log"
         log = log_path.open("w", encoding="utf-8")
         try:
@@ -176,9 +213,10 @@ def main(argv: list[str] | None = None) -> int:
                 log.flush()
                 print("가상 NVR을 켜지 못했습니다.\n" + log_path.read_text(encoding="utf-8", errors="replace")[-600:], file=sys.stderr)
                 return 1
-            for scene in SCENES:
-                ch = scene["channel"]
-                if ch not in photos:
+            for ch in channels:
+                url = f"rtsp://127.0.0.1:{args.rtsp_port}/{ch}"
+                if ch in videos:
+                    running[f"{ch} 영상"] = subprocess.Popen(replay_command(tools["ffmpeg"], videos[ch], url), start_new_session=True)
                     continue
                 folder = work / ch
                 folder.mkdir()
@@ -186,18 +224,17 @@ def main(argv: list[str] | None = None) -> int:
                 files = [p for p in photos[ch] if p.suffix == suffix]
                 for i, p in enumerate(files):
                     shutil.copy2(p, folder / f"{i:05d}{suffix}")
-                url = f"rtsp://127.0.0.1:{args.rtsp_port}/{ch}"
                 running[f"{ch} 영상"] = subprocess.Popen(publish_command(tools["ffmpeg"], folder, suffix, args.seconds, url), start_new_session=True)
-            if not wait_until(lambda: all(channel_is_ready(args.rtsp_port, ch) for ch in photos), running, 30 + 2 * args.seconds):
+            if not wait_until(lambda: all(channel_is_ready(args.rtsp_port, ch) for ch in channels), running, 30 + 2 * args.seconds):
                 print("영상을 틀지 못했습니다. 위의 ffmpeg 오류를 확인하세요.", file=sys.stderr)
                 return 1
-            for scene in SCENES:
+            for scene in playing:
                 ch = scene["channel"]
-                if ch in photos and not args.nvr_only:
+                if not args.nvr_only:
                     cmd = [sys.executable, str(ROOT / "edge/edge_agent.py"), "--stream", "--db", str(outboxes[ch]),
                            "--rtsp-url", f"rtsp://127.0.0.1:{args.rtsp_port}/{ch}", "--camera-id", scene["camera_id"], "--interval-sec", "10"]
                     running[f"{ch} 엣지"] = subprocess.Popen(cmd, env=env, start_new_session=True)
-            print("\n영상 보기: " + "  ".join(f"http://127.0.0.1:{args.hls_port}/{ch}" for ch in photos) + "\n끝내기: Ctrl+C\n", flush=True)
+            print("\n영상 보기: " + "  ".join(f"http://127.0.0.1:{args.hls_port}/{ch}" for ch in channels) + "\n끝내기: Ctrl+C\n", flush=True)
             while True:
                 for _ in range(10):
                     for name, proc in running.items():
@@ -208,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
                 if not args.nvr_only:
                     counts = {ch: outbox_counts(db) for ch, db in outboxes.items()}
                     line = "  ".join(f"{ch} 보냄 {sent}장" + (f" (대기 {wait})" if wait > 1 else "") for ch, (sent, wait) in counts.items())
-                    hint = "  ← 서버가 받지 않습니다. 서버 창의 401(토큰)·404(DEMO_VIRTUAL_CCTV)를 확인하세요" if all(w > 2 for _, w in counts.values()) else ""
+                    hint = f"  ← 서버가 받지 않습니다. 서버 창의 401(토큰)·404({"DEMO_VIRTUAL_VIDEOS" if videos else "DEMO_VIRTUAL_CCTV"})를 확인하세요" if all(w > 2 for _, w in counts.values()) else ""
                     print(line + hint, flush=True)
         except KeyboardInterrupt:
             print("\n끝냅니다.")

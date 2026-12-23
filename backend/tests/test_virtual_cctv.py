@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import json
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -15,7 +17,7 @@ from app.models import Camera, Event, Zone
 from app.services import adapters
 from app.services.inspection_service import ingest_frame_and_evaluate
 from app.services.seed import ensure_demo_seed
-from app.services.virtual_cctv import SCENES, ensure_virtual_cctv
+from app.services.virtual_cctv import SCENES, VIDEO_SCENES, ensure_virtual_cctv, ensure_virtual_videos
 
 CART_ON_AISLE = [("person", [533, 318, 751, 778]), ("hand_cart", [659, 548, 801, 769]), ("cardboard_box", [669, 623, 787, 724])]
 CART_HOME = [("person", [1007, 214, 1179, 748]), ("hand_cart", [1143, 485, 1325, 748])]
@@ -25,7 +27,7 @@ FIVE_BOXES = [("cardboard_box", b) for b in ([1046, 478, 1162, 594], [1126, 475,
 
 class LabelDetector:
     model_id, model_version = "labels", "test"
-    class_names = ["person", "cardboard_box", "hand_cart"]
+    class_names = ["person", "cardboard_box", "hand_cart", "jerrycan", "fire_extinguisher"]
     found: list = []
 
     def detect(self, image_bytes, conf_threshold, *, hint_detections=None):
@@ -39,14 +41,15 @@ def site(demo_client, monkeypatch):
     with db_mod.SessionLocal() as db:
         s = ensure_demo_seed(db)
         ensure_virtual_cctv(db, s)
+        ensure_virtual_videos(db, s)
         yield db, s, detector
 
 
-def _play(site, channel: str, frames: list) -> list[str]:
+def _play(site, channel: str, frames: list, kind: str = "cctv") -> list[str]:
     db, s, detector = site
-    cam = db.get(Camera, f"virtual-cctv-{channel}")
+    cam = db.get(Camera, f"virtual-{kind}-{channel}")
     buf = io.BytesIO()
-    Image.effect_noise((1920, 1080), 60).convert("RGB").save(buf, "JPEG")
+    Image.effect_noise((96, 54), 60).resize((1920, 1080)).convert("RGB").save(buf, "JPEG")  # 뭉툭한 무늬라 빨리 압축된다
     start = utcnow()
     for i, found in enumerate(frames):
         detector.found = found
@@ -82,3 +85,21 @@ def test_starting_again_does_not_add_cameras_twice(site):
 def test_mock_detector_is_refused(demo_client):
     with db_mod.SessionLocal() as db, pytest.raises(RuntimeError, match="학습한 모델"):
         ensure_virtual_cctv(db, ensure_demo_seed(db))
+
+
+VIDEO_TRUTH = json.loads((Path(__file__).parent / "virtual_videos_truth.json").read_text(encoding="utf-8"))
+VIDEO_ALERTS = {
+    "uc01-1": ["PRIORITY"], "uc01-2": ["PRIORITY"], "uc01-3": [],
+    "uc03-1": ["PRIORITY"], "uc03-2": ["PRIORITY"],
+    "uc04-1": ["PRIORITY"], "uc04-2": ["CAUTION"],
+    "uc05-1": ["PRIORITY"], "uc05-2": ["NEEDS_REVIEW"],
+    "uc06-1": ["CAUTION"], "uc06-2": ["CAUTION"],
+    "5s-1": ["NEEDS_REVIEW"], "5s-2": [], "5s-3": ["NEEDS_REVIEW"],
+    "uc07-1": [], "uc07-2": [],
+}
+
+
+@pytest.mark.parametrize("channel", [s["channel"] for s in VIDEO_SCENES])
+def test_videos_alert_as_intended(site, channel):
+    """영상의 정답 위치를 10초마다 넣는다. 어두워지거나 가려지는 장면(uc07)은 사진이 있어야 볼 수 있어 여기서는 정상이다."""
+    assert _play(site, channel, VIDEO_TRUTH[channel], "video") == VIDEO_ALERTS[channel]

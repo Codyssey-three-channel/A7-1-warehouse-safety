@@ -76,7 +76,13 @@ def test_alembic_initial_migration_roundtrip_and_check(tmp_path: Path) -> None:
         assert proc.returncode == 0, f"{args} 실패:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
 
 
-def test_official_report_approval_generates_and_serves_real_pdf(demo_client: TestClient) -> None:
+@pytest.fixture()
+def no_korean_font(monkeypatch):
+    """한글 글꼴이 있는 PC에서도 간이 PDF로 검사한다."""
+    monkeypatch.setattr("app.services.pdf_builder._CANDIDATE_KOREAN_FONTS", ())
+
+
+def test_official_report_approval_generates_and_serves_real_pdf(demo_client: TestClient, no_korean_font) -> None:
     assignee_h = get_demo_user_headers(demo_client, "assignee@local")
     safety_h = get_demo_user_headers(demo_client, "safety@local")
     manager_h = get_demo_user_headers(demo_client, "manager@local")
