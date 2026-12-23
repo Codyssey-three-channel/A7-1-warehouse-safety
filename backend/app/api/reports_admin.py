@@ -27,6 +27,8 @@ from app.models import (
     Line,
     Site,
     Zone,
+    GlossaryGap,
+    GlossaryTerm,
     LLMDraft,
     NotificationPolicy,
     Report,
@@ -39,6 +41,8 @@ from app.services.adapters import get_llm_adapter, get_storage_adapter
 from app.services.approval_service import create_and_submit_request, write_audit
 from app.services.inspection_service import PhotoUnavailable, blurred_event_photo, compute_report_summary, run_retention_sweep, save_asset
 from app.services.pdf_builder import find_korean_ttf
+from app.services import glossary
+from app.services.pubsub import broker
 from app.services.llm_query import Aliases, validate_and_execute_plan
 
 router = APIRouter()
@@ -337,22 +341,37 @@ def _names_to_hide(db: Session, site_id: str) -> dict[str, list[tuple[str, str]]
     }
 
 
+class LLMQueryBody(LLMPromptBody):
+    skip_unknown: bool = False  # 사전에 없는 말을 빼고 조회한다
+
+
 @router.post("/llm/query")
 def llm_query(
-    body: LLMPromptBody,
+    body: LLMQueryBody,
     ctx: AuthContext = Depends(get_current_user),
     ro_db: Session = Depends(get_llm_ro_db),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     adapter = get_llm_adapter()
     external = get_settings().llm_backend.lower() == "api"
-    aliases = Aliases(_names_to_hide(db, ctx.site_id) if external else {})
+    embedder = glossary.get_embedder()
+    names = _names_to_hide(db, ctx.site_id) if external or embedder.backend == "api" else {}
+    aliases = Aliases(names)
+    terms = glossary.find_terms(db, ctx.site_id, body.prompt, embedder, aliases.hide)
     try:
-        plan, model_used = adapter.generate_query_plan(aliases.hide(body.prompt))
+        plan, model_used = adapter.generate_query_plan(aliases.hide(body.prompt), [(aliases.hide(t.term), aliases.hide(t.meaning)) for t in terms])
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     plan = aliases.restore(plan)
-    result = validate_and_execute_plan(ro_db, ctx.site_id, body.prompt, plan)
+    if dates := glossary.date_words(plan):
+        plan["summary_ko"] = f"{plan.get('summary_ko', '')} (날짜 조건은 적용하지 못함: {', '.join(dates)})".strip()
+    unknown = [] if plan.get("reject") is True else glossary.record_unknown(db, ctx.site_id, body.prompt, plan.get("unknown_terms"))
+    if unknown and not body.skip_unknown:
+        result = {"valid": False, "error": f"사전에 없는 말이 있어 조회하지 않았습니다: {', '.join(unknown)}", "applied_plan": None, "rows": []}
+        broker.publish(ctx.site_id, "glossary.missing", {"terms": unknown})
+    else:
+        result = validate_and_execute_plan(ro_db, ctx.site_id, body.prompt, plan)
+    result |= {"unknown_terms": unknown, "used_terms": [t.term for t in terms if glossary.norm(t.term) in glossary.norm(body.prompt)]}
     draft = LLMDraft(
         site_id=ctx.site_id,
         requested_by=ctx.user.id,
@@ -363,7 +382,66 @@ def llm_query(
     )
     db.add(draft)
     db.commit()
-    return {"model_used": model_used, "egress_bytes": getattr(adapter, "egress_bytes", 0), **result}
+    return {"model_used": model_used, "egress_bytes": getattr(adapter, "egress_bytes", 0) + embedder.egress_bytes, **result}
+
+
+# ---------------------------------------------------------------------------
+# 용어 사전 (통합 명세 5.9)
+# ---------------------------------------------------------------------------
+class GlossaryTermBody(BaseModel):
+    term: str = Field(min_length=1, max_length=60, pattern=r"\S")
+    meaning: str = Field(min_length=1, max_length=300, pattern=r"\S")
+
+
+@router.get("/llm/glossary")
+def list_glossary(ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    terms = db.scalars(select(GlossaryTerm).where(GlossaryTerm.site_id == ctx.site_id).order_by(GlossaryTerm.term))
+    gaps = db.scalars(select(GlossaryGap).where(GlossaryGap.site_id == ctx.site_id, GlossaryGap.status == "OPEN").order_by(GlossaryGap.last_asked_at.desc()))
+    return {
+        "terms": [{"id": t.id, "term": t.term, "meaning": t.meaning} for t in terms],
+        "gaps": [{"id": g.id, "term": g.term, "question": g.question, "asked_count": g.asked_count} for g in gaps],
+    }
+
+
+@router.post("/llm/glossary")
+def save_glossary_term(body: GlossaryTermBody, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    embedder = glossary.get_embedder()
+    aliases = Aliases(_names_to_hide(db, ctx.site_id) if embedder.backend == "api" else {})
+    row, before = glossary.save_term(db, site_id=ctx.site_id, user_id=ctx.user.id, term=body.term, meaning=body.meaning, embedder=embedder, hide=aliases.hide)
+    write_audit(
+        db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="GLOSSARY_TERM_SAVED", resource_type="GLOSSARY_TERM", resource_id=row.id,
+        before_json={"meaning": before} if before is not None else None, after_json={"term": row.term, "meaning": row.meaning},
+    )
+    db.commit()
+    broker.publish(ctx.site_id, "glossary.updated", {"term": row.term})
+    return {"id": row.id, "term": row.term, "meaning": row.meaning, "embedding_model": row.embedding_model}
+
+
+@router.delete("/llm/glossary/{term_id}")
+def delete_glossary_term(
+    term_id: str,
+    ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    row = db.scalar(select(GlossaryTerm).where(GlossaryTerm.id == term_id, GlossaryTerm.site_id == ctx.site_id))
+    if not row:
+        raise HTTPException(status_code=404, detail="용어를 찾을 수 없습니다.")
+    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="GLOSSARY_TERM_DELETED", resource_type="GLOSSARY_TERM", resource_id=row.id, before_json={"term": row.term, "meaning": row.meaning})
+    db.delete(row)
+    db.commit()
+    return {"deleted": True}
+
+
+@router.post("/llm/glossary/gaps/{gap_id}/dismiss")
+def dismiss_glossary_gap(gap_id: str, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, bool]:
+    gap = db.scalar(select(GlossaryGap).where(GlossaryGap.id == gap_id, GlossaryGap.site_id == ctx.site_id))
+    if not gap:
+        raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다.")
+    gap.status = "DISMISSED"
+    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="GLOSSARY_GAP_DISMISSED", resource_type="GLOSSARY_GAP", resource_id=gap.id, after_json={"term": gap.term})
+    db.commit()
+    broker.publish(ctx.site_id, "glossary.updated", {"term": gap.term})
+    return {"dismissed": True}
 
 
 @router.post("/llm/config-drafts")

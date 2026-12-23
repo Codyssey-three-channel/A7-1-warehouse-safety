@@ -79,6 +79,7 @@ class Aliases:
         """names: 별칭 머리말 -> [(이름, id)]"""
         self._pairs = [(n, f"{kind}{i}") for kind, rows in names.items() for i, (n, _) in enumerate(rows, 1) if n.strip()]
         self._pairs.sort(key=lambda p: -len(p[0]))  # 긴 이름부터 바꿔야 짧은 이름이 일부만 바꾸지 않는다
+        self._names = {f"{kind}{i}": n for kind, rows in names.items() for i, (n, _) in enumerate(rows, 1)}
         self._ids = {f"{kind}{i}": rid for kind, rows in names.items() for i, (_, rid) in enumerate(rows, 1)}
 
     def hide(self, text_: str) -> str:
@@ -88,7 +89,13 @@ class Aliases:
         pattern = "|".join(re.escape(n) for n, _ in self._pairs)
         return re.sub(pattern, lambda m: by_name[m.group(0).casefold()], text_, flags=re.IGNORECASE)
 
+    def show(self, text_: str) -> str:
+        """우리 화면에 보일 글의 별칭을 이름으로 되돌린다."""
+        return re.sub(r"[가-힣]+?\d+", lambda m: self._names.get(m.group(0), m.group(0)), text_)
+
     def restore(self, plan: dict[str, Any]) -> dict[str, Any]:
+        if isinstance(plan.get("summary_ko"), str):
+            plan = {**plan, "summary_ko": self.show(plan["summary_ko"])}
         filters = plan.get("filters")
         if not isinstance(filters, dict):
             return plan

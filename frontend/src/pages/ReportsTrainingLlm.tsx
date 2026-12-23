@@ -317,6 +317,88 @@ export function TrainingPage() {
   );
 }
 
+function TermForm({ term, saveLabel, onSaved }: { term?: string; saveLabel: string; onSaved: () => void }) {
+  const [word, setWord] = useState(term ?? '');
+  const [meaning, setMeaning] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await apiFetch('/llm/glossary', { method: 'POST', body: JSON.stringify({ term: word, meaning }) });
+      setMeaning('');
+      if (!term) setWord('');
+      onSaved();
+    } catch (err: any) {
+      setError(`저장하지 못했습니다: ${err.message}`);
+    }
+  }
+
+  return (
+    <form onSubmit={save} className="flex flex-wrap items-center gap-2 text-xs">
+      {term ? <b className="text-slate-900">{term}</b> : <input required maxLength={60} aria-label="용어" placeholder="용어" className="w-32 rounded border border-slate-300 px-2 py-1.5" value={word} onChange={(e) => setWord(e.target.value)} />}
+      <input required maxLength={300} aria-label={term ? `${term}의 뜻` : '뜻'} placeholder="뜻 (예: A동 비상구 구역을 줄여 부르는 말)" className="min-w-48 flex-1 rounded border border-slate-300 px-2 py-1.5" value={meaning} onChange={(e) => setMeaning(e.target.value)} />
+      <button className="rounded bg-sky-600 px-3 py-1.5 font-semibold text-white">{saveLabel}</button>
+      {error && <span className="text-red-700">{error}</span>}
+    </form>
+  );
+}
+
+function GlossaryPanel({ version }: { version: number }) {
+  const [data, setData] = useState<{ terms: any[]; gaps: any[] }>({ terms: [], gaps: [] });
+  const [error, setError] = useState<string | null>(null);
+
+  function load() {
+    apiFetch('/llm/glossary').then((d) => { setData(d); setError(null); }).catch((err: any) => setError(err.message));
+  }
+  useEffect(load, [version]);
+
+  async function call(path: string, method: string) {
+    try {
+      await apiFetch(path, { method });
+      load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 text-xs">
+      <h2 className="text-sm font-bold text-slate-900">용어 사전</h2>
+      {error && <p className="text-red-700">오류: {error}</p>}
+      {data.gaps.length > 0 && (
+        <div className="space-y-2 rounded-lg bg-amber-50 p-3">
+          <h3 className="font-bold text-amber-900">사전에 없는 말 {data.gaps.length}개</h3>
+          {data.gaps.map((g) => (
+            <div key={g.id} className="space-y-1">
+              <p className="text-slate-600">“{g.question}” ({g.asked_count}번 나옴)</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex-1"><TermForm term={g.term} saveLabel="사전에 추가" onSaved={load} /></div>
+                <button onClick={() => call(`/llm/glossary/gaps/${g.id}/dismiss`, 'POST')} className="text-slate-600 underline">사전에 넣을 말이 아님</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <TermForm saveLabel="추가" onSaved={load} />
+      {data.terms.length === 0 ? (
+        <p className="text-slate-500">아직 추가한 말이 없습니다.</p>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {data.terms.map((t) => (
+            <li key={t.id} className="flex items-center gap-3 py-1.5">
+              <b className="text-slate-900">{t.term}</b>
+              <span className="flex-1 text-slate-700">{t.meaning}</span>
+              <button onClick={() => call(`/llm/glossary/${t.id}`, 'DELETE')} aria-label={`${t.term} 삭제`} className="text-slate-500 underline">삭제</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function AssistantPage() {
   const { llm_backend } = useRuntime();
   const local = llm_backend === 'mock' || llm_backend === 'ollama';
@@ -325,11 +407,21 @@ export function AssistantPage() {
   const [queryRes, setQueryRes] = useState<any | null>(null);
   const [draftRes, setDraftRes] = useState<any | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [glossaryVersion, setGlossaryVersion] = useState(0);
 
   async function runQuery(e: FormEvent) {
     e.preventDefault();
     setMsg(null);
-    setQueryRes(await apiFetch('/llm/query', { method: 'POST', body: JSON.stringify({ prompt }) }));
+    await ask();
+  }
+
+  async function ask(skip_unknown = false) {
+    try {
+      setQueryRes(await apiFetch('/llm/query', { method: 'POST', body: JSON.stringify({ prompt, skip_unknown }) }));
+    } catch (err: any) {
+      setMsg(`오류: ${err.message}`);
+    }
+    setGlossaryVersion((v) => v + 1);
   }
 
   async function runDraft(e: FormEvent) {
@@ -351,6 +443,8 @@ export function AssistantPage() {
       setMsg(`오류: ${err.message}`);
     }
   }
+
+  const unknown: string[] = queryRes?.unknown_terms ?? [];
 
   return (
     <div className="space-y-4">
@@ -380,12 +474,18 @@ export function AssistantPage() {
       {tab === 'query' && queryRes && (
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 text-xs">
           <div className="flex flex-wrap gap-2 items-center">
-            <span className={`rounded px-2 py-0.5 font-bold ${queryRes.valid ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>
-              {queryRes.valid ? 'allowlist 검증 통과' : '보안 정책 차단'}
+            <span className={`rounded px-2 py-0.5 font-bold ${queryRes.valid ? 'bg-emerald-100 text-emerald-800' : unknown.length ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>
+              {queryRes.valid ? 'allowlist 검증 통과' : unknown.length ? '뜻을 모르는 말이 있음' : '보안 정책 차단'}
             </span>
             <span className="text-slate-500">모델: {queryRes.model_used} · egress: {queryRes.egress_bytes} bytes</span>
           </div>
-          {queryRes.error && <div className="text-red-700 font-medium">{queryRes.error}</div>}
+          {queryRes.error && <div className={`font-medium ${unknown.length ? 'text-amber-800' : 'text-red-700'}`}>{queryRes.error}</div>}
+          {!queryRes.valid && unknown.map((term) => <TermForm key={term} term={term} saveLabel="사전에 추가하고 다시 조회" onSaved={() => ask()} />)}
+          {!queryRes.valid && unknown.length > 0 && (
+            <button onClick={() => ask(true)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700">이 말을 빼고 조회</button>
+          )}
+          {queryRes.valid && unknown.length > 0 && <p className="text-amber-800">뜻을 몰라 빼고 조회한 말: {unknown.join(', ')}</p>}
+          {queryRes.used_terms?.length > 0 && <p className="text-slate-500">사전에서 찾은 말: {queryRes.used_terms.join(', ')}</p>}
           {queryRes.applied_plan?.summary_ko && <p className="text-slate-700">LLM이 이해한 질문: {queryRes.applied_plan.summary_ko}</p>}
           {queryRes.applied_plan && (
             <pre className="rounded bg-slate-900 text-slate-100 p-3 text-[11px] overflow-x-auto">{JSON.stringify(queryRes.applied_plan, null, 2)}</pre>
@@ -404,6 +504,8 @@ export function AssistantPage() {
           )}
         </div>
       )}
+
+      {tab === 'query' && <GlossaryPanel version={glossaryVersion} />}
 
       {tab === 'draft' && draftRes && (
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 text-xs">

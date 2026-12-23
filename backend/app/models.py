@@ -728,3 +728,39 @@ class LLMDraft(Base):
     approval_request_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("approval_requests.id"), nullable=True)
     applied_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class GlossaryTerm(Base):
+    """현장 용어와 뜻 (통합 명세 5.9)."""
+
+    __tablename__ = "glossary_terms"
+    __table_args__ = (UniqueConstraint("site_id", "term_key", name="uq_glossary_term"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    site_id: Mapped[str] = mapped_column(String(36), ForeignKey("sites.id"), nullable=False, index=True)
+    term: Mapped[str] = mapped_column(String(60), nullable=False)
+    term_key: Mapped[str] = mapped_column(String(60), nullable=False)  # 띄어쓰기와 대소문자를 없앤 말
+    meaning: Mapped[str] = mapped_column(String(300), nullable=False)
+    embedding_json: Mapped[list] = mapped_column(JSON, nullable=False)
+    embedding_model: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class GlossaryGap(Base):
+    """질문에 나왔지만 사전에 없던 말."""
+
+    __tablename__ = "glossary_gaps"
+    __table_args__ = (
+        UniqueConstraint("site_id", "term_key", name="uq_glossary_gap"),
+        CheckConstraint("status IN ('OPEN','ADDED','DISMISSED')", name="chk_glossary_gap_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    site_id: Mapped[str] = mapped_column(String(36), ForeignKey("sites.id"), nullable=False, index=True)
+    term: Mapped[str] = mapped_column(String(60), nullable=False)
+    term_key: Mapped[str] = mapped_column(String(60), nullable=False)
+    question: Mapped[str] = mapped_column(String(500), default="", nullable=False)  # 가장 최근에 나온 질문
+    status: Mapped[str] = mapped_column(String(12), default="OPEN", nullable=False)
+    asked_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_asked_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
