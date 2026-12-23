@@ -157,8 +157,9 @@ def test_docker_and_infra_production_hardening_files() -> None:
 
     compose_prod = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
     assert "migrator:" in compose_prod
-    assert "alembic" in compose_prod
-    assert "service_completed_successfully" in compose_prod
+    compose_base = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert '"alembic", "-c", "/app/alembic.ini", "upgrade", "head"' in compose_base
+    assert compose_base.count("db-hardening:\n        condition: service_completed_successfully") == 3  # api, worker 2개
 
 
 def test_llm_query_uses_v_llm_views_only(demo_client: TestClient) -> None:

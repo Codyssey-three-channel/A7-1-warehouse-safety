@@ -64,6 +64,6 @@ services:
       DETECTOR_WEIGHTS_PATH: ${DETECTOR_WEIGHTS_PATH:-/models/yolo26s_best_epoch67_run87.pt}
     stop_grace_period: 30s
 
-  # 카메라가 서버와 같은 망에 있을 때만 쓴다 (--profile edge). 현장 장비에 따로 둘 때는 infra와 edge/의 systemd 파일을 쓴다
+  # 카메라가 서버와 같은 망에 있을 때만 쓴다 (--profile edge). 현장 장비에 따로 둘 때는 edge/의 systemd 파일을 쓴다
   edge-agent:
     env_file: .env.prod
