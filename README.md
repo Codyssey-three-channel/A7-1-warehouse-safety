@@ -13,7 +13,7 @@
 [![CI](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml/badge.svg)](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml)
 [![Alembic](https://img.shields.io/badge/Alembic-8%20revisions-58a6ff)](backend/alembic/versions/)
 [![LLM%20Gold](https://img.shields.io/badge/LLM%20gold%20set-100%20cases-8957e5)](scripts/bench/llm_gold_v1.jsonl)
-[![Docs](https://img.shields.io/badge/docs-37개-58a6ff)](docs/)
+[![Docs](https://img.shields.io/badge/docs-38개-58a6ff)](docs/)
 
 [**실행 런북**](docs/external_execution_runbook.md) · [**문서**](docs/design/README.md) · [**LLM 계획**](docs/llm_selection_and_training_plan.md) · [**브랜치 전략**](docs/branch_strategy.md) · [**검증**](#-검증)
 
@@ -23,7 +23,7 @@
 
 > **중요 고지:** 본 시스템의 자동 스냅샷 점검은 **법정 안전 점검 및 사람의 현장 확인을 대체하지 않습니다.**
 
-> **통합본의 상태:** [A7-1-Kim_giyeop](https://github.com/Codyssey-three-channel/A7-1-Kim_giyeop)의 커밋 이력을 이어받아 [통합 명세](docs/team_spec_2026-12-22.md)를 구현하는 저장소입니다. 명세의 AI 권장값과 바탕 저장소 선택은 **다음 팀 회의에서 정할 때까지 임시**입니다. cho와 cheol의 코드는 아직 옮기지 않았습니다. 구현한 범위는 [차용 계획의 작업 순서](docs/adoption_plan_2026-12-22.md#5-작업-순서)에 있습니다.
+> **통합본의 상태:** [A7-1-Kim_giyeop](https://github.com/Codyssey-three-channel/A7-1-Kim_giyeop)의 커밋 이력을 이어받아 [통합 명세](docs/team_spec_2026-12-22.md)를 구현하는 저장소입니다. 명세는 2026-12-23에 **확정**했습니다. cho와 cheol의 코드는 아직 옮기지 않았습니다. 구현한 범위는 [차용 계획의 작업 순서](docs/adoption_plan_2026-12-22.md#5-작업-순서)에 있습니다.
 
 ## 프로젝트 소개
 
@@ -107,7 +107,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 | `scripts/bench/` | 벤치/골드셋 + **16 passed** | `llm_gold_v1.jsonl` (`100건`), `eval_llm_json.py`, `eval_zone_judgment.py`, `benchmark_inference.py` |
 | `scripts/ops/` | 운영 도구 + **1 passed** | `preflight_check.py`(모델 해시 확인 포함), `backup_restore.sh`, `run_training_comparison.py` |
 | `infra/` | Postgres · Nginx · Systemd | `post_migrate_hardening.sql`, TLS/리버스 프록시, Edge 워치독 |
-| `docs/` | **37개** `.md` | 명세·결정 로그(`Q1~Q42`)·설계 8편·런북·LLM 계획·브랜치 전략 |
+| `docs/` | **38개** `.md` | 명세·결정 로그(`Q1~Q42`)·설계 8편·런북·LLM 계획·브랜치 전략 |
 | `01_*.md` ~ `06_*.md` | 6개 | 초기 인수인계 아카이브(`main` 보존본) |
 
 </details>
@@ -220,9 +220,9 @@ PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode ollama
 |---|---|---|
 | **실행 · 운영** | [외부 실행 런북](docs/external_execution_runbook.md) · [데모 런북](docs/demo_runbook.md) | 데이터 → 학습 → 배포 → 롤백 · 로컬 시연 |
 | **LLM · CV** | [LLM 선정·평가·학습 계획](docs/llm_selection_and_training_plan.md) · [파인튜닝 계획](docs/fine_tuning_and_continual_learning_plan.md) · [**YOLO26s와 RF-DETR 비교**](docs/rfdetr_comparison.md) · [**Kaggle 학습 안내**](docs/kaggle_training_guide.md) · [변화 감지 게이트와 구역 판정 정확도](docs/change_gate_and_zone_accuracy.md) · [Q40 촬영 가이드](docs/q40_test_capture_guide.md) | Tier 1 `qwen3:4b` 기준선, `freeze`/단일 파일 배포, 평가셋 규칙 |
-| **기획 · 설계** | [**통합 명세(2026-12-22, 회의 전 임시안)**](docs/team_spec_2026-12-22.md) · [**결정이 필요한 것**](docs/open_questions_2026-12-22.md) · [차용 계획과 앞으로 할 일](docs/adoption_plan_2026-12-22.md) · [결정 로그(`Q1~Q42`)](docs/decisions_2026-12-20.md) · [MVP 명세 v1.4](docs/mvp_spec_v1.md) · [설계 문서 8편](docs/design/README.md) | 기능·화면·시스템·네트워크·DB·파이프라인·워크플로우 |
+| **기획 · 설계** | [**통합 명세(확정)**](docs/team_spec_2026-12-22.md) · [**결정 목록**](docs/open_questions_2026-12-22.md) · [차용 계획과 앞으로 할 일](docs/adoption_plan_2026-12-22.md) · [결정 로그(`Q1~Q42`)](docs/decisions_2026-12-20.md) · [MVP 명세 v1.4](docs/mvp_spec_v1.md) · [설계 문서 8편](docs/design/README.md) | 기능·화면·시스템·네트워크·DB·파이프라인·워크플로우 |
 | **검증 · 감사** | [TDD 테스트 계획](docs/test_plan_tdd.md) · [운영 권장안 감사](docs/production_readiness_recommendations.md) · [법령 참고표](docs/legal_reference_table.md) | 추적성 매트릭스, 16건 감사, 법령 참고 고지 |
-| **협업 · 브랜치** | [**역할**](docs/roles.md) · [**컨벤션**](docs/conventions.md) · [**코드 출처**](docs/code_origins.md) · [브랜치 전략](docs/branch_strategy.md) · [회의 준비 자료](docs/meeting_2026-12-22_pack.md) | 누가 무엇을 맡는지, 작업 규칙, 어느 저장소에서 가져왔는지, 브랜치 운영안 |
+| **협업 · 브랜치** | [**역할**](docs/roles.md) · [**역할별로 구현할 명세**](docs/role_tasks.md) · [**컨벤션**](docs/conventions.md) · [**코드 출처**](docs/code_origins.md) · [브랜치 전략](docs/branch_strategy.md) · [회의 준비 자료](docs/meeting_2026-12-22_pack.md) | 누가 무엇을 맡는지, 작업 규칙, 어느 저장소에서 가져왔는지, 브랜치 운영안 |
 | **초기 아카이브** | `01_product_brief.md` ~ `06_handover.md` | 초기 인수인계 문서 보존본 |
 
 <br>
