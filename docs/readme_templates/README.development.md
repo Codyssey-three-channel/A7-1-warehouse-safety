@@ -45,6 +45,8 @@ docker compose --profile central --profile edge up -d
 
 ## 개발 규칙
 
+전체 규칙은 [컨벤션](../conventions.md)에 있다. 아래는 요약이다.
+
 1. **브랜치 네이밍:** `feat/<영역>-<요약>`, `fix/<이슈>-<요약>`, `docs/<주제>` → **`development`로 PR** (직접 push 금지)
 2. **커밋 경계:** 하나의 논리 목적당 1커밋 (`feat(backend)`, `feat(frontend)`, `feat(bench)`, `fix(ci)`, `docs,config`), 관련 이슈 `Closes #N` 연결
 3. **금지 항목:** 실제 고객 사진·PII, `.env.prod`, 가중치(`.pt`/`.onnx`/`.engine`), `ALLOW_MOCK_FALLBACK=true`를 `production` 기본값으로 넣는 변경
