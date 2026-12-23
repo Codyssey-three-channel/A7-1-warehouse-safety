@@ -26,6 +26,8 @@ python scripts/ops/run_training_comparison.py --data <dataset.yaml> --output <�
 # 7) 학습과 검증이 같은 촬영분을 나눠 갖지 않게 목록을 다시 나누기
 python scripts/dataset/clip_split.py --dataset <폴더> --output <새 폴더> --holdout-places F02,G03,G05
 
-# 8) 단위 테스트 (GPU 불필요)
+# 8) RF-DETR 학습과 YOLO26s와의 비교: docs/rfdetr_comparison.md
+
+# 9) 단위 테스트 (GPU 불필요)
 python3 -m unittest scripts/training/test_training_pipeline.py -v
 ```

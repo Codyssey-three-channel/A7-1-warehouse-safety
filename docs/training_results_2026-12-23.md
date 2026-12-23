@@ -70,6 +70,8 @@ python scripts/dataset/clip_split.py --dataset "<거르기 전 폴더>" --output
 python scripts/training/train_yolo.py --config configs/train/yolo26s_rtx4060.yaml --data "<새 폴더>/dataset.yaml" --output-dir runs/yolo26s_place_split
 ```
 
+RF-DETR도 같은 사진으로 학습해 비교한다. 순서는 [YOLO26s와 RF-DETR 비교](rfdetr_comparison.md)에 있다.
+
 ### 4-3. 없는 물건의 사진을 모은다
 
 | 물건 | 지금 | 필요한 것 |

@@ -60,6 +60,7 @@ jobs:
           python -m unittest scripts/training/kaggle/test_kaggle_pack.py -v
           pip install psutil
           python -m unittest scripts/training/test_compare_yolo.py -v
+          python -m unittest scripts/training/test_score_detectors.py -v
           python -m unittest scripts/training/test_resource_guard.py -v
           python -m unittest scripts/training/test_resized_image_cache.py -v
           python -m unittest scripts/training/test_resume_relocation.py -v
