@@ -61,12 +61,12 @@ def main() -> int:
     rows = []
     for f in sorted(a.videos.glob("*.mp4")):
         truth = json.loads(f.with_suffix(".json").read_text(encoding="utf-8"))
-        spec, dark = zone_spec(truth), truth["key"].startswith("uc07")
+        spec, dark = zone_spec(truth), truth["video"].startswith("uc07")
         first: list[bytes] = []
         inspectors = {"detector": DetectorInspector(detector, conf), "reference": ReferenceInspector(detector, conf, lambda: first[0])}
-        blind_at = [e["at_sec"] for e in truth["events"][-2:]] if truth["key"].startswith("uc07-1") else [truth["events"][-1]["at_sec"], truth["seconds"]]
+        blind_at = [e["at_sec"] for e in truth["events"][-2:]] if truth["video"].startswith("uc07-1") else [truth["events"][-1]["at_sec"], truth["seconds"]]
         blind_from, blind_to = blind_at
-        row = {"key": truth["key"], "frames": 0, "detector": 0, "reference": 0, "detail": []}
+        row = {"key": truth["video"], "frames": 0, "detector": 0, "reference": 0, "detail": []}
         for t, photo in frames(f, truth["seconds"]):
             first.append(photo)
             real = truth["objects_every_sec"][t]["objects"]

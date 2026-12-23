@@ -47,7 +47,7 @@ ITEM_LABELS = {"fire_extinguisher": "소화기", "jerrycan": "말통"}
 
 def catalog_entry(truth: dict) -> dict:
     """시연 서버에 등록할 카메라와 구역 하나."""
-    rule, key = dict(truth["rule"]), truth["key"]
+    rule, key = dict(truth["rule"]), truth["video"]
     qty, target = rule.pop("expected_qty", None), rule["target_classes_json"][0]
     code = key.split("_")[0]
     entry = {
@@ -81,7 +81,7 @@ def main() -> int:
                 runs[-1][2] = i * 10
             else:
                 runs.append([v, i * 10, i * 10])
-        print(f"{truth['key']:26} {' → '.join(f'{v}({a}~{b}초)' for v, a, b in runs)}   [{truth['expect']}]")
+        print(f"{truth['video']:26} {' → '.join(f'{v}({a}~{b}초)' for v, a, b in runs)}   [{truth['expect']}]")
     return 0
 
 

@@ -206,7 +206,7 @@ class Film:
         corners = ZONES[self.sc.zone]
         xs, ys = [p[0] for p in corners], [p[1] for p in corners]
         return {
-            "key": self.sc.key, "zone": self.sc.zone, "scenario": self.sc.scenario, "title": self.sc.title, "expect": self.sc.expect,
+            "video": self.sc.key, "zone": self.sc.zone, "scenario": self.sc.scenario, "title": self.sc.title, "expect": self.sc.expect,
             "is_synthetic": True, "camera": self.sc.camera, "light": self.sc.light, "seconds": self.sc.seconds, "fps": FPS, "size": [WIDTH, HEIGHT],
             "zone_polygon": [[round(v, 1) for v in self.stage.pixel(p)] for p in corners],
             "zone_size_cm": {"width_cm": round((max(xs) - min(xs)) * 100), "height_cm": round((max(ys) - min(ys)) * 100)},
