@@ -30,6 +30,7 @@ def _clear_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
         "EDGE_API_TOKEN",
         "ENABLE_DEMO_SEED",
         "ENABLE_DEMO_ENDPOINTS",
+        "DEMO_VIRTUAL_CCTV",
         "DATABASE_URL",
         "LOCAL_STORAGE_DIR",
         "DETECTOR_BACKEND",

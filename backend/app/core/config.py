@@ -108,6 +108,7 @@ class Settings(BaseSettings):
 
     enable_demo_seed: bool = True
     enable_demo_endpoints: bool = True
+    demo_virtual_cctv: bool = False  # 평가 사진을 트는 가상 CCTV 3대를 시연에 더한다 (docs/virtual_cctv.md)
     cors_allow_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     @field_validator("detector_conf_threshold", mode="before")

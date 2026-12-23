@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { Activity, AlertOctagon, ArrowRight, CameraOff, CheckSquare } from 'lucide-react';
 import { apiFetch, formatKST } from '../lib/api';
+import { useLiveReload } from '../lib/live';
 import { AlertBadge, DemoControlBar, StatusBadge } from '../components/Common';
 
 export default function DashboardPage() {
@@ -28,6 +29,7 @@ export default function DashboardPage() {
   useEffect(() => {
     load();
   }, []);
+  useLiveReload(() => load().catch(() => {}), (u) => u.type.startsWith('event.') || u.type === 'camera.health');
 
   const prio = events.filter((e) => e.alert_level === 'PRIORITY').length;
   const review = events.filter((e) => e.alert_level === 'NEEDS_REVIEW').length;

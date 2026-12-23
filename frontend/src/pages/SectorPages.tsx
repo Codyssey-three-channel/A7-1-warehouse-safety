@@ -1,6 +1,7 @@
 import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, formatKST, getSavedUser } from '../lib/api';
+import { useLiveReload } from '../lib/live';
 import { className, DAYS, OBJECT_CLASSES, ROLES, RULE_TYPES } from '../lib/labels';
 import { AuthImage } from '../components/Common';
 import PointPicker, { addPoint, Point } from '../components/PointPicker';
@@ -28,6 +29,7 @@ export function SectorDetailPage() {
   useEffect(() => {
     load();
   }, [zoneId]);
+  useLiveReload(() => load().catch(() => {}), (u) => u.type === 'inspection.completed' && u.data?.camera_id === detail?.zone.camera_id);
 
   async function saveMemo(objId: string) {
     try {

@@ -77,6 +77,7 @@
 - 평가 사진 정답표 도구: `scripts/bench/q40_manifest.py`
 - 촬영분·장소로 다시 나누기: `scripts/dataset/clip_split.py`
 - Kaggle 학습 묶음: `scripts/training/kaggle/`
+- 가상 NVR·CCTV 시연: `scripts/demo/virtual_nvr.py`, `services/virtual_cctv.py`, `virtual_cctv.json`
 - 문서: 통합 명세, 결정이 필요한 것, 명세와 코드의 차이, 이 문서
 
 ## 7. 가져오려 했지만 아직 하지 않은 것
@@ -85,7 +86,7 @@
 |---|---|---|
 | cho | 조치한 뒤 나아졌는지, 다시 생겼는지 기록 (`follow_up`) | 만들지 않았다. 회의에서 넣을지 정한다 |
 | cho | 신뢰도 값을 바꿔 가며 재는 도구 (`samples/confidence_sweep.py`) | 평가 사진이 생기면 우리 채점 도구로 잰다 |
-| cheol | 사진 재생기와 가상 시계 | 만들지 않았다 |
+| cheol | 사진 재생기와 가상 시계 | cheol 코드는 쓰지 않았다. 사진을 RTSP로 트는 [가상 NVR](virtual_cctv.md)을 새로 만들었고, 가상 시계는 없다 |
 | cheol | RF-DETR 학습 자료 변환 (`tools/train/`) | RF-DETR을 학습하기로 하면 다시 본다 |
 
 일부러 가져오지 않은 것과 이유는 [차용 계획 4절](adoption_plan_2026-12-22.md#4-가져오지-않을-것)에 있다.
