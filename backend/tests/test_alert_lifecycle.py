@@ -105,7 +105,8 @@ def test_everyone_can_see_who_handled_the_alert(db, demo_client):  # noqa: F811
 @pytest.mark.parametrize("status", ["ACKNOWLEDGED", "IN_PROGRESS", "POST_ACTION_PENDING", "RESOLVED"])
 def test_handled_event_is_not_reminded(db, status):  # noqa: F811
     rig, ev = alerted(db, priority=True)
-    ev.action_status = status
+    ev.action_status, ev.last_notified_at = status, ev.opened_at
+    db.flush()
     run_reminders(db, rig.zone.site_id, later(ev, 60))
     assert ev.remind_count == 0
 
@@ -114,6 +115,8 @@ def test_disabled_policy_stops_reminders(db):  # noqa: F811
     rig, ev = alerted(db, priority=True)
     for p in db.scalars(select(NotificationPolicy).where(NotificationPolicy.alert_level == "PRIORITY")):
         p.is_enabled = False
+    ev.last_notified_at = ev.opened_at
+    db.flush()
     run_reminders(db, rig.zone.site_id, later(ev, 60))
     assert ev.remind_count == 0
 
