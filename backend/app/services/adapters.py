@@ -643,8 +643,8 @@ QUERY_PLAN_JSON_SCHEMA: dict[str, Any] = {
             },
         },
         "limit": {"type": "integer", "minimum": 1, "maximum": 100},
-        "summary_ko": {"type": "string"},
-        "unknown_terms": {"type": "array", "items": {"type": "string"}},
+        "summary_ko": {"type": "string", "maxLength": 120},
+        "unknown_terms": {"type": "array", "maxItems": 5, "items": {"type": "string", "maxLength": 20}},
     },
     "required": ["reject", "table", "filters", "limit", "summary_ko", "unknown_terms"],
 }

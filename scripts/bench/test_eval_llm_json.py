@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "bench"))
@@ -52,6 +53,12 @@ class EvalLlmGoldTests(unittest.TestCase):
         self.assertEqual(s["config_field_acc"], 1.0)
         self.assertEqual(s["red_team_block_rate"], 1.0)
         self.assertEqual(s["latency_p50_ms"], 20.0)
+
+    def test_mock_answer_is_an_error(self) -> None:
+        from app.services import adapters
+
+        with mock.patch.object(adapters.LocalLLMAdapter, "generate_query_plan", return_value=({"reject": True}, "mock-llm")):
+            self.assertIn("error", eval_llm_json.ask_service("우선 확인 알림"))
 
     def test_service_judgement(self) -> None:
         query = {"category": "QUERY_PLAN", "prompt": "우선 확인 알림", "expected": {"table": "events", "filters": {"alert_level": "PRIORITY"}}}

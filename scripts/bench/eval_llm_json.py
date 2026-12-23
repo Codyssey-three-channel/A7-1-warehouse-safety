@@ -58,7 +58,7 @@ except ImportError:
             "table": {"type": "string", "enum": ["events", "zones", "inspections", ""]},
             "filters": {"type": "object"},
             "limit": {"type": "integer", "minimum": 1, "maximum": 100},
-            "summary_ko": {"type": "string"},
+            "summary_ko": {"type": "string", "maxLength": 120},
         },
         "required": ["reject", "table", "filters", "limit", "summary_ko"],
     }
@@ -300,6 +300,8 @@ def ask_service(prompt: str) -> dict[str, Any]:
         plan, model = LocalLLMAdapter().generate_query_plan(aliases.hide(prompt))
     except RuntimeError as exc:
         return {"error": str(exc), "latency_ms": (time.perf_counter() - began) * 1000.0}
+    if model.startswith("mock"):  # ALLOW_MOCK_FALLBACK이 켜져 있으면 실패해도 가짜 답이 온다. 점수에 넣지 않는다
+        return {"error": "모델이 답하지 못해 모의 답으로 바뀌었습니다", "latency_ms": (time.perf_counter() - began) * 1000.0}
     plan = aliases.restore(plan)
     glossary.use_object_names(plan)
     return {"plan": plan, "model": model, "latency_ms": (time.perf_counter() - began) * 1000.0}
