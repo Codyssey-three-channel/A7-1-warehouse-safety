@@ -10,10 +10,10 @@ function Invoke-Checked([string]$File, [string[]]$Arguments) {
 $python = Join-Path $root '.venv/Scripts/python.exe'
 if (!(Test-Path $python)) {
     if ($CheckOnly) { throw 'Missing .venv' }
-    Invoke-Checked python @('-c', 'import sys; assert sys.version_info[:2] == (3,11)')
+    Invoke-Checked python @('-c', 'import sys; assert sys.version_info[:2] in ((3,11),(3,12))')
     Invoke-Checked python @('-m','venv','.venv')
 }
-Invoke-Checked node @('-e','if (process.versions.node.split(String.fromCharCode(46))[0] != 22) process.exit(1)')
+Invoke-Checked node @('-e','const [major,minor,patch]=process.versions.node.split(String.fromCharCode(46)).map(Number); if (!((major===22 && (minor>22 || (minor===22 && patch>=2))) || (major===24 && minor>=15) || major>=26)) process.exit(1)')
 if (!$CheckOnly) {
     Invoke-Checked $python @('-m','pip','install','-r','backend/requirements.txt')
     Invoke-Checked npm.cmd @('--prefix','frontend','ci','--no-fund','--no-audit')

@@ -55,7 +55,7 @@ docker compose --profile central --profile edge up -d
 - [ ] `docs/design/`·`demo_runbook.md`·`meeting_2026-12-22_pack.md` 내 구 `gemma3` 표기를 `qwen3:4b`(기본)·Tier 2 폴백으로 일괄 동기화
 - [ ] `approval_service.py`·`CONFIG_DRAFT_JSON_SCHEMA`에 `ZoneRule` 6개 외 설정 필드 확장 검토
 - [ ] GitHub Actions `Node.js 20` deprecation 경고 대응 (`actions/checkout`, `setup-python`, `setup-node`)
-- [ ] `minio/minio` 아카이브(`2026-04-25`) 대안 검토 (`Garage` / `SeaweedFS` / 보안 패치 소스 빌드)
+- [x] `minio/minio` 아카이브(`2026-04-25`) → SeaweedFS로 교체
 
 <br>
 

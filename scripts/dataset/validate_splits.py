@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import sys
@@ -97,6 +98,11 @@ def validate_yolo_label_file(lbl_path: Path, num_classes: int) -> list[str]:
     return issues
 
 
+def clip_of(sample_id: str) -> str:
+    """사진 이름에서 장면 번호를 떼면 촬영분이 남는다. L-211211_G18_C_UA-04_001_0106 → L-211211_G18_C_UA-04_001"""
+    return sample_id.rsplit("_", 1)[0]
+
+
 def run_validation(
     dataset_dir: Path,
     *,
@@ -104,6 +110,7 @@ def run_validation(
     allow_public_test: bool = False,
     dhash_threshold: int = 4,
     require_test_non_empty: bool = False,
+    workers: int = 1,
 ) -> dict[str, Any]:
     violations: list[dict[str, str]] = []
     warnings: list[str] = []
@@ -138,6 +145,14 @@ def run_validation(
         if grp:
             groups_by_split[sp].add(str(grp))
 
+    # AI-Hub가 나눠 준 train/val은 같은 촬영분을 나눠 갖는다. 그 점수는 처음 보는 장소의 점수가 아니다
+    aihub = [r for r in records if str(r.get("source_dataset", "")).startswith("aihub")]
+    train_clips = {clip_of(r["sample_id"]) for r in aihub if r.get("split") == "train"}
+    val_rows = [r for r in aihub if r.get("split") == "val"]
+    shared = sum(clip_of(r["sample_id"]) in train_clips for r in val_rows)
+    if shared:
+        warnings.append(f"val {len(val_rows)}장 중 {shared}장이 train과 같은 촬영분입니다. scripts/dataset/clip_split.py로 다시 나누세요")
+
     # 장소/시간 그룹 중복 체크 (test vs train/val)
     test_groups = groups_by_split.get("test", set())
     trainval_groups = groups_by_split.get("train", set()) | groups_by_split.get("val", set())
@@ -164,18 +179,17 @@ def run_validation(
             continue
         imgs = [p for p in sorted(img_dir.rglob("*")) if p.is_file() and p.suffix.lower() in IMAGE_EXTS]
         split_counts[sp] = len(imgs)
-        for img_path in imgs:
-            digest = sha256_file(img_path)
-            hash_to_splits[digest].append((sp, img_path.relative_to(dataset_dir).as_posix()))
-
+        def inspect(img_path):
             rel_lbl = img_path.relative_to(img_dir).with_suffix(".txt")
-            for issue in validate_yolo_label_file(lbl_dir / rel_lbl, num_classes):
-                violations.append({"check": "chk_label_integrity", "detail": issue})
-
-            dh = try_dhash(img_path)
-            if dh is not None:
-                pil_checked = True
-                dhashes_by_split[sp].append((img_path.relative_to(dataset_dir).as_posix(), dh))
+            return sha256_file(img_path), validate_yolo_label_file(lbl_dir / rel_lbl, num_classes), try_dhash(img_path)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for img_path, (digest, issues, dh) in zip(imgs, pool.map(inspect, imgs)):
+                hash_to_splits[digest].append((sp, img_path.relative_to(dataset_dir).as_posix()))
+                for issue in issues:
+                    violations.append({"check": "chk_label_integrity", "detail": issue})
+                if dh is not None:
+                    pil_checked = True
+                    dhashes_by_split[sp].append((img_path.relative_to(dataset_dir).as_posix(), dh))
 
     if require_test_non_empty and split_counts.get("test", 0) == 0:
         violations.append(
@@ -229,6 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dhash-threshold", type=int, default=4)
     parser.add_argument("--require-test-non-empty", action="store_true")
     parser.add_argument("--report-out", type=Path, default=None)
+    parser.add_argument('--workers', type=int, default=1, help='Bounded image-check threads; checks and ordering stay identical')
     args = parser.parse_args(argv)
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
@@ -239,6 +254,7 @@ def main(argv: list[str] | None = None) -> int:
         allow_public_test=args.allow_public_test,
         dhash_threshold=args.dhash_threshold,
         require_test_non_empty=args.require_test_non_empty,
+        workers=args.workers,
     )
 
     if args.report_out:

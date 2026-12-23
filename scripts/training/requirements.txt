@@ -1,0 +1,5 @@
+# 학습용 GPU PC에만 설치한다. PyTorch는 CUDA 버전에 맞춰 먼저 설치한다
+ultralytics==8.4.253
+pyyaml
+psutil
+filelock

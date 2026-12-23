@@ -1,26 +1,21 @@
 # 운영(Production) 환경 전용 Compose Override
-# 사용법: docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile central --profile edge up -d
+# 사용법: docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod --profile central up -d --build
 # 데모 플래그·빈 비밀키·SQLite·CORS 와일드카드 사용 시 즉시 기동 실패합니다.
 # 주의:
-#   1) migrator 완료 후 infra/postgres/post_migrate_hardening.sql 을 1회(또는 멱등) 실행하세요.
+#   1) 표 만들기(migrator)와 권한 설정(db-hardening)은 자동으로 실행됩니다.
 #   2) TLS 443 적용 시 infra/nginx/nginx.tls.conf.example 을 참고해 인증서를 마운트하세요.
 
 services:
   migrator:
-    build:
-      context: ./backend
-    profiles: ["central"]
-    command: ["alembic", "-c", "/app/alembic.ini", "upgrade", "head"]
     environment:
       DATABASE_URL: postgresql+psycopg://app_migrator:${POSTGRES_ADMIN_PASSWORD:?POSTGRES_ADMIN_PASSWORD is required}@postgres:5432/safety_cv
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks:
-      - data_net
-    restart: "no"
 
   api:
+    build:
+      args:
+        WITH_DETECTOR: "1"
+    volumes:
+      - ${MODELS_DIR:-./models}:/models:ro
     env_file: .env.prod
     environment:
       APP_MODE: production
@@ -34,15 +29,12 @@ services:
       BOOTSTRAP_ADMIN_TOKEN: ${BOOTSTRAP_ADMIN_TOKEN:?BOOTSTRAP_ADMIN_TOKEN is required for initial admin setup}
       DATABASE_URL: postgresql+psycopg://app_rw:${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is required}@postgres:5432/safety_cv
       LLM_RO_DATABASE_URL: postgresql+psycopg://llm_ro:${POSTGRES_LLM_RO_PASSWORD:?POSTGRES_LLM_RO_PASSWORD is required}@postgres:5432/safety_cv
-      DETECTOR_BACKEND: ${DETECTOR_BACKEND:-yolov8}
-      DETECTOR_WEIGHTS_PATH: ${DETECTOR_WEIGHTS_PATH:-/models/yolov8n_safety_v1.pt}
+      DETECTOR_BACKEND: ${DETECTOR_BACKEND:-yolo26}
+      DETECTOR_WEIGHTS_PATH: ${DETECTOR_WEIGHTS_PATH:-/models/yolo26s_best_epoch67_run87.pt}
       LLM_BACKEND: ${LLM_BACKEND:-api}
       STORAGE_BACKEND: minio
       MINIO_BUCKET_EVIDENCE: ${MINIO_BUCKET_EVIDENCE:-evidence}
       MINIO_BUCKET_PERSISTENT: ${MINIO_BUCKET_PERSISTENT:-assets-persistent}
-    depends_on:
-      migrator:
-        condition: service_completed_successfully
     stop_grace_period: 30s
 
   worker-default:
@@ -53,12 +45,14 @@ services:
       ENABLE_DEMO_SEED: "false"
       ENABLE_DEMO_ENDPOINTS: "false"
       ALLOW_MOCK_FALLBACK: "false"
-    depends_on:
-      migrator:
-        condition: service_completed_successfully
     stop_grace_period: 30s
 
   worker-cv:
+    build:
+      args:
+        WITH_DETECTOR: "1"
+    volumes:
+      - ${MODELS_DIR:-./models}:/models:ro
     env_file: .env.prod
     environment:
       APP_MODE: production
@@ -66,7 +60,10 @@ services:
       ENABLE_DEMO_SEED: "false"
       ENABLE_DEMO_ENDPOINTS: "false"
       ALLOW_MOCK_FALLBACK: "false"
-    depends_on:
-      migrator:
-        condition: service_completed_successfully
+      DETECTOR_BACKEND: ${DETECTOR_BACKEND:-yolo26}
+      DETECTOR_WEIGHTS_PATH: ${DETECTOR_WEIGHTS_PATH:-/models/yolo26s_best_epoch67_run87.pt}
     stop_grace_period: 30s
+
+  # 카메라가 서버와 같은 망에 있을 때만 쓴다 (--profile edge). 현장 장비에 따로 둘 때는 infra와 edge/의 systemd 파일을 쓴다
+  edge-agent:
+    env_file: .env.prod

@@ -106,7 +106,7 @@ def render_warehouse_scene(
         elif scene == "qty_0":
             qty_j = 0
         elif scene == "ext_missing":
-            qty_f = 1
+            qty_f = 0
 
         for i in range(qty_j):
             jx = 175 + i * 145

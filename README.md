@@ -9,11 +9,11 @@
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](backend/requirements.txt)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)](backend/app/)
 [![React](https://img.shields.io/badge/React%20%2B%20TS-Frontend%201.4.0-61DAFB?logo=react&logoColor=black)](frontend/package.json)
-[![Tests](https://img.shields.io/badge/tests-248%20local-3fb950)](#-검증)
+[![Tests](https://img.shields.io/badge/tests-270%20local-3fb950)](#-검증)
 [![CI](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml/badge.svg)](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml)
-[![Alembic](https://img.shields.io/badge/Alembic-7%20revisions-58a6ff)](backend/alembic/versions/)
+[![Alembic](https://img.shields.io/badge/Alembic-8%20revisions-58a6ff)](backend/alembic/versions/)
 [![LLM%20Gold](https://img.shields.io/badge/LLM%20gold%20set-100%20cases-8957e5)](scripts/bench/llm_gold_v1.jsonl)
-[![Docs](https://img.shields.io/badge/docs-30개-58a6ff)](docs/)
+[![Docs](https://img.shields.io/badge/docs-33개-58a6ff)](docs/)
 
 [**실행 런북**](docs/external_execution_runbook.md) · [**문서**](docs/design/README.md) · [**LLM 계획**](docs/llm_selection_and_training_plan.md) · [**브랜치 전략**](docs/branch_strategy.md) · [**검증**](#-검증)
 
@@ -33,7 +33,7 @@
 
 | 축 | 역할 | 핵심 원칙 |
 |---|---|---|
-| **CV 안전선 점검** | `YOLOv8n`(+ONNX) · `MobileSAM` · 4점 Homography 접지점 판정 | **`'걸침'`(`BOUNDARY`)은 위반 제외**, 2단계 비동기 재확인(`AMBIGUOUS`) |
+| **CV 안전선 점검** | `YOLO26s` · `MobileSAM` · 4점 Homography 접지점 판정 | **`'걸침'`(`BOUNDARY`)은 위반 제외**, 2단계 비동기 재확인(`AMBIGUOUS`) |
 | **전자결재 · 거버넌스** | `F-15` 공통 전자결재(`4-eyes`), SHA-256 불변 스냅샷, 감사 로그 | 규칙/모델/LLM 설정 변경은 **직접 저장 불가, 승인 후 반영** |
 | **로컬 소형 LLM** | `Ollama` `qwen3:4b` (`think: false`, `temperature: 0`) | 엄격 JSON Schema + `v_llm_*` 읽기 전용 뷰 + **`reject` 이중 차단** |
 
@@ -41,7 +41,7 @@
 
 | 난점 | 수치 · 제약 | 설계 대응 |
 |---|---|---|
-| **학습 데이터 준비** | AI-Hub 510 라벨 39,083건 선별, 검증 이미지 4,840장 확인 | [선별 결과와 학습 재개 절차](docs/training_handoff.md) · 실제 학습 및 현장 평가는 보류 |
+| **학습 데이터 준비** | AI-Hub 510 라벨 39,083건 선별, 검증 이미지 4,840장 확인 | [선별 결과와 학습 재개 절차](docs/training_handoff.md) · [학습 결과](docs/training_results_2026-12-23.md)(검증 mAP50-95 91.6%, 현장 성능 아님) |
 | **폐쇄망 보안** | 사진·기록의 외부 전송 **`0 bytes`**, 질문 문장만 별칭 처리 후 외부 API | 로컬 `Ollama` + `ai_net` egress 차단 + DB `app_rw`/`llm_ro` 권한 분리 |
 | **오탐 · 과알림 피로** | 경계 걸침·잠깐 가림·저조도 | `ALERT_OPEN → POST_ACTION_PENDING → RESOLVED`, `CAUTION`만 자동 종결 선택 |
 | **실제 현장 변경 통제** | 임계값·모델 무단 교체 사고 위험 | `F-15` **`4-eyes` 전자결재** + `ZoneRule` 낙관적 락 + 직전 2버전 롤백 보관 |
@@ -64,7 +64,7 @@
 | 보안·AI 가드 | 로컬 편의 기본값 | **`validate_runtime_safety()` fail-fast** (약한 시크릿·SQLite·Mock 폴백 차단) |
 | UI 표시 | `[DEMO]` 배지 + 빠른 로그인 | **`[LIVE · 운영 환경]` 배지, 데모 요소 0건** |
 
-아직 외부에서 실행하지 않은 CV 학습 수치(`mAP`)나 실제 GPU LLM 정확도는 **추정치로 적지 않고 비워 두었으며**, 실행 명령과 승격 게이트만 고정해 두었습니다.
+CV 모델은 AI-Hub 사진으로 학습했고 [수치와 그 한계](docs/training_results_2026-12-23.md)를 함께 적었습니다. 아직 재지 않은 현장 정확도와 GPU LLM 정확도는 **추정치로 적지 않고 비워 두었습니다**.
 
 <br>
 
@@ -78,7 +78,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
       │
       ├──► [변화 감지 게이트]  마지막 탐지 프레임과 같으면 추론 생략 (기본 off · shadow · on)
       │
-      ├──► [CV 파이프라인]  YOLOv8n / ONNX ─► Homography 접지점 ─► 판정
+      ├──► [CV 파이프라인]  YOLO26s ─► Homography 접지점 ─► 판정
       │       ├─ NORMAL / BOUNDARY('걸침') / VIOLATION_CANDIDATE / ABSENCE_CANDIDATE
       │       └─ AMBIGUOUS(0.20~0.60) ─► worker-cv 2단계 비동기 재확인
       │
@@ -98,16 +98,16 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 
 | 경로 | 규모 | 역할 |
 |---|---|---|
-| `backend/app/` | 29개 `.py` · DB 37개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
+| `backend/app/` | 30개 `.py` · DB 37개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
 | `backend/alembic/versions/` | 8개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` → `0008_object_margin` |
-| `backend/tests/` | 19개 파일 · **197 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
+| `backend/tests/` | 19개 파일 · **199 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
 | `frontend/src/` | 24개 TS/TSX · **16 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
-| `scripts/dataset/` | 파이프라인 + **12 passed** | AI-Hub `510` / Roboflow 매핑·병합·`test` 혼입 검증 |
-| `scripts/training/` | 학습/변환/게이트, Kaggle 묶기 + **7 passed** | `train_yolo.py`(`freeze` 지원), `export_onnx.py`, `eval_on_q40.py` |
+| `scripts/dataset/` | 파이프라인 + **21 passed** | AI-Hub `510` / Roboflow 매핑·병합·혼입 검증, 촬영분·장소로 다시 나누기(`clip_split.py`) |
+| `scripts/training/` | 학습/비교/변환/게이트, Kaggle 묶기 + **17 passed** | `train_yolo.py`, `compare_yolo.py`, `export_onnx.py`, `eval_on_q40.py` |
 | `scripts/bench/` | 벤치/골드셋 + **16 passed** | `llm_gold_v1.jsonl` (`100건`), `eval_llm_json.py`, `eval_zone_judgment.py`, `benchmark_inference.py` |
-| `scripts/ops/` | 운영 도구 | `preflight_check.py`, `backup_restore.sh` |
+| `scripts/ops/` | 운영 도구 + **1 passed** | `preflight_check.py`(모델 해시 확인 포함), `backup_restore.sh`, `run_training_comparison.py` |
 | `infra/` | Postgres · Nginx · Systemd | `post_migrate_hardening.sql`, TLS/리버스 프록시, Edge 워치독 |
-| `docs/` | **31개** `.md` | 명세·결정 로그(`Q1~Q42`)·설계 8편·런북·LLM 계획·브랜치 전략 |
+| `docs/` | **33개** `.md` | 명세·결정 로그(`Q1~Q42`)·설계 8편·런북·LLM 계획·브랜치 전략 |
 | `01_*.md` ~ `06_*.md` | 6개 | 초기 인수인계 아카이브(`main` 보존본) |
 
 </details>
@@ -121,8 +121,8 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 <td width="25%" align="center">
 
 **자동 검증 테스트**
-### 248 passed
-<sub>Backend 197 · FE 16 · Bench/Data/Train 35</sub>
+### 270 passed
+<sub>Backend 199 · FE 16 · Bench/Data/Train/Ops 55</sub>
 
 </td>
 <td width="25%" align="center">
@@ -135,7 +135,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 <td width="25%" align="center">
 
 **DB 마이그레이션**
-### 7 revisions
+### 8 revisions
 <sub>Alembic 0001~0008 · 테이블 37개</sub>
 
 </td>
@@ -149,7 +149,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 </tr>
 </table>
 
-> **아직 미실측(외부 GPU·현장 장비 필요):** CV 모델 `mAP50-95` / 클래스별 Recall, `qwen3:4b` vs `gemma3:4b` 실기 Ollama 정확도·지연(`p90`), 실 RTSP 72시간 소크 테스트. → [외부 실행 런북](docs/external_execution_runbook.md)
+> **아직 미실측(외부 GPU·현장 장비 필요):** CV 모델의 현장 정확도(직접 찍은 평가 사진), 말통·나무상자 탐지(학습 사진 없음), `qwen3:4b` vs `gemma3:4b` 실기 Ollama 정확도·지연(`p90`), 실 RTSP 72시간 소크 테스트. → [외부 실행 런북](docs/external_execution_runbook.md)
 
 <br>
 
@@ -157,15 +157,16 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 
 | 검사 | 명령 | 결과 |
 |---|---|---|
-| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **197 passed** |
+| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **199 passed** |
 | Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **16 passed** · 0 error |
-| Dataset 파이프라인 | `.venv/bin/python -m unittest scripts/dataset/test_dataset_pipeline.py -v` | **12 passed** |
-| 학습 · 승격 게이트 | `.venv/bin/python -m unittest scripts/training/test_training_pipeline.py scripts/training/kaggle/test_kaggle_pack.py -v` | **7 passed** |
+| Dataset 파이프라인 | `for t in scripts/dataset/test_*.py; do .venv/bin/python -m unittest $t; done` | **21 passed** |
+| 학습 · 승격 게이트 | `for t in scripts/training/test_*.py scripts/training/kaggle/test_*.py; do .venv/bin/python -m unittest $t; done` | **17 passed** (4개는 `ultralytics`가 있을 때만 실행) |
 | LLM 골드셋 무결성 · 스코어러 | `python3 scripts/bench/eval_llm_json.py --validate-only && .venv/bin/python -m unittest scripts/bench/test_eval_llm_json.py -v` | **100건 valid · 4 passed** |
 | 구역 판정 · 변화 감지 평가 도구 | `.venv/bin/python -m unittest scripts/bench/test_eval_zone_judgment.py scripts/bench/test_q40_manifest.py -v` | **12 passed** · [합성 장면 측정값](docs/change_gate_and_zone_accuracy.md) |
 | LLM Mock 기준선 | `PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode mock` | parse `1.0` · block `1.0` · table `0.90` · filter `0.16` |
+| 운영 구성 전체 (Docker) | [학습 결과 5절](docs/training_results_2026-12-23.md#5-모델-넣는-법) → [런북 Step 7](docs/external_execution_runbook.md) | 2026-12-23에 한 번 띄워 등록·결재·실제 모델 판정·알림·보고서 PDF·백업·복구·모의 RTSP 끊김까지 확인 |
 | 시크릿 스캔 (CI) | `gitleaks v8.30.1` (`--redact`, SHA-256 검증) | **pass** |
-| 운영 사전 검증 | `.venv/bin/python scripts/ops/preflight_check.py --env-file .env.prod --check-compose docker-compose.yml` | 예시 파일 5개 플레이스홀더 정상 탐지 |
+| 운영 사전 검증 | `.venv/bin/python scripts/ops/preflight_check.py --env-file .env.prod --check-compose docker-compose.yml` | 예시 파일의 플레이스홀더와 없는 모델 파일을 잡음 |
 
 <br>
 
@@ -174,29 +175,23 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 4역할)
 ### 로컬 Demo 실행 (AI 가중치 없이 즉시 구동)
 
 ```bash
-# 1) DB 마이그레이션 (Alembic 0008_object_margin head)
-DATABASE_URL="sqlite:///./data/demo.db" .venv/bin/alembic -c backend/alembic.ini upgrade head
-
-# 2) Docker Compose (Demo)
-docker compose --profile central --profile edge up -d
+cp .env.demo.example .env
+docker compose --profile central up -d --build   # DB 표까지 자동으로 만든다. http://localhost
 ```
 
 <details>
 <summary><b>Tier 1 현장 운영(Production) & 외부 GPU 실행 보기</b></summary>
 
 ```bash
-# 운영 환경변수 작성 후 사전 검증 (0 오류 필수)
+# 모델 파일을 models/에 넣고(docs/training_results_2026-12-23.md 5절), 환경변수 작성 후 사전 검증 (0 오류 필수)
 cp .env.prod.example .env.prod && vi .env.prod
 .venv/bin/python scripts/ops/preflight_check.py --env-file .env.prod --check-compose docker-compose.yml
 
-# 운영 스택 기동 (Tier 1: 32GB RAM + RTX 3060 12GB / 4060 8GB+)
+# 운영 스택 기동. DB 표와 권한까지 자동 설정 (Tier 1: 32GB RAM + RTX 3060 12GB / 4060 8GB+)
 docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod \
-  --profile central --profile llm up -d --build
+  --profile central up -d --build   # 로컬 LLM을 쓰면 --profile llm 추가
 
-# PostgreSQL 권한 강화 (append-only, v_llm_* 뷰, llm_ro 계정)
-psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/postgres/post_migrate_hardening.sql
-
-# Ollama 기본 모델 반입 & 100건 골드셋 실측 비교
+# 로컬 LLM을 쓸 때만: Ollama 기본 모델 반입 & 100건 골드셋 실측 비교
 docker compose exec local-llm ollama pull qwen3:4b
 PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode ollama --model qwen3:4b --no-think --report-out runs/eval_qwen3_4b.json
 ```
@@ -214,7 +209,7 @@ PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode ollama
 | **Roboflow 4종** | CC BY 4.0 확인(`projet-3a` v3 / `jerrycans` v2) | `z5atr`/`cart-detection` 버전 확정 후 병합 |
 | **`Q40` 실촬영 `test v1.0`** | 미촬영 | [촬영 가이드](docs/q40_test_capture_guide.md) 기준 확보 후 Stage 0~4 실행 |
 | **`qwen3:4b` vs `gemma3:4b`** | 스키마·코드·평가셋 반영 완료, 실측 대기 | Tier 1 GPU 서버에서 `eval_llm_json.py --mode ollama` 비교 |
-| **`minio/minio` 아카이브** | 공식 저장소 `2026-04-25` 아카이브됨 | `RELEASE.2025-10-15T17-29-55Z` 소스 빌드 또는 `Garage`/`SeaweedFS` 검토 |
+| **사진 저장소** | `minio/minio` 이미지를 받을 수 없게 되어 SeaweedFS로 교체 | 끝. 백업·복구 연습까지 확인 |
 | **일부 설계 문서 모델 표기** | `docs/design/` 등에 구 `gemma3` 표기 잔존 | `qwen3:4b`(기본)·`qwen3:1.7b`/`qwen2.5:3b`(Tier 2 폴백) 일괄 동기화 |
 
 <br>

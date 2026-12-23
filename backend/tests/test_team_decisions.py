@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 from pathlib import Path
 
 import numpy as np
@@ -157,3 +159,22 @@ def test_report_photo_needs_korean_font(db, demo_client, monkeypatch):  # noqa: 
         json={"granularity": "DAILY", "photo_event_ids": ["x"], "faces_checked": True},
     )
     assert r.status_code == 422 and "글꼴" in r.json()["detail"]
+
+
+def test_model_is_not_trusted_for_items_it_never_saw(tmp_path, monkeypatch):
+    weights = tmp_path / "model.pt"
+    weights.write_bytes(b"weights")
+    digest = hashlib.sha256(b"weights").hexdigest()
+    cards = tmp_path / "app" / "model_cards.json"
+    cards.parent.mkdir()
+    cards.write_text(json.dumps([{"file": "model.pt", "sha256": digest, "trained_objects": {"person": 10, "jerrycan": 0}}]))
+    monkeypatch.setattr(adapters, "__file__", str(tmp_path / "app" / "services" / "adapters.py"))
+    card = adapters.model_card(weights)
+    raw = Fake()
+    raw.class_names = ["person", "jerrycan"]
+    raw.detect = lambda *a, **k: [{"class_name": n, "confidence": 0.9, "bbox_xyxy": [0, 0, 1, 1], "mask_polygon": None} for n in ("person", "jerrycan")]
+    model = adapters.TrainedClassesOnly(raw, card)
+    assert DetectorInspector(model, 0.5).cannot_find(ZoneSpec("KEEP_OUT", HOME, ["jerrycan", "person"])) == {"jerrycan"}
+    assert [d["class_name"] for d in model.detect(b"", 0.5)] == ["person"]
+    weights.write_bytes(b"other")
+    assert adapters.model_card(weights) is None

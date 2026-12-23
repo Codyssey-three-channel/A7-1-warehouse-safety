@@ -1,0 +1,13 @@
+{
+  "passed": true,
+  "dataset_dir": "D:/A7-1-data/runs/comparison_20261222_190140/filtered_dataset",
+  "split_counts": {
+    "train": 12040,
+    "val": 4840,
+    "test": 0
+  },
+  "record_count": 16880,
+  "violation_count": 0,
+  "violations": [],
+  "warnings": []
+}

@@ -160,10 +160,12 @@ PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py \
 
 ## Step 4. Stage 1 — 도메인 1차 파인튜닝 (`GPU`)
 
+> 2026-12-23에 첫 학습을 마쳤다. [학습 결과](training_results_2026-12-23.md)를 먼저 본다.
+
 [`../configs/train/baseline_6class.yaml`](../configs/train/baseline_6class.yaml)은 황색 안전선·적색 소화기 색상 단서를 보존하도록 `hsv_h: 0.01`, `flipud: 0.0`으로 보수 설정되어 있습니다.
 
 ```bash
-pip install ultralytics  # GPU 학습 서버에만 설치
+pip install -r scripts/training/requirements.txt  # GPU 학습 PC에만 설치
 
 # 1) 설정 드라이런 확인
 python3 scripts/training/train_yolo.py \
@@ -216,22 +218,22 @@ python3 scripts/training/export_onnx.py \
 ## Step 7. 운영 서버 배포 및 초기 보안 설정
 
 ```bash
-# 1) 운영 환경변수 작성 (비밀키는 openssl rand -hex 32 로 생성)
-cp .env.prod.example .env.prod
-vi .env.prod   # DETECTOR_WEIGHTS_PATH, DATABASE_URL, LLM_RO_DATABASE_URL, CORS_ALLOW_ORIGINS 등 실값 입력
+# 1) 모델 파일을 models/ 폴더에 넣는다 (training_results_2026-12-23.md 5절)
 
-# 2) 사전 검증 (0 오류 통과 필수)
+# 2) 운영 환경변수 작성 (비밀키는 openssl rand -hex 24 로 생성)
+cp .env.prod.example .env.prod
+vi .env.prod   # REPLACE_로 시작하는 값, CORS_ALLOW_ORIGINS, LLM_API_KEY
+
+# 3) 사전 검증 (0 오류 통과 필수)
 .venv/bin/python scripts/ops/preflight_check.py \
   --env-file .env.prod \
   --check-compose docker-compose.yml
 
-# 3) Docker Compose 기동 (migrator 원샷 Alembic 0001~0004 완료 후 api/worker 기동)
-docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod --profile central --profile llm up -d --build
+# 4) 기동. 표 만들기와 DB 권한 설정까지 자동으로 끝난 뒤 api/worker가 켜진다
+#    로컬 LLM을 쓰면 --profile llm, 이 서버에서 카메라를 읽으면 --profile edge를 더한다
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod --profile central up -d --build
 
-# 4) PostgreSQL 권한 강화 SQL 실행 (append-only REVOKE, 부분 유니크 인덱스, v_llm_* 뷰 + llm_ro 권한)
-psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/postgres/post_migrate_hardening.sql
-
-# 5) Ollama 모델 반입 (Tier 1 기본 qwen3:4b; 폐쇄망은 사전 다운로드 볼륨 마운트 또는 반입 직후 pull)
+# 5) 로컬 LLM을 쓸 때만: Ollama 모델 반입 (Tier 1 기본 qwen3:4b; 폐쇄망은 사전 다운로드 볼륨 마운트 또는 반입 직후 pull)
 docker compose exec local-llm ollama pull qwen3:4b
 ```
 
@@ -247,9 +249,9 @@ curl -X POST https://safety.your-company.internal/api/v1/system/bootstrap-admin 
 ### 7-2. TLS 443 · 한글 PDF · 백업 cron · 법령 서명
 - **TLS 443:** [`../infra/nginx/nginx.tls.conf.example`](../infra/nginx/nginx.tls.conf.example)을 참고해 사내 인증서(`fullchain.pem`, `privkey.pem`) 마운트 → `HSTS` 및 HTTP→HTTPS `301` 활성화 확인.
 - **한글 공식 보고서 PDF:** 운영 백엔드 이미지에 `reportlab` 및 한글 TTF(`NotoSansKR-Regular.ttf` 등)를 설치하고 `.env.prod`에 `PDF_FONT_PATH=/usr/share/fonts/...` 지정.
-- **백업 & 복구 리허설:** [`../scripts/ops/README.md`](../scripts/ops/README.md) 기준 일일 cron 등록 + `mc version enable localminio/assets-persistent` + 월 1회 빈 DB 복구 리허설. 버전 기록을 켜면 지운 파일의 지난 버전이 남으므로 `mc ilm rule add --noncurrent-expire-days 30 localminio/assets-persistent`도 함께 실행합니다(기준 사진과 보고서 PDF가 보관 기간 뒤에 남지 않게).
+- **백업 & 복구 리허설:** [`../scripts/ops/README.md`](../scripts/ops/README.md)의 명령으로 일일 cron 등록 + 월 1회 빈 서버에서 복구 리허설. 사진 저장소의 버전 기록은 켜지 않는다(지운 사진이 보관 기간 뒤에 남는다).
 - **첫 설치 뒤 등록:** `bootstrap-admin`으로 관리자를 만든 다음, 관리 화면에서 현장 관리자와 안전 담당자를 등록합니다. 본인 결재가 금지되어 있어 **두 사람 이상 등록해야** 카메라와 구역을 승인할 수 있습니다. 그다음 카메라 등록 → 사진 한 장 점검 → 바닥 거리 보정 → 구역 등록 순서로 진행합니다.
-- **MinIO 공급망 주의:** 공식 `minio/minio` 저장소가 `2026-04-25` 아카이브되었으므로, 운영 보안 기준에 따라 `RELEASE.2025-10-15T17-29-55Z` 소스 직접 빌드 또는 Garage/SeaweedFS 전환을 함께 검토하세요.
+- **사진 저장소:** `minio/minio` 이미지를 Docker Hub에서 받을 수 없어 SeaweedFS로 바꿨다. S3 규격이 같아 코드와 `MINIO_` 변수 이름은 그대로다.
 - **법령 서명:** [`./legal_reference_table.md`](./legal_reference_table.md) 초안을 `SAFETY_OFFICER`/안전 담당자가 최종 검토·서명 후 운영 기준 `cm` 값 확정.
 
 ---

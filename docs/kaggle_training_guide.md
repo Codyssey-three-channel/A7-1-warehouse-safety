@@ -126,6 +126,8 @@ kaggle kernels output <캐글 사용자 이름>/safety-cv-train -p runs/kaggle
 
 ## 7. AI-Hub 사진은 우리 PC에서 학습한다
 
+> 2026-12-23에 첫 학습을 마쳤다([결과](training_results_2026-12-23.md)). 다시 학습할 때는 `configs/train/yolo26s_rtx4060.yaml`(배치 2)과 장소를 나눈 자료를 쓴다.
+
 승인받은 본인의 PC에서만 한다. 받은 자료를 팀원에게 넘기지 않는다. 자료 받기와 변환은 [선별·학습 인수인계](training_handoff.md)의 2절을 따른다.
 
 1. GPU용 PyTorch와 학습 도구를 설치한다([복구 안내](recovery.md)의 `-InstallGpu`). 메모리가 8GB라 배치를 8로 낮춘 설정 `configs/train/local_8gb.yaml`을 쓴다.
@@ -146,5 +148,5 @@ kaggle kernels output <캐글 사용자 이름>/safety-cv-train -p runs/kaggle
 ## 8. 확인한 것과 못 한 것
 
 - 확인: 컨테이너의 CPU에서 작은 합성 사진 32장으로 묶기 → 학습 → 시간이 되어 멈춤 → 이어서 끝까지 학습하는 흐름을 돌렸다. 자료가 폴더, zip, tar 어느 쪽으로 붙어도 읽는다.
-- 못 함: 실제 Kaggle에 올리거나 GPU로 돌려 보지 않았다. 배치 8이 8GB에 들어가는지도 확인하지 못했다. 쓸 만한 모델을 학습한 것도 아니다.
+- 못 함: 실제 Kaggle에 올려 보지 않았다. 배치 8이 8GB에 들어가는지도 확인하지 못했다. 우리 PC(RTX 4060 8GB)의 학습은 배치 2로 끝냈다.
 - Kaggle 명령은 [공식 CLI 문서](https://github.com/Kaggle/kaggle-cli/tree/main/docs)를 읽고 적었다.

@@ -91,6 +91,9 @@ def get_llm_ro_db() -> Generator[Session, None, None]:
 
 
 def init_db() -> None:
+    """시연용 SQLite에 표를 만든다. PostgreSQL의 표는 Alembic(migrator)이 만들고, 앱 계정에는 만들 권한이 없다."""
+    if engine.dialect.name != "sqlite":
+        return
     from app import models  # noqa: F401
     from app.services.llm_query import ensure_llm_ro_views
 

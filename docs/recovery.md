@@ -45,4 +45,4 @@ ollama pull qwen3:4b
 & $py -X utf8 scripts/bench/eval_llm_json.py --mode ollama --model qwen3:4b --no-think --report-out .venv/ollama-eval.json
 ```
 
-운영용 PostgreSQL·Redis·MinIO, NVR 연결, 카메라별 4점 보정과 현장 시험은 [외부 실행 절차](external_execution_runbook.md)에 따라 별도로 검증한다. 로컬 SQLite 복구 리허설에서는 35개 테이블의 행 수와 무결성을 확인했다.
+운영용 PostgreSQL·Redis·사진 저장소, NVR 연결, 카메라별 4점 보정과 현장 시험은 [외부 실행 절차](external_execution_runbook.md)에 따라 별도로 검증한다. 로컬 SQLite 복구 리허설에서는 35개 테이블의 행 수와 무결성을 확인했다.

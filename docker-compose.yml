@@ -29,28 +29,63 @@ services:
       - app_net
     restart: unless-stopped
 
+  # 표를 만들고(migrator) 계정별 권한을 준다(db-hardening). 켤 때마다 실행하고, 이미 되어 있으면 바뀌는 것이 없다
+  migrator:
+    build:
+      context: ./backend
+    profiles: ["central"]
+    command: ["alembic", "-c", "/app/alembic.ini", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://app_migrator:${POSTGRES_ADMIN_PASSWORD:-migrator_change_me}@postgres:5432/safety_cv
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - data_net
+    restart: "no"
+
+  db-hardening:
+    image: postgres:16-alpine
+    profiles: ["central"]
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-f", "/hardening.sql"]
+    environment:
+      PGHOST: postgres
+      PGUSER: app_migrator
+      PGDATABASE: safety_cv
+      PGPASSWORD: ${POSTGRES_ADMIN_PASSWORD:-migrator_change_me}
+    volumes:
+      - ./infra/postgres/post_migrate_hardening.sql:/hardening.sql:ro
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+    networks:
+      - data_net
+    restart: "no"
+
   api:
     build:
       context: ./backend
     profiles: ["central"]
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql+psycopg://app_rw:${POSTGRES_APP_PASSWORD:-app_rw_change_me}@postgres:5432/safety_cv
       LLM_RO_DATABASE_URL: postgresql+psycopg://llm_ro:${POSTGRES_LLM_RO_PASSWORD:-llm_ro_change_me}@postgres:5432/safety_cv
       REDIS_URL: redis://:${REDIS_PASSWORD:-redis_change_me}@redis:6379/0
       STORAGE_BACKEND: minio
-      MINIO_ENDPOINT: minio:9000
+      MINIO_ENDPOINT: object-storage:8333
       MINIO_BUCKET_EVIDENCE: ${MINIO_BUCKET_EVIDENCE:-evidence}
       MINIO_BUCKET_PERSISTENT: ${MINIO_BUCKET_PERSISTENT:-assets-persistent}
     expose:
       - "8000"
     depends_on:
-      postgres:
-        condition: service_healthy
+      db-hardening:
+        condition: service_completed_successfully
       redis:
         condition: service_started
-      minio:
-        condition: service_started
+      object-storage:
+        condition: service_healthy
     networks:
       - app_net
       - data_net
@@ -62,18 +97,25 @@ services:
       context: ./backend
     profiles: ["central"]
     command: ["python", "-m", "app.workers.worker_entry", "--queue", "default"]
-    env_file: .env
+    healthcheck:
+      disable: true  # 이미지의 상태 확인은 웹 서버용이다
+    env_file:
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql+psycopg://app_rw:${POSTGRES_APP_PASSWORD:-app_rw_change_me}@postgres:5432/safety_cv
       REDIS_URL: redis://:${REDIS_PASSWORD:-redis_change_me}@redis:6379/0
       STORAGE_BACKEND: minio
-      MINIO_ENDPOINT: minio:9000
+      MINIO_ENDPOINT: object-storage:8333
       MINIO_BUCKET_EVIDENCE: ${MINIO_BUCKET_EVIDENCE:-evidence}
       MINIO_BUCKET_PERSISTENT: ${MINIO_BUCKET_PERSISTENT:-assets-persistent}
     depends_on:
-      - postgres
-      - redis
-      - minio
+      db-hardening:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      object-storage:
+        condition: service_healthy
     networks:
       - data_net
       - egress_notify
@@ -84,19 +126,26 @@ services:
       context: ./backend
     profiles: ["central"]
     command: ["python", "-m", "app.workers.worker_entry", "--queue", "cv", "--concurrency", "1"]
-    env_file: .env
+    healthcheck:
+      disable: true  # 이미지의 상태 확인은 웹 서버용이다
+    env_file:
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql+psycopg://app_rw:${POSTGRES_APP_PASSWORD:-app_rw_change_me}@postgres:5432/safety_cv
       REDIS_URL: redis://:${REDIS_PASSWORD:-redis_change_me}@redis:6379/0
       STORAGE_BACKEND: minio
-      MINIO_ENDPOINT: minio:9000
+      MINIO_ENDPOINT: object-storage:8333
       MINIO_BUCKET_EVIDENCE: ${MINIO_BUCKET_EVIDENCE:-evidence}
       MINIO_BUCKET_PERSISTENT: ${MINIO_BUCKET_PERSISTENT:-assets-persistent}
       SEGMENTER_IDLE_UNLOAD_SEC: "60"
     depends_on:
-      - postgres
-      - redis
-      - minio
+      db-hardening:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      object-storage:
+        condition: service_healthy
     networks:
       - data_net
     restart: unless-stopped
@@ -108,6 +157,8 @@ services:
       POSTGRES_DB: safety_cv
       POSTGRES_USER: app_migrator
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-migrator_change_me}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-app_rw_change_me}
+      POSTGRES_LLM_RO_PASSWORD: ${POSTGRES_LLM_RO_PASSWORD:-llm_ro_change_me}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
@@ -130,17 +181,22 @@ services:
       - data_net
     restart: unless-stopped
 
-  minio:
-    # 주의: 공식 minio/minio GitHub 저장소는 2026-04-25 아카이브되었으며 Docker Hub 최종 태그는 RELEASE.2025-09-07T16-13-09Z.
-    # 보안 패치 RELEASE.2025-10-15T17-29-55Z 반영이 필요하면 소스 직접 빌드 또는 Garage/SeaweedFS 대안 검토 권장.
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+  object-storage:
+    # S3 규격 저장소. minio/minio 이미지는 Docker Hub에서 더는 받을 수 없어 SeaweedFS로 바꿨다.
+    # 인증이 없는 내부 포트(master, filer, volume)는 컨테이너 안에서만 열고 S3 포트만 내부망에 연다.
+    image: chrislusf/seaweedfs:4.59
     profiles: ["central"]
-    command: ["server", "/data", "--console-address", ":9001"]
+    command: ["server", "-dir=/data", "-ip=127.0.0.1", "-ip.bind=127.0.0.1", "-s3", "-s3.port=8333", "-s3.ip.bind=0.0.0.0", "-volume.max=0", "-master.volumeSizeLimitMB=1024"]
     environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minio_admin}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minio_change_me_secret}
+      AWS_ACCESS_KEY_ID: ${MINIO_ACCESS_KEY:-minio_admin}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_SECRET_KEY:-minio_change_me_secret}
     volumes:
-      - miniodata:/data
+      - objectdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://127.0.0.1:8333/"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     networks:
       - data_net
     restart: unless-stopped
@@ -160,7 +216,9 @@ services:
     build:
       context: ./edge
     profiles: ["edge"]
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
       CENTRAL_INGEST_URL: http://proxy/api/v1/edge/ingest
       OUTBOX_DB_PATH: /var/lib/edge/edge_outbox.db
@@ -191,6 +249,6 @@ networks:
 volumes:
   pgdata:
   redisdata:
-  miniodata:
+  objectdata:
   llm_models:
   edge_buffer:

@@ -19,6 +19,13 @@ python3 scripts/training/export_onnx.py --weights runs/safety_cv_train/train/wei
 python3 scripts/training/train_yolo.py --data <dataset.yaml> --max-hours 11
 python3 scripts/training/train_yolo.py --data <dataset.yaml> --max-hours 11 --resume runs/safety_cv_train/resume.pt
 
-# 6) 단위 테스트 (GPU 불필요)
+# 6) 두 모델을 같은 조건으로 학습·비교 (2026-12-23에 쓴 방법, Windows + 8GB GPU)
+pip install -r scripts/training/requirements.txt
+python scripts/ops/run_training_comparison.py --data <dataset.yaml> --output <새 폴더>
+
+# 7) 학습과 검증이 같은 촬영분을 나눠 갖지 않게 목록을 다시 나누기
+python scripts/dataset/clip_split.py --dataset <폴더> --output <새 폴더> --holdout-places F02,G03,G05
+
+# 8) 단위 테스트 (GPU 불필요)
 python3 -m unittest scripts/training/test_training_pipeline.py -v
 ```

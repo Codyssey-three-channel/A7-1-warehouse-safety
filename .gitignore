@@ -35,6 +35,7 @@ frontend/dist/
 *.log
 
 # 모델 가중치 (대용량 바이너리)
+/models/
 *.pt
 *.pth
 *.onnx

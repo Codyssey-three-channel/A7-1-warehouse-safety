@@ -41,6 +41,8 @@
 - [x] Nginx 로그인 `limit_req` (`10r/m`, `burst=5`), `CSP`/`X-Frame-Options`/`server_tokens off`, SSE 무버퍼링
 - [x] `worker_entry.py` `cv` 큐 `bucket=asset.bucket` 누락 수정 + 운영 모드 `create_all()` 생략
 - [x] **[충돌 해소 완료]** `infra/postgres/post_migrate_hardening.sql` + `0003_llm_views` (`v_llm_events` `absence_subtype`/`occurrence_count`, `v_llm_inspections` `error_code`) + `backend/app/services/llm_query.py` `v_llm_*` 뷰 전용 조회 통일
+> **2026-12-23:** `minio/minio` 이미지를 Docker Hub에서 받을 수 없게 되어 저장소를 SeaweedFS(`chrislusf/seaweedfs:4.59`)로 바꿨다. 아래의 MinIO 설명은 지난 기록이다.
+
 - [x] `docker-compose.yml` 내 `:latest` 이미지 태그 고정 (`minio:RELEASE.2025-09-07T16-13-09Z`, `ollama:0.40.24`, `mediamtx:1.22.1`) + `api`/`worker-*` `MINIO_BUCKET_EVIDENCE`/`MINIO_BUCKET_PERSISTENT` 명시 *(MinIO 공식 저장소 2026-04-25 아카이브됨 — 보안 패치 `RELEASE.2025-10-15T17-29-55Z` 소스 빌드 또는 Garage/SeaweedFS 장기 전환 검토)*
 - [x] `scripts/ops/preflight_check.py`에 `LLM_RO_DATABASE_URL` 플레이스홀더·계정 분리 검증 추가 + `frontend/vite.config.ts` `/readyz` 프록시 추가
 - [x] GitHub Actions CI (`.github/workflows/ci.yml`) 등록 (`alembic upgrade/check/downgrade/upgrade`, `pytest`, `vitest`, `tsc`, `vite build`, `dataset unittest`, `bash -n`, `preflight_check`, `pip-audit`, `npm audit`)

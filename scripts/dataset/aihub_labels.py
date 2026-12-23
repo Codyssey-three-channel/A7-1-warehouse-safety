@@ -1,5 +1,6 @@
 """AI-Hub 510: download only label bundles and index situations locally."""
 import csv
+import argparse
 import getpass
 import json
 import re
@@ -120,6 +121,11 @@ def scan(path, folder):
 
 
 def main():
+    global ROOT
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--root', type=Path, default=ROOT, help='라벨 다운로드 및 report 저장 폴더')
+    args = parser.parse_args()
+    ROOT = args.root.resolve()
     ROOT.mkdir(parents=True, exist_ok=True)
     print("AI-Hub 510 라벨 전용 | 원본 이미지 제외")
     choice = input("1 화재만(약 89MB) / 2 전체 라벨(약 670MB) / Enter 종료 > ").strip()

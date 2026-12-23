@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import math
 import re
 import smtplib
@@ -21,6 +22,8 @@ from pathlib import Path
 from typing import Any, Protocol, TypedDict
 
 from app.core.config import get_settings
+
+log = logging.getLogger(__name__)
 
 
 class DetectionResult(TypedDict):
@@ -182,6 +185,27 @@ class RFDETRDetector:
         ]
 
 
+def model_card(weights_path: str | Path) -> dict[str, Any] | None:
+    """이 가중치 파일의 학습 기록. app/model_cards.json에서 SHA-256으로 찾는다."""
+    with open(weights_path, "rb") as f:
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
+    cards = json.loads((Path(__file__).parents[1] / "model_cards.json").read_text(encoding="utf-8"))
+    return next((c for c in cards if digest == c["sha256"]), None)
+
+
+class TrainedClassesOnly:
+    """이름만 있고 학습 사진이 없던 물건을 모델이 아는 물건에서 뺀다. 그런 물건의 규칙은 점검 불가가 된다."""
+
+    def __init__(self, inner: Any, card: dict[str, Any]) -> None:
+        self._inner = inner
+        self.model_id, self.model_version = inner.model_id, inner.model_version
+        self.class_names = [name for name, count in card["trained_objects"].items() if count > 0]
+
+    def detect(self, image_bytes: bytes, conf_threshold: float, *, hint_detections=None) -> list[DetectionResult]:
+        found = self._inner.detect(image_bytes, conf_threshold, hint_detections=hint_detections)
+        return [d for d in found if d["class_name"] in self.class_names]
+
+
 def get_detector_adapter() -> DetectorAdapter:
     if _DETECTOR_OVERRIDE is not None:
         return _DETECTOR_OVERRIDE
@@ -196,6 +220,11 @@ def get_detector_adapter() -> DetectorAdapter:
             adapter = _build_detector_adapter()
             if isinstance(adapter, MockDetectorAdapter):  # 로드 실패 폴백은 캐시하지 않는다
                 return adapter
+            card = model_card(weights)
+            if card:
+                adapter = TrainedClassesOnly(adapter, card)
+            else:
+                log.warning("학습 기록이 없는 모델입니다. 이름이 있는 물건을 모두 배웠다고 봅니다: %s", weights.name)
             _DETECTOR_CACHE.clear()
             _DETECTOR_CACHE[key] = adapter
         return _DETECTOR_CACHE[key]
@@ -883,7 +912,7 @@ class LocalStorageAdapter:
 
 
 class MinioStorageAdapter:
-    """운영 MinIO 객체 스토리지 드라이버 (evidence / assets-persistent 2버킷 지원)."""
+    """운영 객체 저장소(S3 규격, 지금은 SeaweedFS) 드라이버 (evidence / assets-persistent 2버킷 지원)."""
 
     def __init__(self) -> None:
         settings = get_settings()
@@ -931,6 +960,9 @@ class MinioStorageAdapter:
             return False
         self.client.remove_object(self._bucket(bucket), key)
         return True
+
+    def list_keys(self, *, bucket: str | None = None) -> list[str]:
+        return [o.object_name for o in self.client.list_objects(self._bucket(bucket), recursive=True)]
 
     def exists(self, storage_key: str, *, bucket: str | None = None) -> bool:
         key = storage_key.lstrip("/")
