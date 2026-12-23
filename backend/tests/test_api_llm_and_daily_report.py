@@ -55,6 +55,7 @@ def test_names_never_leave_and_alias_comes_back_as_id(api, db):  # noqa: F811
     assert "구역1 알림 보여줘" in body and not [n for n in names if n in body]
     assert zone.site_id not in body and zone.id not in body and "k-secret" not in body
     assert r["egress_bytes"] == len(body.encode())
+    assert "zones(is_active, is_priority_safety)" in body  # 표마다 쓸 수 있는 조건을 알려 준다
 
 
 def test_longer_name_is_replaced_first():

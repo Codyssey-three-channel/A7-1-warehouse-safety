@@ -386,6 +386,7 @@ export function AssistantPage() {
             <span className="text-slate-500">모델: {queryRes.model_used} · egress: {queryRes.egress_bytes} bytes</span>
           </div>
           {queryRes.error && <div className="text-red-700 font-medium">{queryRes.error}</div>}
+          {queryRes.applied_plan?.summary_ko && <p className="text-slate-700">LLM이 이해한 질문: {queryRes.applied_plan.summary_ko}</p>}
           {queryRes.applied_plan && (
             <pre className="rounded bg-slate-900 text-slate-100 p-3 text-[11px] overflow-x-auto">{JSON.stringify(queryRes.applied_plan, null, 2)}</pre>
           )}
