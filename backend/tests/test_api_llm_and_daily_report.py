@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import datetime as dt
+import io
 import json
+import urllib.error
 
 import pytest
 from sqlalchemy import select
@@ -65,6 +67,38 @@ def test_bad_answer_is_error_not_mock(api):
     api.plan = {"hello": 1}
     r = api.ask("알림 보여줘")
     assert r.status_code == 503 and "k-secret" not in r.text
+
+
+def _refuse(code):
+    return urllib.error.HTTPError("https://llm.example/v1", code, "no", {}, io.BytesIO(b""))
+
+
+def test_relay_that_refuses_optional_fields_still_works(api):
+    real = api.post
+
+    def post(url, payload):
+        answer = real(url, payload)
+        if b"response_format" in payload:
+            raise _refuse(400)
+        answer["choices"][0]["message"]["content"] = "```json\n" + answer["choices"][0]["message"]["content"] + "\n```"
+        return answer
+
+    adapters.set_llm_adapter(LocalLLMAdapter(http_post_json=post))
+    assert api.ask("알림 보여줘").json()["valid"] and len(api.sent) == 2
+
+
+@pytest.mark.parametrize(("code", "calls"), [(401, 1), (403, 1), (429, 3), (502, 3)])
+def test_wrong_key_is_not_retried_but_busy_server_is(api, monkeypatch, code, calls):
+    monkeypatch.setenv("LLM_MAX_RETRIES", "2")
+    cfg_mod.get_settings.cache_clear()
+    tried = []
+
+    def post(url, payload):
+        tried.append(url)
+        raise _refuse(code)
+
+    adapters.set_llm_adapter(LocalLLMAdapter(http_post_json=post))
+    assert api.ask("알림 보여줘").status_code == 503 and len(tried) == calls
 
 
 def test_config_draft_is_not_sent_outside(api):

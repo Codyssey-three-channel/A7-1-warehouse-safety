@@ -24,8 +24,8 @@ from scenes import CLOCKS, SCENES, Set  # noqa: E402
 from stage import ZONES, Stage  # noqa: E402
 
 WIDTH, HEIGHT, FPS = 1920, 1080, 8
-PLATE_SPP, MOVE_SPP = 12, 3
-MARGIN = 80  # 움직이는 부분 둘레의 여유(그림자)
+PLATE_SPP, MOVE_SPP = 12, 2
+MARGIN = 44  # 움직이는 부분 둘레의 여유(그림자)
 CAMERA_LABEL = {"exit": "CAM-01 EXIT", "tools": "CAM-02 SAFETY", "bay": "CAM-03 STORAGE"}
 
 
@@ -118,25 +118,35 @@ class Film:
         return self.plates[k]
 
     def _region(self, t):
-        """움직이는 사람과 물건이 화면에서 차지하는 네모."""
-        pts = []
-        for w in self.moving(t):
-            (x, y), _ = w.place_at(t)
-            pts += [(x + dx, y + dy, z) for dx in (-0.75, 0.75) for dy in (-0.75, 0.75) for z in (0, 2.0)]
+        """움직이는 사람과 물건이 화면에서 차지하는 네모. 그림자가 들어갈 여유를 둔다. pose(t) 뒤에 부른다."""
+        px = [q for w in self.moving(t) for q in self._person_pixels(w)]
+        inv = self.stage.scene.camera.matrix_world.inverted()
         for _, p in self.set.props:
             m = p.mark(t)
             if m and (m[1] == "held" or (m[1] == "on" and self._cart_held(m[2][0], t))):
-                pts += [tuple(p.root.matrix_world @ Vector(c)) for c in [(-.4, -.4, 0), (.4, .4, 0), (-.4, .4, 0), (.4, -.4, 0), (0, 0, p.size[2])]]
-        cam = self.stage.scene.camera
-        inv = cam.matrix_world.inverted()
-        px = [self.stage.pixel(p) for p in pts if (inv @ Vector(p)).z < -0.2]
+                a, b, c = p.size
+                corners = [p.root.matrix_world @ Vector((x, y, z)) for x in (-a / 2, a / 2) for y in (-b / 2, b / 2) for z in (0, c)]
+                px += [self.stage.pixel(q) for q in corners if (inv @ q).z < -0.2]
         if not px:
             return None
-        x0, x1 = min(p[0] for p in px) - MARGIN, max(p[0] for p in px) + MARGIN
-        y0, y1 = min(p[1] for p in px) - MARGIN, max(p[1] for p in px) + MARGIN
-        x0, x1 = (int(min(WIDTH, max(0, v))) // 8 * 8 for v in (x0, x1 + 7))
-        y0, y1 = (int(min(HEIGHT, max(0, v))) // 8 * 8 for v in (y0, y1 + 7))
+        x0, x1, y0, y1 = min(p[0] for p in px), max(p[0] for p in px), min(p[1] for p in px), max(p[1] for p in px)
+        side = MARGIN + 0.10 * (y1 - y0)
+        x0, x1 = (int(min(WIDTH, max(0, v))) // 8 * 8 for v in (x0 - side, x1 + side + 7))
+        y0, y1 = (int(min(HEIGHT, max(0, v))) // 8 * 8 for v in (y0 - MARGIN, y1 + side + 7))
         return (x0, y0, x1, y1) if x1 - x0 >= 16 and y1 - y0 >= 16 else None
+
+    def _person_pixels(self, w):
+        deps = bpy.context.evaluated_depsgraph_get()
+        inv = self.stage.scene.camera.matrix_world.inverted()
+        out = []
+        for o in w.arm.children_recursive:
+            if o.type == "MESH" and not o.hide_render:
+                ev = o.evaluated_get(deps)
+                me = ev.to_mesh()
+                points = [o.matrix_world @ me.vertices[j].co for j in range(0, len(me.vertices), 12)]
+                ev.to_mesh_clear()
+                out += [self.stage.pixel(v) for v in points if (inv @ v).z < -0.1]
+        return out
 
     def frame(self, i: int):
         t = i / FPS
@@ -160,10 +170,10 @@ class Film:
         mask = cv2.dilate((diff > 7).astype(np.uint8), np.ones((9, 9), np.uint8))
         mask = cv2.GaussianBlur(mask.astype(np.float32), (0, 0), 3)[..., None]
         edge = np.ones((y1 - y0, x1 - x0), np.float32)
-        for cond, sl in ((x0 > 0, np.s_[:, :40]), (x1 < WIDTH, np.s_[:, -40:]), (y0 > 0, np.s_[:40]), (y1 < HEIGHT, np.s_[-40:])):
+        for cond, sl in ((x0 > 0, np.s_[:, :28]), (x1 < WIDTH, np.s_[:, -28:]), (y0 > 0, np.s_[:28]), (y1 < HEIGHT, np.s_[-28:])):
             if cond:
                 edge[sl] = 0
-        mask *= cv2.GaussianBlur(edge, (0, 0), 14)[..., None]
+        mask *= cv2.GaussianBlur(edge, (0, 0), 9)[..., None]
         img = base.copy()
         img[y0:y1, x0:x1] = (back * (1 - mask) + crop * mask).round().astype(np.uint8)
         return img
@@ -174,21 +184,14 @@ class Film:
         self.pose(t)
         bpy.context.view_layer.update()
         found = []
-        items = [(k, p.root.children) for k, p in self.set.props] + [("person", [o for o in w.arm.children_recursive if o.type == "MESH"]) for w in self.moving(t)]
-        deps = bpy.context.evaluated_depsgraph_get()
+        items = [(k, p) for k, p in self.set.props] + [("person", w) for w in self.moving(t)]
         inv = self.stage.scene.camera.matrix_world.inverted()
-        for name, objs in items:
-            objs = [o for o in objs if o.type == "MESH" and not o.hide_render]
-            px = []
-            for o in objs:
-                if name == "person":
-                    ev = o.evaluated_get(deps)
-                    me = ev.to_mesh()
-                    vs = [o.matrix_world @ me.vertices[j].co for j in range(0, len(me.vertices), 12)]
-                    ev.to_mesh_clear()
-                else:
-                    vs = [o.matrix_world @ me_v.co for me_v in list(o.data.vertices)[::25]]
-                px += [self.stage.pixel(v) for v in vs if (inv @ v).z < -0.1]
+        for name, it in items:
+            if name == "person":
+                px = self._person_pixels(it)
+            else:
+                verts = [o.matrix_world @ v.co for o in it.root.children if o.type == "MESH" and not o.hide_render for v in list(o.data.vertices)[::25]]
+                px = [self.stage.pixel(v) for v in verts if (inv @ v).z < -0.1]
             if not px:
                 continue
             full = [min(p[0] for p in px), min(p[1] for p in px), max(p[0] for p in px), max(p[1] for p in px)]
@@ -277,7 +280,7 @@ def main() -> int:
         tmp = a.out / f"{sc.key}.part.mp4"
         ff = subprocess.Popen(
             ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{WIDTH}x{HEIGHT}", "-r", str(FPS), "-i", "-",
-             "-c:v", "libx264", "-preset", "medium", "-crf", "25", "-pix_fmt", "yuv420p", "-g", str(FPS * 2), "-movflags", "+faststart", str(tmp)], stdin=subprocess.PIPE)
+             "-c:v", "libx264", "-preset", "medium", "-crf", "33", "-pix_fmt", "yuv420p", "-g", str(FPS * 2), "-movflags", "+faststart", str(tmp)], stdin=subprocess.PIPE)
         began = time.time()
         for i in range(sc.seconds * FPS):
             t = i / FPS

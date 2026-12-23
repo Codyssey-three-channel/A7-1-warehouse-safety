@@ -16,6 +16,7 @@ import math
 import re
 import smtplib
 import threading
+import urllib.error
 import urllib.request
 from email.message import EmailMessage
 from pathlib import Path
@@ -555,7 +556,7 @@ def send_notification(channel: str, title: str, message: str, *, to: list[str] |
 
 
 # ---------------------------------------------------------------------------
-# 4. Local LLM Adapter (Mock / Ollama — 외부 Egress 0건, Q19/Q39/Q41, F-12a 재시도)
+# 4. LLM Adapter (mock | ollama | api). LLM_BACKEND로 바꿔 끼운다 (C1, F-12a 재시도)
 # ---------------------------------------------------------------------------
 _REQUIRED_QUERY_PLAN_KEYS = {"table", "filters", "limit"}
 
@@ -742,25 +743,31 @@ class LocalLLMAdapter:
         s = self.settings
         if not (s.llm_api_base_url.startswith("https://") and s.llm_api_key and s.llm_api_model):
             raise RuntimeError("LLM_BACKEND=api 는 LLM_API_BASE_URL(https), LLM_API_KEY, LLM_API_MODEL 이 필요합니다.")
-        payload = json.dumps(
-            {
-                "model": s.llm_api_model,
-                "messages": [{"role": "system", "content": system_msg}, {"role": "user", "content": prompt}],
-                "response_format": {"type": "json_object"},
-                "store": False,  # 제공자의 대화 기록에 남기지 않는다
-            },
-            ensure_ascii=False,
-        ).encode("utf-8")
+        required = {"model": s.llm_api_model, "messages": [{"role": "system", "content": system_msg}, {"role": "user", "content": prompt}]}
+        # store=false: 제공자의 대화 기록에 남기지 않는다
+        optional = {"response_format": {"type": "json_object"}, "store": False}
+        try:
+            body = self._post_api({**required, **optional})
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (400, 422):
+                raise
+            body = self._post_api(required)  # 선택 항목을 받지 않는 중계 서버나 모델
+        content = str(body["choices"][0]["message"]["content"]).strip()
+        if content.startswith("```"):  # JSON을 코드 블록으로 감싸 주는 모델
+            content = content.strip("`").removeprefix("json")
+        return json.loads(content)
+
+    def _post_api(self, body: dict[str, Any]) -> dict[str, Any]:
+        s = self.settings
+        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.egress_bytes += len(payload)
         url = f"{s.llm_api_base_url.rstrip('/')}/chat/completions"
         if self._http_post_json is not None:
-            body = self._http_post_json(url, payload)
-        else:
-            headers = {"Content-Type": "application/json", "Authorization": f"Bearer {s.llm_api_key}"}
-            req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-        return json.loads(body["choices"][0]["message"]["content"])
+            return self._http_post_json(url, payload)
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {s.llm_api_key}", "User-Agent": "safety-cv/1.0"}
+        req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode("utf-8"))
 
     def _api_query_plan(self, prompt: str) -> tuple[dict[str, Any], str]:
         system_msg = (
@@ -773,6 +780,11 @@ class LocalLLMAdapter:
         for _ in range(max(1, self.settings.llm_max_retries + 1)):
             try:
                 plan = self._call_api(system_msg, prompt)
+            except urllib.error.HTTPError as exc:
+                last_err = exc
+                if 400 <= exc.code < 500 and exc.code != 429:
+                    break  # 키나 모델 이름이 틀렸다. 다시 보내도 같고 사용량만 쓴다
+                continue
             except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
                 last_err = exc
                 continue

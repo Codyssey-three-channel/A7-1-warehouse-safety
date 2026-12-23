@@ -17,7 +17,7 @@
 |---|---|---|---|---|
 | 1 | 평가 사진 촬영 (12/28까지) | A11 | giyeop | 장소 두 곳 |
 | 1 | 클릭하면 실제 사진에서 물체 모양 제안하기 | B8 | giyeop | 없음 |
-| 1 | 실제 GPT로 질문 조회 확인 | C1 | cho | giyeop이 서버에 OpenAI 키를 넣는다 |
+| 1 | 실제 GPT로 질문 조회 확인 | C1 | cho | giyeop이 서버에 LLM(COPA) 키를 넣는다. 확인은 `scripts/ops/check_llm.py` |
 | 1 | RF-DETR 학습과 YOLO26s 비교 | A10 | giyeop | 학습 PC ([순서](rfdetr_comparison.md)) |
 | 2 | 평가 사진의 정답 확인 (12/30까지) | A11 | cho | 찍은 사진 |
 | 3 | 평가 사진으로 모델과 걸침 기준 재기 (1/4까지) | A3, A10 | cheol | 정답표 |
