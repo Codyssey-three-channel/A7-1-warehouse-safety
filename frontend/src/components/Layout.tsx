@@ -15,6 +15,7 @@ import {
   Sliders,
 } from 'lucide-react';
 import { apiFetch, clearSession, getRefreshToken, getSavedUser, getToken, ROLE_LABELS, type UserInfo } from '../lib/api';
+import { announce } from '../lib/live';
 import { useRuntime } from '../lib/runtime';
 
 export default function Layout() {
@@ -70,6 +71,7 @@ export default function Layout() {
       es.onmessage = (ev) => {
         try {
           const parsed = JSON.parse(ev.data);
+          announce(parsed);
           if (parsed.type === 'connected') {
             setSseState('connected');
           } else if (parsed.type === 'event.created' || parsed.type === 'event.escalated') {
