@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.services.inspection_service import KST
 from app.core import config as cfg_mod  # noqa: E402
 from app.core import database as db_mod  # noqa: E402
 from app.models import (  # noqa: E402
@@ -449,7 +450,7 @@ def test_zone_summary_fix_and_in_use_ttl_expiry_and_worker_cv(demo_client: TestC
         site = db.scalar(select(Site))
         zone = db.scalar(select(Zone).where(Zone.name.like("%비상구%")))
         assert site and zone
-        today = dt.datetime.now(dt.timezone.utc).date()
+        today = dt.datetime.now(KST).date()  # 보고서는 한국 날짜로 센다
         summary = compute_report_summary(db, site_id=site.id, period_start=today - dt.timedelta(days=6), period_end=today, zone_id=zone.id)
         assert summary["total_inspections"] >= 1
 

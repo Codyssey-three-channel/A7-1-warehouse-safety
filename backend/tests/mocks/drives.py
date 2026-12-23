@@ -231,7 +231,7 @@ class MockLLMDriver:
         self.draft_prompts: list[str] = []
         self.external_egress_bytes = 0
 
-    def generate_query_plan(self, prompt: str) -> tuple[dict[str, Any], str]:
+    def generate_query_plan(self, prompt: str, terms=()) -> tuple[dict[str, Any], str]:
         self.query_prompts.append(prompt)
         if self._query_plans:
             nxt = self._query_plans.pop(0)

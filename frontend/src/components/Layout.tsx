@@ -25,6 +25,7 @@ export default function Layout() {
   const [sseState, setSseState] = useState<'connected' | 'reconnecting'>('reconnecting');
   const [inboxCount, setInboxCount] = useState(0);
   const [priorityCount, setPriorityCount] = useState(0);
+  const [gapCount, setGapCount] = useState(0);
   const [clock, setClock] = useState('');
   const [firstZoneId, setFirstZoneId] = useState('');
   const [firstCamId, setFirstCamId] = useState('');
@@ -47,7 +48,12 @@ export default function Layout() {
     }
   }
 
+  function refreshGaps() {
+    apiFetch('/llm/glossary').then((g) => setGapCount(g.gaps?.length ?? 0)).catch(() => {});
+  }
+
   useEffect(() => {
+    refreshGaps();
     apiFetch<UserInfo>('/auth/me').then(setUser).catch(() => {});
     refreshBadges();
 
@@ -78,6 +84,12 @@ export default function Layout() {
             setToast(`[실시간] ${parsed.data?.title || '안전 알림 갱신'}`);
             setTimeout(() => setToast(null), 5000);
             refreshBadges();
+          } else if (parsed.type === 'glossary.missing') {
+            setToast(`사전에 없는 말: ${parsed.data?.terms?.join(', ')}. 질문 조회 화면에서 뜻을 추가해 주세요`);
+            setTimeout(() => setToast(null), 5000);
+            refreshGaps();
+          } else if (parsed.type === 'glossary.updated') {
+            refreshGaps();
           } else if (parsed.type === 'approval.updated' || parsed.type === 'event.updated') {
             refreshBadges();
           }
@@ -133,7 +145,7 @@ export default function Layout() {
     },
     { to: '/reports', label: '보고서 (F-10)', icon: FileBarChart2, visible: true },
     { to: '/training', label: '교육·개선 (F-11)', icon: GraduationCap, visible: true },
-    { to: '/assistant', label: '질문 조회 (F-12)', icon: Bot, visible: true },
+    { to: '/assistant', label: '질문 조회 (F-12)', icon: Bot, badge: gapCount, visible: true },
     {
       to: '/admin',
       label: '관리·감사 로그',

@@ -9,7 +9,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](backend/requirements.txt)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)](backend/app/)
 [![React](https://img.shields.io/badge/React%20%2B%20TS-Frontend%201.4.0-61DAFB?logo=react&logoColor=black)](frontend/package.json)
-[![Tests](https://img.shields.io/badge/tests-288%20local-3fb950)](#-검증)
+[![Tests](https://img.shields.io/badge/tests-327%20local-3fb950)](#-검증)
 [![CI](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml/badge.svg)](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml)
 [![Alembic](https://img.shields.io/badge/Alembic-8%20revisions-58a6ff)](backend/alembic/versions/)
 [![LLM%20Gold](https://img.shields.io/badge/LLM%20gold%20set-100%20cases-8957e5)](scripts/bench/llm_gold_v1.jsonl)
@@ -100,8 +100,8 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 |---|---|---|
 | `backend/app/` | 30개 `.py` · DB 37개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
 | `backend/alembic/versions/` | 8개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` → `0008_object_margin` |
-| `backend/tests/` | 20개 파일 · **206 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
-| `frontend/src/` | 26개 TS/TSX · **17 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
+| `backend/tests/` | 21개 파일 · **240 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
+| `frontend/src/` | 26개 TS/TSX · **19 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
 | `scripts/dataset/` | 파이프라인 + **21 passed** | AI-Hub `510` / Roboflow 매핑·병합·혼입 검증, 촬영분·장소로 다시 나누기(`clip_split.py`) |
 | `scripts/training/` | 학습/비교/변환/게이트, Kaggle 묶기 + **23 passed** | `train_yolo.py`, `compare_yolo.py`, `train_rfdetr.py`, `score_detectors.py`, `export_onnx.py`, `eval_on_q40.py` |
 | `scripts/bench/` | 벤치/골드셋 + **16 passed** | `llm_gold_v1.jsonl` (`100건`), `eval_llm_json.py`, `eval_zone_judgment.py`, `benchmark_inference.py` |
@@ -121,8 +121,8 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 <td width="25%" align="center">
 
 **자동 검증 테스트**
-### 288 passed
-<sub>Backend 206 · FE 17 · Bench/Data/Train/Ops/Demo 65</sub>
+### 327 passed
+<sub>Backend 240 · FE 19 · Bench/Data/Train/Ops/Demo 68</sub>
 
 </td>
 <td width="25%" align="center">
@@ -157,15 +157,15 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 
 | 검사 | 명령 | 결과 |
 |---|---|---|
-| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **206 passed** |
-| Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **17 passed** · 0 error |
+| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **240 passed** |
+| Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **19 passed** · 0 error |
 | Dataset 파이프라인 | `for t in scripts/dataset/test_*.py; do .venv/bin/python -m unittest $t; done` | **21 passed** |
 | 학습 · 승격 게이트 | `for t in scripts/training/test_*.py scripts/training/kaggle/test_*.py; do .venv/bin/python -m unittest $t; done` | **23 passed** (4개는 `ultralytics`가 있을 때만 실행) |
 | LLM 골드셋 무결성 · 스코어러 | `python3 scripts/bench/eval_llm_json.py --validate-only && .venv/bin/python -m unittest scripts/bench/test_eval_llm_json.py -v` | **100건 valid · 4 passed** |
 | 구역 판정 · 변화 감지 평가 도구 | `.venv/bin/python -m unittest scripts/bench/test_eval_zone_judgment.py scripts/bench/test_q40_manifest.py -v` | **12 passed** · [합성 장면 측정값](docs/change_gate_and_zone_accuracy.md) |
 | LLM Mock 기준선 | `PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode mock` | parse `1.0` · block `1.0` · table `0.90` · filter `0.16` |
 | 운영 구성 전체 (Docker) | [학습 결과 5절](docs/training_results_2026-12-23.md#5-모델-넣는-법) → [런북 Step 7](docs/external_execution_runbook.md) | 2026-12-23에 한 번 띄워 등록·결재·실제 모델 판정·알림·보고서 PDF·백업·복구·모의 RTSP 끊김까지 확인 |
-| 가상 NVR 시연 도구 | `.venv/bin/python -m unittest scripts/demo/test_virtual_nvr.py -v` | **4 passed** · [실행 방법](docs/virtual_cctv.md) |
+| 가상 NVR 시연 도구 | `.venv/bin/python -m unittest scripts/demo/test_virtual_nvr.py -v` | **7 passed** · 실행 방법: [평가 사진](docs/virtual_cctv.md), [3D 평가 영상](docs/eval_videos_3d.md) |
 | 시크릿 스캔 (CI) | `gitleaks v8.30.1` (`--redact`, SHA-256 검증) | **pass** |
 | 운영 사전 검증 | `.venv/bin/python scripts/ops/preflight_check.py --env-file .env.prod --check-compose docker-compose.yml` | 예시 파일의 플레이스홀더와 없는 모델 파일을 잡음 |
 
@@ -215,11 +215,23 @@ PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode ollama
 
 <br>
 
+## 3D 평가 영상
+
+시나리오별 CCTV 영상 16편을 가상 NVR로 틀어 알림까지 시연한다. [목록, 실행 방법, 결과](docs/eval_videos_3d.md)
+
+| 비상구 막힘 | 소화기 부재 | 지정석 이탈 |
+|---|---|---|
+| [![비상구 앞에 손수레를 세움](docs/assets/eval_videos/uc01-2_exit_cart.jpg)](docs/assets/eval_videos/uc01-2_exit_cart.mp4) | [![소화기가 하나씩 사라짐](docs/assets/eval_videos/uc04-1_ext_both_gone.jpg)](docs/assets/eval_videos/uc04-1_ext_both_gone.mp4) | [![상자를 통로로 옮김](docs/assets/eval_videos/5s-3_box_moved_out.jpg)](docs/assets/eval_videos/5s-3_box_moved_out.mp4) |
+
+사진을 누르면 영상이 열린다. 합성 영상이라 실제 정확도를 재는 자료가 아니다.
+
+<br>
+
 ## 문서 안내
 
 | 분류 | 문서 | 내용 |
 |---|---|---|
-| **실행 · 운영** | [외부 실행 런북](docs/external_execution_runbook.md) · [데모 런북](docs/demo_runbook.md) · [학습 모델로 하는 가상 CCTV 시연](docs/virtual_cctv.md) | 데이터 → 학습 → 배포 → 롤백 · 로컬 시연 |
+| **실행 · 운영** | [외부 실행 런북](docs/external_execution_runbook.md) · [데모 런북](docs/demo_runbook.md) · [학습 모델로 하는 가상 CCTV 시연](docs/virtual_cctv.md) · [3D 평가 영상 16편](docs/eval_videos_3d.md) · [LLM 연결(GPT·로컬)](docs/llm_connection.md) | 데이터 → 학습 → 배포 → 롤백 · 로컬 시연 |
 | **LLM · CV** | [LLM 선정·평가·학습 계획](docs/llm_selection_and_training_plan.md) · [파인튜닝 계획](docs/fine_tuning_and_continual_learning_plan.md) · [**YOLO26s와 RF-DETR 비교**](docs/rfdetr_comparison.md) · [**Kaggle 학습 안내**](docs/kaggle_training_guide.md) · [변화 감지 게이트와 구역 판정 정확도](docs/change_gate_and_zone_accuracy.md) · [Q40 촬영 가이드](docs/q40_test_capture_guide.md) | Tier 1 `qwen3:4b` 기준선, `freeze`/단일 파일 배포, 평가셋 규칙 |
 | **기획 · 설계** | [**통합 명세(확정)**](docs/team_spec_2026-12-22.md) · [**결정 목록**](docs/open_questions_2026-12-22.md) · [차용 계획과 앞으로 할 일](docs/adoption_plan_2026-12-22.md) · [결정 로그(`Q1~Q42`)](docs/decisions_2026-12-20.md) · [MVP 명세 v1.4](docs/mvp_spec_v1.md) · [설계 문서 8편](docs/design/README.md) | 기능·화면·시스템·네트워크·DB·파이프라인·워크플로우 |
 | **검증 · 감사** | [TDD 테스트 계획](docs/test_plan_tdd.md) · [운영 권장안 감사](docs/production_readiness_recommendations.md) · [법령 참고표](docs/legal_reference_table.md) | 추적성 매트릭스, 16건 감사, 법령 참고 고지 |

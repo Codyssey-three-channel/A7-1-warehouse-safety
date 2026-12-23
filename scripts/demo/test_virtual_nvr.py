@@ -48,6 +48,22 @@ class VirtualNvrTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("docs/virtual_cctv.md", out)
 
+    def test_only_picks_videos_by_the_start_of_their_name(self) -> None:
+        for s in nvr.VIDEO_SCENES:
+            if s["channel"] != "uc01-2":
+                (self.dir / s["video"]).write_bytes(b"x")
+        self.assertEqual(sorted(nvr.find_videos(self.dir, "UC01, 5s-1")), ["5s-1", "uc01-1", "uc01-3"])
+        self.assertEqual(len(nvr.find_videos(self.dir, "")), len(nvr.VIDEO_SCENES) - 1)
+
+    def test_no_videos_explains_where_to_look(self) -> None:
+        code, out = run("--videos", str(self.dir))
+        self.assertEqual(code, 1)
+        self.assertIn("docs/eval_videos_3d.md", out)
+
+    def test_video_channels_do_not_clash_with_photo_channels(self) -> None:
+        channels = [s["channel"] for s in nvr.SCENES + nvr.VIDEO_SCENES]
+        self.assertEqual(len(channels), len(set(channels)))
+
     def test_video_is_only_served_on_this_computer(self) -> None:
         config = nvr.server_config(8554, 8888)
         self.assertIn("rtspAddress: 127.0.0.1:8554", config)

@@ -81,6 +81,12 @@ class Settings(BaseSettings):
     ollama_think: bool = False
     ollama_temperature: float = 0.0
     llm_max_retries: int = 2
+    # 용어 사전 임베딩 (통합 명세 5.9)
+    embedding_backend: str = "ngram"  # ngram | ollama | api
+    embedding_model: str = "bge-m3"
+    embedding_api_base_url: str = ""  # 비우면 LLM_API_BASE_URL
+    embedding_api_key: str = ""  # 비우면 LLM_API_KEY
+    glossary_top_k: int = 10
 
     slack_webhook_url: str = ""
     smtp_host: str = ""
@@ -109,6 +115,7 @@ class Settings(BaseSettings):
     enable_demo_seed: bool = True
     enable_demo_endpoints: bool = True
     demo_virtual_cctv: bool = False  # 평가 사진을 트는 가상 CCTV 3대를 시연에 더한다 (docs/virtual_cctv.md)
+    demo_virtual_videos: bool = False  # 3D 평가 영상 16편을 트는 가상 CCTV를 시연에 더한다 (docs/eval_videos_3d.md)
     cors_allow_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     @field_validator("detector_conf_threshold", mode="before")

@@ -54,7 +54,7 @@
 | 법령 원문 확인([참고표](legal_reference_table.md), 보관 기간) | cho 작성자. 최종 검토는 안전 담당자나 멘토에게 부탁한다 |
 | 판정 정확도를 재고 결과 정리 | cheol 작성자 |
 | 모델 학습과 RF-DETR 비교 실행 | giyeop 작성자 |
-| OpenAI 키를 서버에 넣고 관리 | giyeop 작성자 |
+| LLM(COPA) 키를 서버에 넣고 관리 | giyeop 작성자 |
 | 나무상자를 점검 대상으로 둘지 결정 | giyeop 작성자 |
 
 바탕이 giyeop 저장소라 giyeop 작성자의 몫이 가장 크다. 일이 밀리면 화면부터 cho 작성자와 나눈다.

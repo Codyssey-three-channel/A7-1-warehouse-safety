@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import datetime as dt
+import io
 import json
+import urllib.error
 
 import pytest
 from sqlalchemy import select
@@ -53,18 +55,53 @@ def test_names_never_leave_and_alias_comes_back_as_id(api, db):  # noqa: F811
     assert "구역1 알림 보여줘" in body and not [n for n in names if n in body]
     assert zone.site_id not in body and zone.id not in body and "k-secret" not in body
     assert r["egress_bytes"] == len(body.encode())
+    assert "zones(is_active, is_priority_safety)" in body  # 표마다 쓸 수 있는 조건을 알려 준다
 
 
 def test_longer_name_is_replaced_first():
     a = Aliases({"구역": [("A동", "1"), ("A동 비상구", "2")], "사람": [("김하나", "u")]})
     assert a.hide("a동 비상구와 A동, 김하나") == "구역2와 구역1, 사람1"
     assert Aliases({}).hide("그대로") == "그대로"
+    many = Aliases({"구역": [(f"통로-{i}", str(i)) for i in range(1, 12)]})
+    assert many.restore({"summary_ko": "구역11과 구역1의 알림 10개"}) == {"summary_ko": "통로-11과 통로-1의 알림 10개"}
 
 
 def test_bad_answer_is_error_not_mock(api):
     api.plan = {"hello": 1}
     r = api.ask("알림 보여줘")
     assert r.status_code == 503 and "k-secret" not in r.text
+
+
+def _refuse(code):
+    return urllib.error.HTTPError("https://llm.example/v1", code, "no", {}, io.BytesIO(b""))
+
+
+def test_relay_that_refuses_optional_fields_still_works(api):
+    real = api.post
+
+    def post(url, payload):
+        answer = real(url, payload)
+        if b"response_format" in payload:
+            raise _refuse(400)
+        answer["choices"][0]["message"]["content"] = "```json\n" + answer["choices"][0]["message"]["content"] + "\n```"
+        return answer
+
+    adapters.set_llm_adapter(LocalLLMAdapter(http_post_json=post))
+    assert api.ask("알림 보여줘").json()["valid"] and len(api.sent) == 2
+
+
+@pytest.mark.parametrize(("code", "calls"), [(401, 1), (403, 1), (429, 3), (502, 3)])
+def test_wrong_key_is_not_retried_but_busy_server_is(api, monkeypatch, code, calls):
+    monkeypatch.setenv("LLM_MAX_RETRIES", "2")
+    cfg_mod.get_settings.cache_clear()
+    tried = []
+
+    def post(url, payload):
+        tried.append(url)
+        raise _refuse(code)
+
+    adapters.set_llm_adapter(LocalLLMAdapter(http_post_json=post))
+    assert api.ask("알림 보여줘").status_code == 503 and len(tried) == calls
 
 
 def test_config_draft_is_not_sent_outside(api):

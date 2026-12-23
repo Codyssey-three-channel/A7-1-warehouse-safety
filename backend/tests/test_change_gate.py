@@ -16,7 +16,7 @@ from app.core.config import Settings
 from app.core.security import utcnow
 from app.models import Camera, Event, Inspection, Zone
 from app.services import adapters
-from app.services.change_gate import compare_frames, parse_ignore_rects
+from app.services.change_gate import compare_frames, is_usable_photo, parse_ignore_rects
 from app.services.inspection_service import ingest_frame_and_evaluate
 from app.services.scene_renderer import render_warehouse_scene
 from tests.conftest import get_demo_user_headers
@@ -47,6 +47,18 @@ def test_noise_and_global_brightness_are_not_change(gain):
 def test_new_object_is_change_in_both_directions(scene):
     assert compare_frames(frame(seed=1), frame(scene, seed=2)).reason == "CHANGED"
     assert compare_frames(frame(scene, seed=1), frame(seed=2)).reason == "CHANGED"
+
+
+def test_covered_lens_is_not_usable_even_with_soft_shading_and_timestamp():
+    w, h = 1280, 720
+    x = np.linspace(-1, 1, w)[None, :] ** 2 + np.linspace(-1, 1, h)[:, None] ** 2
+    a = 150 - 18 * x[..., None] + np.random.default_rng(0).normal(0, 3, (h, w, 3))
+    a[10:40, 10:260:6] = 255  # 화면에 찍히는 시각
+    assert a.mean(axis=2).std() >= 5
+    buf = io.BytesIO()
+    Image.fromarray(a.clip(0, 255).astype("uint8")).save(buf, "JPEG", quality=88)
+    assert not is_usable_photo(buf.getvalue())
+    assert is_usable_photo(frame(seed=1)) and is_usable_photo(frame(seed=1, gain=0.4))
 
 
 def test_uncertain_frames_require_detection():

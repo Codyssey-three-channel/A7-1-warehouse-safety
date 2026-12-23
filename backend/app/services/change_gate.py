@@ -104,7 +104,10 @@ def _load(data: bytes, ignore: tuple[tuple[float, float, float, float], ...] = (
     total = rgb.sum(axis=2)
     gray = total / 3
     # 어둡거나 하얗게 날아간 화면에서는 물체가 와도 차이가 작다 -> 재사용 금지
-    usable = bool(25 <= gray.mean() <= 235 and gray.std() >= 5)
+    # 가까운 물건에 가려진 화면은 명암이 은은하게 남아도 세부 무늬가 없다. 시각이 찍히는 위아래 끝은 빼고 본다
+    # (실제 사진 231장은 1.27 이상, 가려진 화면은 0.6)
+    detail = np.abs(gray - _blur(gray, 6))[int(h * 0.08) : int(h * 0.92)].mean()
+    usable = bool(25 <= gray.mean() <= 235 and gray.std() >= 5 and detail >= 1.0)
     total += 30.0
     light = np.log(total)
     return _Frame(size, usable, light, light - _blur(light, 6), (rgb[..., 0] + 10) / total, (rgb[..., 1] + 10) / total)
