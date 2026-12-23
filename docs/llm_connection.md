@@ -4,9 +4,9 @@
 
 | `LLM_BACKEND` | 쓰임 | 밖으로 나가는 것 |
 |---|---|---|
-| `api` (운영 기본) | GPT. COPA를 거친다 | 질문 문장(이름은 별칭), 표 구조, 상태값 |
+| `api` (시연·운영 기본) | GPT. COPA를 거친다 | 질문 문장(이름은 별칭), 표 구조, 상태값 |
 | `ollama` | 우리 PC나 서버의 로컬 LLM | 없음 |
-| `mock` (시연 기본) | 정해진 가짜 답. 키가 없어도 화면이 돈다 | 없음 |
+| `mock` | 정해진 가짜 답. 키가 없어도 화면이 돈다 | 없음 |
 
 ## 1. GPT 연결 (COPA)
 
@@ -16,14 +16,26 @@
 cp -n .env.demo.example .env
 ```
 
-`.env`를 열어 다음 값을 적는다.
+`.env`를 열어 `LLM_API_KEY`에 키를 적는다. 나머지는 이미 채워져 있다.
 
 ```
 LLM_BACKEND=api
 LLM_API_BASE_URL=https://copa.codyssey.kr/v1
 LLM_API_KEY=발급받은 키
 LLM_API_MODEL=gpt-5.4-mini
+LLM_API_HEADERS=
 ```
+
+**제공자마다 다른 값**은 모두 `.env`에서 정한다. 바꾼 뒤 서버를 다시 켠다.
+
+| 값 | COPA | OpenAI 직접 |
+|---|---|---|
+| `LLM_API_BASE_URL` | `https://copa.codyssey.kr/v1` | `https://api.openai.com/v1` |
+| `LLM_API_KEY` | COPA에서 받은 키 | OpenAI에서 받은 키. 서로 바꿔 쓸 수 없다 |
+| `LLM_API_MODEL` | 아래 표의 이름 | [OpenAI 모델 문서](https://developers.openai.com/api/docs/models)의 이름 |
+| `LLM_API_HEADERS` (선택) | `{"X-Codyssey-Session-Id": "a7-1-demo"}`를 적으면 사용량이 그 이름으로 묶인다 | 비워 둔다 |
+
+주소는 `/v1`까지만 적는다. 뒤의 `/chat/completions`는 서버가 붙인다.
 
 연결을 확인한다. 사용량이 한 번 차감된다.
 
@@ -47,7 +59,7 @@ PYTHONPATH=backend .venv/bin/python scripts/ops/check_llm.py
 | `gpt-5.4` | 1 | mini가 자주 틀리면 |
 | `gpt-5.5` | 2 | |
 
-가중치는 2026-12-23에 받은 COPA 안내의 값이다. OpenAI에 바로 붙이려면 주소만 `https://api.openai.com/v1`로 바꾼다. OpenAI 형식(`/chat/completions`)을 받는 https 주소면 다른 곳도 된다.
+가중치는 2026-12-23에 받은 COPA 안내의 값이다. OpenAI 형식(`/chat/completions`)을 받는 https 주소면 다른 곳도 된다.
 
 COPA를 쓰면 질문 문장이 OpenAI뿐 아니라 COPA도 지나간다. COPA가 질문을 얼마나 보관하는지는 확인하지 못했다.
 
@@ -109,6 +121,7 @@ EMBEDDING_MODEL=bge-m3
 
 | 증상 | 할 일 |
 |---|---|
+| `.env의 … 값이 비어 있습니다` | 그 이름의 값을 `.env`에 적고 서버를 다시 켠다 |
 | `HTTP Error 401`, `403` | 키가 틀렸거나 만료됐다. 앞뒤 빈칸도 확인한다. 이 오류는 다시 보내지 않는다 |
 | `HTTP Error 404` | 주소가 `/v1`로 끝나는지, 모델 이름이 맞는지 본다 |
 | `HTTP Error 429` | 사용량을 넘었거나 요청이 몰렸다 |

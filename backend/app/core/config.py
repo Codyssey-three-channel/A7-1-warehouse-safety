@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     llm_api_base_url: str = ""  # 예: https://<제공자>/v1
     llm_api_key: str = ""
     llm_api_model: str = ""
+    llm_api_headers: str = ""  # 제공자가 따로 요구하는 헤더. JSON
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen3:4b"
     ollama_keep_alive: str = "2m"
