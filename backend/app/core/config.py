@@ -12,6 +12,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _WEAK_SECRET_PREFIXES = ("dev-local-only-", "dev-edge-token-", "CHANGE_ME", "REPLACE_")
 
 
+# 모델별 신뢰도 시작값 (통합 명세 A10). rfdetr은 명세에 값이 없어 패키지 기본값을 쓴다. 자체 사진으로 다시 잰다
+DEFAULT_CONFIDENCE = {"yolo26": 0.25, "yolov8": 0.40, "onnx": 0.40, "rfdetr": 0.50}
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -40,9 +44,10 @@ class Settings(BaseSettings):
     minio_bucket_persistent: str = "assets-persistent"
     minio_secure: bool = False
 
-    detector_backend: str = "mock"  # mock | yolov8 | onnx
+    detector_backend: str = "mock"  # mock | yolov8 | yolo26 | rfdetr | onnx
     detector_weights_path: str = ""
-    detector_conf_threshold: float = 0.40
+    detector_conf_threshold: float | None = None  # 비우면 모델별 기본값 (DEFAULT_CONFIDENCE)
+    zone_inspector: Literal["detector", "reference"] = "detector"  # reference: 빈 바닥 기준 사진 비교를 더한다 (A10)
     ambiguous_low: float = 0.20
     ambiguous_high: float = 0.60
     min_box_area_px: float = 400.0
@@ -54,11 +59,21 @@ class Settings(BaseSettings):
     change_gate_max_reuse_sec: int = 1800  # 변화가 없어도 이 시간이 지나면 다시 탐지
     change_gate_ignore_rects: str = ""  # 화면 시각 자막 등. "x1,y1,x2,y2;..." (0~1 비율)
 
+    # 중요 구역에서 알리기까지의 연속 관측 횟수. 2보다 작게 넣어도 2로 본다 (통합 명세 A4)
+    priority_confirm_count: int = 2
+
+    obscured_alert_sec: int = 600  # 가려짐·어두움이 이만큼 이어지면 중요 구역을 알린다 (B4)
+    priority_in_use_max_min: int = 30  # 중요 구역의 "사용 중" 최대 시간 (A5)
+
     segmenter_backend: str = "mock"  # mock | mobilesam
     segmenter_weights_path: str = ""
     segmenter_idle_unload_sec: int = 60
 
-    llm_backend: str = "mock"  # mock | ollama
+    llm_backend: str = "mock"  # mock | ollama | api
+    # 외부 API (C1, 5.6절). OpenAI 호환 chat/completions 형식. 질문 문장, 표 구조, 상태값만 보낸다
+    llm_api_base_url: str = ""  # 예: https://<제공자>/v1
+    llm_api_key: str = ""
+    llm_api_model: str = ""
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen3:4b"
     ollama_keep_alive: str = "2m"
@@ -82,13 +97,23 @@ class Settings(BaseSettings):
     max_video_upload_mb: int = 200
     max_json_upload_mb: int = 2
 
-    evidence_retention_days: int = 90
+    # 사진 보관 (통합 명세 B3, 5.5·5.8절 임시값)
+    evidence_retention_days: int = 30  # 처음 감지·알림·정상 복귀 사진
+    pinned_evidence_retention_days: int = 365  # 공식 보고서에 인용한 사진, 미결 건의 가린 사진
+    report_pdf_retention_days: int = 3 * 365  # 공식 보고서 PDF. 승인한 날부터
+    first_detection_retention_hours: int = 24  # 알림으로 이어지면 evidence_retention_days로 늘린다
+    routine_photo_retention_min: int = 60  # 그 밖의 사진. 화면 표시와 변화 비교에만 쓴다
     face_blur_enabled: bool = False
     pdf_font_path: str = ""
 
     enable_demo_seed: bool = True
     enable_demo_endpoints: bool = True
     cors_allow_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    @field_validator("detector_conf_threshold", mode="before")
+    @classmethod
+    def _blank_confidence(cls, value: object) -> object:
+        return None if value == "" else value
 
     @field_validator("change_gate_ignore_rects")
     @classmethod
@@ -97,6 +122,12 @@ class Settings(BaseSettings):
 
         parse_ignore_rects(value)
         return value
+
+    @property
+    def detector_confidence(self) -> float:
+        if self.detector_conf_threshold is not None:
+            return self.detector_conf_threshold
+        return DEFAULT_CONFIDENCE.get(self.detector_backend.lower(), 0.40)
 
     @property
     def is_production(self) -> bool:

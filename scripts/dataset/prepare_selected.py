@@ -76,8 +76,9 @@ def convert(report, bundle, names, lookup, seen, records):
 
 def main(args):
     report = args.report.resolve(strict=True)
+    bundles = getattr(args, 'bundles', None) or list(EXPECTED)
     if not args.wait:
-        for name in EXPECTED:
+        for name in bundles:
             if not (report / (name + ".zip")).is_file():
                 sys.exit("Missing bundle " + name)
     manifest = json.loads(Path(__file__).with_name("manifest.json").read_text(encoding="utf-8"))
@@ -87,7 +88,7 @@ def main(args):
         sys.exit("Output directory is not empty. Choose a fresh --output directory.")
     OUT.mkdir(parents=True, exist_ok=True)
     with (OUT / "manifest_records.jsonl").open("x", encoding="utf-8") as records:
-        for name in EXPECTED:
+        for name in bundles:
             while not (report / (name + ".zip")).is_file():
                 if not args.wait:
                     sys.exit("Missing bundle " + name)
@@ -104,6 +105,7 @@ if __name__ == "__main__":
     parser.add_argument("report", type=Path)
     parser.add_argument("--wait", action="store_true")
     parser.add_argument("--output", type=Path, default=OUT)
+    parser.add_argument('--bundles', nargs='+', choices=list(EXPECTED), help='예비 학습용 완료 묶음 선택 (val을 먼저 지정)')
     args = parser.parse_args()
     OUT = args.output
     main(args)

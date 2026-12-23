@@ -6,7 +6,7 @@ import datetime as dt
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -16,9 +16,9 @@ from app.core.database import get_db
 from app.core.security import (
     create_token,
     decode_token,
-    ensure_utc,
     is_token_revoked,
     revoke_token_payload,
+    ensure_utc,
     utcnow,
     verify_password,
 )
@@ -35,6 +35,7 @@ from app.models import (
     Inspection,
     Line,
     ObjectProfile,
+    PlannedUse,
     Site,
     User,
     UserRole,
@@ -42,7 +43,7 @@ from app.models import (
     ZoneRule,
     ZoneSchedule,
 )
-from app.services.adapters import get_segmenter_adapter, get_storage_adapter
+from app.services.adapters import get_detector_adapter, get_segmenter_adapter, get_storage_adapter, known_classes
 from app.services.approval_service import create_and_submit_request, write_audit
 from app.services.geometry import compute_homography, polygon_area, validate_polygon
 
@@ -247,7 +248,11 @@ def get_zone_detail(zone_id: str, ctx: AuthContext = Depends(get_current_user), 
         raise HTTPException(status_code=404, detail="구역을 찾을 수 없습니다.")
     cam = db.scalar(select(Camera).where(Camera.id == z.camera_id))
     calib = db.scalar(select(CameraCalibration).where(CameraCalibration.camera_id == z.camera_id, CameraCalibration.is_active.is_(True)))
-    rules = list(db.scalars(select(ZoneRule).where(ZoneRule.zone_id == z.id)).all())
+    rules = list(db.scalars(select(ZoneRule).where(ZoneRule.zone_id == z.id, ZoneRule.is_active.is_(True))).all())
+    try:
+        known = known_classes(get_detector_adapter())
+    except RuntimeError:  # 모델을 못 불러와도 구역 화면은 열린다
+        known = None
     objs = list(db.scalars(select(ObjectProfile).where(ObjectProfile.zone_id == z.id)).all())
     scheds = list(db.scalars(select(ZoneSchedule).where(ZoneSchedule.zone_id == z.id)).all())
     assigns = list(db.scalars(select(Assignment).where(Assignment.target_type == "ZONE", Assignment.target_id == z.id)).all())
@@ -298,9 +303,12 @@ def get_zone_detail(zone_id: str, ctx: AuthContext = Depends(get_current_user), 
                 "safety_margin_cm": r.safety_margin_cm,
                 "boundary_tolerance_cm": r.boundary_tolerance_cm,
                 "check_interval_sec": r.check_interval_sec,
+                "violation_alert_sec": r.violation_alert_sec,
                 "sustained_alert_sec": r.sustained_alert_sec,
                 "cooldown_sec": r.cooldown_sec,
                 "allow_auto_resolve": r.allow_auto_resolve,
+                "check_other_items": r.check_other_items,
+                "unknown_classes": sorted({c.strip().lower() for c in r.target_classes_json or []} - known) if known is not None else [],
                 "is_legal_reference": r.is_legal_reference,
                 "version": r.version,
             }
@@ -313,6 +321,10 @@ def get_zone_detail(zone_id: str, ctx: AuthContext = Depends(get_current_user), 
                 "model_class_name": o.model_class_name,
                 "importance": o.importance,
                 "expected_qty": o.expected_qty,
+                "max_qty": o.max_qty,
+                "is_hazardous": o.is_hazardous,
+                "safety_margin_cm": o.safety_margin_cm,
+                "is_active": o.is_active,
                 "allowed_absence_sec": o.allowed_absence_sec,
                 "geometry_json": o.geometry_json,
                 "seg_mask_json": o.seg_mask_json,
@@ -335,86 +347,74 @@ def get_zone_detail(zone_id: str, ctx: AuthContext = Depends(get_current_user), 
     }
 
 
-class ZoneRuleUpdateBody(BaseModel):
-    safety_margin_cm: float | None = Field(default=None, ge=0)
-    boundary_tolerance_cm: float | None = Field(default=None, ge=0)
-    cooldown_sec: int | None = Field(default=None, ge=0)
-    allow_auto_resolve: bool | None = None
-    reason: str = "규칙 변경 결재 상신"
+class PlannedUseBody(BaseModel):
+    target: str = Field(min_length=1, max_length=120)
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
 
 
-@router.patch("/zones/{zone_id}/rules/{rule_id}")
-def request_rule_change(
+def _planned_use_out(p: PlannedUse) -> dict[str, Any]:
+    return {"id": p.id, "target": p.target, "starts_at": ensure_utc(p.starts_at).isoformat(), "ends_at": ensure_utc(p.ends_at).isoformat()}
+
+
+@router.get("/zones/{zone_id}/planned-uses")
+def list_planned_uses(zone_id: str, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    rows = db.scalars(
+        select(PlannedUse)
+        .where(PlannedUse.zone_id == zone_id, PlannedUse.site_id == ctx.site_id, PlannedUse.cancelled_at.is_(None), PlannedUse.ends_at > utcnow())
+        .order_by(PlannedUse.starts_at)
+    )
+    return [_planned_use_out(p) for p in rows]
+
+
+@router.post("/zones/{zone_id}/planned-uses", status_code=201)
+def add_planned_use(
     zone_id: str,
-    rule_id: str,
-    body: ZoneRuleUpdateBody,
+    body: PlannedUseBody,
     ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    rule = db.scalar(select(ZoneRule).where(ZoneRule.id == rule_id, ZoneRule.zone_id == zone_id, ZoneRule.site_id == ctx.site_id))
-    if not rule:
-        raise HTTPException(status_code=404, detail="규칙을 찾을 수 없습니다.")
-    changes = body.model_dump(exclude_none=True, exclude={"reason"})
-    req = create_and_submit_request(
-        db,
-        site_id=ctx.site_id,
-        requester=ctx.user,
-        doc_type="RULE_CALIB_CHANGE",
-        target_type="ZONE_RULE",
-        target_id=rule.id,
-        title=f"{rule.name} 규칙 변경 요청",
-        reason=body.reason,
-        draft_payload=changes,
-        zone_id=zone_id,
+    """미리 입력하는 '사용 중' (통합 명세 A5). 이 시간에는 일반 구역의 알림을 내지 않는다."""
+    zone = db.scalar(select(Zone).where(Zone.id == zone_id, Zone.site_id == ctx.site_id))
+    if not zone:
+        raise HTTPException(status_code=404, detail="구역을 찾을 수 없습니다.")
+    if zone.is_priority_safety:
+        raise HTTPException(status_code=422, detail="중요 구역은 사용 중을 미리 입력할 수 없습니다. 알림이 온 뒤 건별로 처리하세요.")
+    if body.ends_at <= body.starts_at or body.ends_at <= utcnow():
+        raise HTTPException(status_code=422, detail="종료 시각은 시작 시각과 지금보다 뒤여야 합니다.")
+    if body.ends_at - body.starts_at > dt.timedelta(hours=24):
+        raise HTTPException(status_code=422, detail="한 번에 최대 24시간까지 입력할 수 있습니다.")
+    use = PlannedUse(
+        site_id=ctx.site_id, zone_id=zone_id, target=body.target, created_by=ctx.user.id,
+        starts_at=body.starts_at.astimezone(dt.timezone.utc), ends_at=body.ends_at.astimezone(dt.timezone.utc),
     )
+    db.add(use)
+    db.flush()
+    out = _planned_use_out(use)
+    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="PLANNED_USE_ADDED", resource_type="ZONE", resource_id=zone_id, after_json=out)
     db.commit()
-    return {"status": "PENDING_APPROVAL", "approval_request_id": req.id, "message": "승인 전까지 기존 ACTIVE 규칙이 유지됩니다."}
+    return out
+
+
+@router.delete("/zones/{zone_id}/planned-uses/{use_id}")
+def cancel_planned_use(
+    zone_id: str,
+    use_id: str,
+    ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    use = db.scalar(select(PlannedUse).where(PlannedUse.id == use_id, PlannedUse.zone_id == zone_id, PlannedUse.site_id == ctx.site_id))
+    if not use:
+        raise HTTPException(status_code=404, detail="입력한 사용 시간을 찾을 수 없습니다.")
+    use.cancelled_at = use.cancelled_at or utcnow()
+    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="PLANNED_USE_CANCELLED", resource_type="ZONE", resource_id=zone_id, after_json={"id": use.id})
+    db.commit()
+    return {"id": use.id, "cancelled": True}
 
 
 # ---------------------------------------------------------------------------
 # Objects & Click Segmentation (P0 / P1)
 # ---------------------------------------------------------------------------
-class ObjectCreateBody(BaseModel):
-    label: str
-    model_class_name: str = "cardboard_box"
-    importance: str = "NORMAL"
-    expected_qty: int | None = Field(default=None, ge=1)
-    allowed_absence_sec: int | None = Field(default=None, ge=60)
-    geometry_json: dict[str, Any] = Field(default_factory=dict)
-    seg_mask_json: list[list[float]] | None = None
-    registration_mode: str = "MANUAL"
-    reason: str = "신규 물체 등록 요청"
-
-
-@router.post("/zones/{zone_id}/objects")
-def register_object_approval(
-    zone_id: str,
-    body: ObjectCreateBody,
-    ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    z = db.scalar(select(Zone).where(Zone.id == zone_id, Zone.site_id == ctx.site_id))
-    if not z:
-        raise HTTPException(status_code=404, detail="구역을 찾을 수 없습니다.")
-    payload = body.model_dump(exclude={"reason"})
-    payload["zone_id"] = zone_id
-    req = create_and_submit_request(
-        db,
-        site_id=ctx.site_id,
-        requester=ctx.user,
-        doc_type="OBJECT_CHANGE",
-        target_type="OBJECT_PROFILE",
-        target_id=None,
-        title=f"{z.name} 물체 등록: {body.label}",
-        reason=body.reason,
-        draft_payload=payload,
-        zone_id=zone_id,
-        importance=body.importance,
-    )
-    db.commit()
-    return {"status": "PENDING_APPROVAL", "approval_request_id": req.id}
-
-
 class ObjectMemoBody(BaseModel):
     memo: str
 
@@ -464,6 +464,17 @@ def segment_preview(
 @router.get("/cameras")
 def list_cameras(ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     cams = list(db.scalars(select(Camera).where(Camera.site_id == ctx.site_id)).all())
+    # 구역을 그리거나 거리를 잴 때 밑에 깔 사진. 평소 사진은 1시간 뒤 지우므로 남아 있는 것 중 가장 최근 것
+    latest_photo = {
+        c.id: db.scalar(
+            select(EvidenceAsset.id)
+            .join(Inspection, Inspection.raw_asset_id == EvidenceAsset.id)
+            .where(Inspection.camera_id == c.id, Inspection.is_available.is_(True), EvidenceAsset.deleted_at.is_(None))
+            .order_by(Inspection.captured_at.desc())
+            .limit(1)
+        )
+        for c in cams
+    }
     out = []
     for c in cams:
         cal = db.scalar(select(CameraCalibration).where(CameraCalibration.camera_id == c.id, CameraCalibration.is_active.is_(True)))
@@ -476,6 +487,7 @@ def list_cameras(ctx: AuthContext = Depends(get_current_user), db: Session = Dep
                 "input_type": c.input_type,
                 "channel": c.channel,
                 "ref_asset_id": c.ref_asset_id,
+                "photo_asset_id": latest_photo.get(c.id) or c.ref_asset_id,
                 "is_active": c.is_active,
                 "version": c.version,
                 "calibration": {
@@ -520,7 +532,7 @@ class CalibrationBody(BaseModel):
     world_width_cm: float = Field(gt=0)
     world_height_cm: float = Field(gt=0)
     preview_only: bool = False
-    reason: str = "바닥 4점 Homography 보정 변경"
+    reason: str = "바닥 거리 보정 변경"
 
 
 @router.put("/cameras/{camera_id}/calibration")
@@ -549,7 +561,7 @@ def calibrate_camera(
         doc_type="RULE_CALIB_CHANGE",
         target_type="CALIBRATION",
         target_id=cam.id,
-        title=f"{cam.name} 4점 Homography 보정 변경",
+        title=f"{cam.name} 바닥 거리 보정 변경",
         reason=body.reason,
         draft_payload={
             "image_points_json": body.image_points_json,

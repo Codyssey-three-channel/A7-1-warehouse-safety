@@ -15,7 +15,7 @@ from app.core.database import get_db
 from app.core.security import hash_password
 from app.models import ApprovalTemplate, ApprovalTemplateStep, Site, User, UserRole
 from app.services.approval_service import write_audit
-from app.services.seed import DEFAULT_TEMPLATES
+from app.services.seed import DEFAULT_TEMPLATES, add_default_policies
 
 router = APIRouter()
 
@@ -78,6 +78,8 @@ def bootstrap_admin(
     db.add(user)
     db.flush()
     db.add(UserRole(user_id=user.id, role_code="SITE_ADMIN"))
+
+    add_default_policies(db, site.id)
 
     # 운영 기본 Q34 결재 템플릿 11종 적재 (데모 계정/이벤트는 생성하지 않음)
     for doc_type, tname, steps in DEFAULT_TEMPLATES:

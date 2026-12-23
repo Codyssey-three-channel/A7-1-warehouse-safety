@@ -58,24 +58,28 @@ export function AuthImage({
   assetId,
   alt,
   className = 'w-full rounded-lg border border-slate-200',
+  path = assetId ? `/assets/${assetId}/content` : null,
 }: {
   assetId?: string | null;
+  path?: string | null;
   alt: string;
   className?: string;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     let objUrl: string | null = null;
-    if (!assetId) {
+    if (!path) {
       setUrl(null);
       return;
     }
     setExpired(false);
+    setFailed(null);
     const token = getToken();
-    fetch(`/api/v1/assets/${assetId}/content`, {
+    fetch(`/api/v1${path}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     })
       .then(async (resp) => {
@@ -84,7 +88,11 @@ export function AuthImage({
           setExpired(true);
           return;
         }
-        if (!resp.ok) return;
+        if (!resp.ok) {
+          const detail = await resp.json().then((b) => b.detail, () => null);
+          if (active) setFailed(typeof detail === 'string' ? detail : '사진을 불러오지 못했습니다.');
+          return;
+        }
         const blob = await resp.blob();
         objUrl = URL.createObjectURL(blob);
         if (active) setUrl(objUrl);
@@ -94,13 +102,14 @@ export function AuthImage({
       active = false;
       if (objUrl) URL.revokeObjectURL(objUrl);
     };
-  }, [assetId]);
+  }, [path]);
 
+  if (failed) return <div className="rounded-lg bg-slate-100 p-4 text-xs text-red-700">{failed}</div>;
   if (expired) {
     return (
       <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-100 py-12 text-slate-500">
         <ImageOff className="h-8 w-8 mb-2" />
-        <span className="text-sm font-medium">보존 기간(90일) 만료로 파기된 증빙</span>
+        <span className="text-sm font-medium">보관 기간이 지나 지워진 사진</span>
         <span className="text-xs">SHA-256 해시 및 통계 메타데이터는 보존됩니다.</span>
       </div>
     );
@@ -124,7 +133,6 @@ export function DemoControlBar({ onRan }: { onRan: () => void }) {
   }
   const scenarios = [
     { code: 'UC-01', label: 'UC-01 비상구 막힘', cls: 'bg-red-600 hover:bg-red-700 text-white' },
-    { code: 'UC-02', label: 'UC-02 사람 진입', cls: 'bg-red-600 hover:bg-red-700 text-white' },
     { code: 'UC-03-HAZMAT', label: 'UC-03 위험물 적치', cls: 'bg-red-700 hover:bg-red-800 text-white' },
     { code: 'UC-03-CLEAR', label: '해소 검증(사후대기)', cls: 'bg-purple-600 hover:bg-purple-700 text-white' },
     { code: 'UC-04', label: 'UC-04 소화기 부재', cls: 'bg-orange-600 hover:bg-orange-700 text-white' },
@@ -141,7 +149,8 @@ export function DemoControlBar({ onRan }: { onRan: () => void }) {
     setMsg(null);
     try {
       const res = await apiFetch(`/demo/run/${code}`, { method: 'POST' });
-      setMsg(`[${code}] 실행 완료 → 판정: ${res.verdict || res.observation_status || 'OK'}`);
+      const shots = res.observations > 1 ? ` (${res.observations}회 연속 관측)` : '';
+      setMsg(`[${code}] 실행 완료${shots} → 판정: ${res.verdict || res.observation_status || 'OK'}`);
       onRan();
     } catch (e: any) {
       setMsg(`오류: ${e.message}`);

@@ -2,14 +2,18 @@
 """운영(Production) 배포 사전 검증 CLI (preflight_check.py).
 
 - .env 파일의 데모 플래그/약한 비밀키/SQLite/Mock 어댑터/CORS 설정 검증
-- 실제 가중치 파일 존재 여부 확인 (선택)
+- 모델 파일이 있는지, 학습 기록의 SHA-256과 같은지 확인
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import sys
 from pathlib import Path
+
+MODEL_CARDS = Path(__file__).resolve().parents[2] / "backend/app/model_cards.json"
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
@@ -54,9 +58,24 @@ def check_prod_env(env: dict[str, str]) -> list[str]:
         errs.append("LLM_RO_DATABASE_URL 은 DATABASE_URL(app_rw)과 분리된 llm_ro 계정이어야 합니다.")
 
     if env.get("DETECTOR_BACKEND", "mock") == "mock":
-        errs.append("운영에서는 DETECTOR_BACKEND=yolov8(또는 onnx)을 지정해야 합니다.")
+        errs.append("운영에서는 DETECTOR_BACKEND=yolov8, yolo26, rfdetr, onnx 중 하나를 지정해야 합니다.")
+    for key in ("POSTGRES_ADMIN_PASSWORD", "POSTGRES_APP_PASSWORD", "POSTGRES_LLM_RO_PASSWORD", "REDIS_PASSWORD", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY"):
+        if not env.get(key) or "REPLACE" in env[key]:
+            errs.append(f"{key} 가 비어 있거나 플레이스홀더입니다.")
+    weights = env.get("DETECTOR_WEIGHTS_PATH", "")
+    if weights.startswith("/models/"):  # compose가 MODELS_DIR을 /models로 연결한다
+        local = Path(env.get("MODELS_DIR") or "models") / weights.removeprefix("/models/")
+        cards = {c["file"]: c["sha256"] for c in json.loads(MODEL_CARDS.read_text(encoding="utf-8"))}
+        if not local.is_file():
+            errs.append(f"모델 파일이 없습니다: {local}. docs/training_results_2026-12-23.md의 '모델 넣는 법'을 보세요.")
+        elif local.name not in cards:
+            print(f"[WARN] 학습 기록이 없는 모델입니다: {local.name}. backend/app/model_cards.json에 추가하지 않으면 배우지 않은 물건도 찾을 수 있다고 봅니다.")
+        elif hashlib.sha256(local.read_bytes()).hexdigest() != cards[local.name]:
+            errs.append(f"모델 파일이 기록과 다릅니다(SHA-256): {local}")
     if env.get("LLM_BACKEND", "mock") == "mock":
-        errs.append("운영에서는 LLM_BACKEND=ollama 를 권장합니다 (미사용 시 명시 검토 필요).")
+        errs.append("운영에서는 LLM_BACKEND=api(기본) 또는 ollama 를 써야 합니다.")
+    if env.get("LLM_BACKEND") == "api" and not (env.get("LLM_API_BASE_URL", "").startswith("https://") and env.get("LLM_API_KEY") and env.get("LLM_API_MODEL")):
+        errs.append("LLM_BACKEND=api 는 LLM_API_BASE_URL(https), LLM_API_KEY, LLM_API_MODEL 이 필요합니다.")
     if env.get("STORAGE_BACKEND", "local") != "minio":
         errs.append("운영에서는 STORAGE_BACKEND=minio 를 사용하세요.")
     cors = env.get("CORS_ALLOW_ORIGINS", "")

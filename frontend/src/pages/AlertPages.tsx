@@ -3,12 +3,37 @@ import { Link, useParams } from 'react-router-dom';
 import { apiFetch, formatKST } from '../lib/api';
 import { AlertBadge, AuthImage, DemoControlBar, StatusBadge } from '../components/Common';
 
+const VERDICT_LABELS: Record<string, string> = {
+  FULL_ABSENCE: '0개',
+  LOW_QUANTITY: '일부 부족',
+  OVER_QUANTITY: '최대 수량 초과',
+  WRONG_ITEM: '다른 물건',
+  NEEDS_REVIEW: '판독 애매',
+  UNVERIFIABLE: '볼 수 없음',
+  INSPECTION_UNAVAILABLE: '카메라 끊김',
+};
+
 export function AlertListPage() {
   const [tab, setTab] = useState<'action_required' | 'today_closed'>('action_required');
   const [levelFilter, setLevelFilter] = useState('');
   const [rows, setRows] = useState<any[]>([]);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [hours, setHours] = useState(2);
+  const [msg, setMsg] = useState<string | null>(null);
+  const canPick = (ev: any) => tab === 'action_required' && ev.alert_level !== 'PRIORITY' && !ev.is_priority_zone && ['ALERT_OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'].includes(ev.action_status);
+
+  async function markInUse() {
+    try {
+      const r = await apiFetch('/events/bulk-in-use', { method: 'POST', body: JSON.stringify({ event_ids: picked, valid_hours: hours }) });
+      setMsg(r.message);
+      load();
+    } catch (e: any) {
+      setMsg(`오류: ${e.message}`);
+    }
+  }
 
   async function load() {
+    setPicked([]);
     const q = new URLSearchParams({ tab });
     if (levelFilter) q.set('alert_level', levelFilter);
     setRows(await apiFetch<any[]>(`/events?${q.toString()}`));
@@ -49,10 +74,23 @@ export function AlertListPage() {
         ))}
       </div>
 
+      {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
+      {picked.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+          <span className="font-semibold">{picked.length}건 선택</span>
+          <select aria-label="사용 시간" className="rounded border border-slate-300 px-2 py-1" value={hours} onChange={(e) => setHours(Number(e.target.value))}>
+            {[1, 2, 4, 8].map((h) => <option key={h} value={h}>{h}시간</option>)}
+          </select>
+          <button onClick={markInUse} className="rounded bg-sky-600 px-3 py-1 font-semibold text-white hover:bg-sky-700">사용 중으로 처리</button>
+          <span className="text-slate-500">중요 구역은 한 건씩 처리합니다.</span>
+        </div>
+      )}
+
       <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-x-auto">
         <table className="w-full text-xs text-left">
           <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
             <tr>
+              <th className="pl-4 py-2.5"><span className="sr-only">선택</span></th>
               <th className="px-4 py-2.5">단계</th>
               <th className="px-4 py-2.5">제목 / 세부</th>
               <th className="px-4 py-2.5">구역</th>
@@ -63,17 +101,28 @@ export function AlertListPage() {
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.length === 0 ? (
-              <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">해당 조건의 알림이 없습니다.</td></tr>
+              <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-400">해당 조건의 알림이 없습니다.</td></tr>
             ) : (
               rows.map((ev) => (
                 <tr key={ev.id} className="hover:bg-slate-50">
+                  <td className="pl-4 py-2.5">
+                    {canPick(ev) && (
+                      <input
+                        type="checkbox"
+                        aria-label={`${ev.title} 선택`}
+                        checked={picked.includes(ev.id)}
+                        onChange={(e) => setPicked(e.target.checked ? [...picked, ev.id] : picked.filter((id) => id !== ev.id))}
+                      />
+                    )}
+                  </td>
                   <td className="px-4 py-2.5"><AlertBadge level={ev.alert_level} /></td>
                   <td className="px-4 py-2.5">
                     <Link to={`/alerts/${ev.id}`} className="font-bold text-slate-900 hover:text-sky-600 hover:underline">{ev.title}</Link>
                     <div className="flex gap-1 mt-0.5 text-[10px]">
                       {ev.is_provisional_alert && <span className="rounded bg-red-50 border border-red-200 px-1 text-red-700">잠정</span>}
                       {ev.inspection_verdict === 'BOUNDARY' && <span className="rounded bg-amber-50 border border-amber-200 px-1 text-amber-700">걸침(위반 제외)</span>}
-                      {ev.absence_subtype && <span className="rounded bg-slate-100 px-1 text-slate-700">{ev.absence_subtype}</span>}
+                      {VERDICT_LABELS[ev.absence_subtype || ev.inspection_verdict] && <span className="rounded bg-slate-100 px-1 text-slate-700">{VERDICT_LABELS[ev.absence_subtype || ev.inspection_verdict]}</span>}
+                      {ev.remind_count > 0 && <span className="rounded bg-orange-50 border border-orange-200 px-1 text-orange-700">재알림 {ev.remind_count}회{ev.escalated_at ? ' · 상급자 알림' : ''}</span>}
                       {ev.pending_approval_request_id && <span className="rounded bg-purple-50 border border-purple-200 px-1 text-purple-700">결재 대기</span>}
                       {ev.calibration_missing && <span className="rounded bg-red-100 px-1 text-red-800">미보정</span>}
                     </div>
@@ -177,8 +226,8 @@ export function AlertDetailPage() {
             <div className="pt-2 border-t border-slate-100 space-y-1.5">
               <label className="block font-semibold text-slate-700">담당자 원인 선택</label>
               <select className="w-full rounded border border-slate-300 px-2 py-1.5" value={reason} onChange={(e) => setReason(e.target.value)}>
-                <option value="IN_USE">사용 중 (2시간 TTL 억제)</option>
-                <option value="MOVING_WORK">이동 작업 중 (2시간 TTL 억제)</option>
+                <option value="IN_USE">사용 중 (일반 2시간, 중요 구역 최대 30분)</option>
+                <option value="MOVING_WORK">이동 작업 중 (일반 2시간, 중요 구역 최대 30분)</option>
                 <option value="MISPLACED_VIOLATION">정위치 이탈/위반 확정</option>
                 <option value="FALSE_POSITIVE">오탐 확정 요청 (F-15 결재 상신)</option>
                 <option value="UNVERIFIABLE">확인 불가</option>

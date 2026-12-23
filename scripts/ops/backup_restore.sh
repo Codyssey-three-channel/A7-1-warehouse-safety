@@ -6,6 +6,8 @@
 #                  bash scripts/ops/backup_restore.sh backup
 #   SHA256 검증: bash scripts/ops/backup_restore.sh verify /srv/backups/20261220T020000Z
 #   복구 리허설: DATABASE_URL=postgresql://.../restore_test bash scripts/ops/backup_restore.sh restore /srv/backups/20261220T020000Z
+#   Docker 운영: COMPOSE_CMD="docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod --profile central" \
+#                  BACKUP_ROOT=/srv/backups bash scripts/ops/backup_restore.sh backup
 #   드라이런:    DRY_RUN=1 bash scripts/ops/backup_restore.sh backup
 
 set -euo pipefail
@@ -23,7 +25,8 @@ Usage:
   backup_restore.sh restore <backup_dir>
 Env:
   BACKUP_ROOT, BACKUP_RETENTION_DAYS (default 30), DATABASE_URL, STORAGE_DIR, DRY_RUN=1
-  (Optional) MINIO_ALIAS, MINIO_BUCKET_EVIDENCE, MINIO_BUCKET_PERSISTENT
+  (Docker) COMPOSE_CMD  예: "docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod --profile central"
+           DB와 사진 저장소가 컨테이너 안에 있을 때 쓴다. DATABASE_URL, STORAGE_DIR은 필요 없다
 EOF
 }
 
@@ -42,7 +45,14 @@ case "$CMD" in
     echo "[INFO] Backup destination: ${DEST}"
     run_cmd mkdir -p "${DEST}"
 
-    if [[ -n "${DATABASE_URL:-}" ]]; then
+    if [[ -n "${COMPOSE_CMD:-}" ]]; then
+      if [[ "$DRY_RUN" == "1" ]]; then
+        echo "[DRY-RUN] ${COMPOSE_CMD} 안의 DB와 사진 저장소를 백업"
+      else
+        ${COMPOSE_CMD} exec -T postgres pg_dump -U app_migrator --format=custom --no-owner safety_cv > "${DEST}/database.dump"
+        ${COMPOSE_CMD} exec -T api python -m app.storage_backup export > "${DEST}/objects.tar"
+      fi
+    elif [[ -n "${DATABASE_URL:-}" ]]; then
       if [[ "${DATABASE_URL}" == postgresql* ]]; then
         run_cmd pg_dump --format=custom --no-owner --no-privileges --file "${DEST}/database.dump" "${DATABASE_URL}"
       elif [[ "${DATABASE_URL}" == sqlite:///* ]]; then
@@ -58,10 +68,7 @@ case "$CMD" in
       echo "[WARN] DATABASE_URL 미설정 — DB 덤프 생략"
     fi
 
-    if [[ -n "${MINIO_ALIAS:-}" ]]; then
-      run_cmd mc mirror --overwrite "${MINIO_ALIAS}/${MINIO_BUCKET_PERSISTENT:-assets-persistent}" "${DEST}/minio_persistent"
-      run_cmd mc mirror --overwrite "${MINIO_ALIAS}/${MINIO_BUCKET_EVIDENCE:-evidence}" "${DEST}/minio_evidence"
-    elif [[ -n "${STORAGE_DIR:-}" && -d "${STORAGE_DIR}" ]]; then
+    if [[ -n "${STORAGE_DIR:-}" && -d "${STORAGE_DIR}" ]]; then
       run_cmd tar -czf "${DEST}/storage.tar.gz" -C "${STORAGE_DIR}" .
     fi
 
@@ -91,7 +98,11 @@ case "$CMD" in
     if [[ -f "$SRC/SHA256SUMS" ]]; then
       (cd "$SRC" && sha256sum -c SHA256SUMS)
     fi
-    if [[ -f "$SRC/database.dump" ]]; then
+    if [[ -n "${COMPOSE_CMD:-}" ]]; then
+      # 지금 DB의 표를 백업 때의 내용으로 바꾼다. 실행 전에 worker를 멈춘다
+      run_cmd ${COMPOSE_CMD} exec -T postgres pg_restore -U app_migrator --clean --if-exists --no-owner --exit-on-error --single-transaction -d safety_cv < "${SRC}/database.dump"
+      run_cmd ${COMPOSE_CMD} exec -T api python -m app.storage_backup import < "${SRC}/objects.tar"
+    elif [[ -f "$SRC/database.dump" ]]; then
       if [[ -z "${DATABASE_URL:-}" ]]; then
         echo "[ERROR] restore 시 대상 DATABASE_URL 필수" >&2
         exit 2

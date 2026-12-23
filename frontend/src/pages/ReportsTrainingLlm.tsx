@@ -1,25 +1,87 @@
 import { FormEvent, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Bot, Download, Printer } from 'lucide-react';
 import { apiFetch, formatKST, getToken } from '../lib/api';
-import { StatusBadge } from '../components/Common';
+import { useRuntime } from '../lib/runtime';
+import { AlertBadge, AuthImage, StatusBadge } from '../components/Common';
+
+const MAX_PHOTOS = 6;
+
+/** 보고서에 넣을 알림 사진을 고른다. 얼굴을 가린 사본만 보여 주고, 사람이 확인해야 상신할 수 있다. */
+function PhotoPicker({ picked, onPick, checked, onCheck }: { picked: string[]; onPick: (ids: string[]) => void; checked: boolean; onCheck: (v: boolean) => void }) {
+  const [events, setEvents] = useState<any[] | null>(null);
+
+  async function open() {
+    const [active, closed] = await Promise.all([apiFetch<any[]>('/events?tab=action_required'), apiFetch<any[]>('/events?tab=today_closed')]);
+    setEvents([...active, ...closed]);
+  }
+
+  return (
+    <div className="no-print rounded-xl border border-slate-200 bg-white p-4 shadow-sm text-xs space-y-2">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-bold text-slate-800">공식 보고서에 넣을 사진 ({picked.length}/{MAX_PHOTOS})</h2>
+        {!events && <button onClick={open} className="rounded border border-slate-300 px-3 py-1 font-medium hover:bg-slate-50">사진 고르기</button>}
+      </div>
+      {events?.length === 0 && <div className="text-slate-500">고를 알림이 없습니다.</div>}
+      {events && (
+        <div className="max-h-40 overflow-y-auto space-y-1">
+          {events.map((ev) => (
+            <label key={ev.id} className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={picked.includes(ev.id)}
+                disabled={!picked.includes(ev.id) && picked.length >= MAX_PHOTOS}
+                onChange={(e) => { onCheck(false); onPick(e.target.checked ? [...picked, ev.id] : picked.filter((id) => id !== ev.id)); }}
+              />
+              {ev.title} <span className="text-slate-500">{formatKST(ev.opened_at)}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      {picked.length > 0 && (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
+            {picked.map((id) => <AuthImage key={id} path={`/events/${id}/blurred-photo`} alt="얼굴을 가린 알림 사진" />)}
+          </div>
+          <label className="flex items-center gap-2 font-semibold">
+            <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} />
+            모든 사진에서 얼굴이 보이지 않는 것을 확인했습니다. 보이면 그 사진을 빼 주세요.
+          </label>
+        </>
+      )}
+    </div>
+  );
+}
 
 export function ReportsPage() {
-  const [gran, setGran] = useState<'weekly' | 'monthly' | 'yearly'>('weekly');
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [facesChecked, setFacesChecked] = useState(false);
+  const [gran, setGran] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('weekly');
+  const [day, setDay] = useState(() => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }));
+  const year = Number(day.slice(0, 4));
+  const period = `granularity=${gran}&year=${year}${gran === 'daily' ? `&date=${day}` : ''}`;
   const [dataType, setDataType] = useState<'INTERNAL_5S' | 'LEGAL_REF'>('INTERNAL_5S');
+  const [zones, setZones] = useState<any[]>([]);
+  const [zoneId, setZoneId] = useState('');
+  const query = `${period}&data_type=${dataType}${zoneId ? `&zone_id=${zoneId}` : ''}`;
   const [data, setData] = useState<any | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   async function load() {
-    setData(await apiFetch(`/reports/summary?granularity=${gran}&year=2026&data_type=${dataType}`));
+    setData(await apiFetch(`/reports/summary?${query}`));
   }
 
   useEffect(() => {
     load();
-  }, [gran, dataType]);
+  }, [query]);
+
+  useEffect(() => {
+    apiFetch<any[]>('/zones').then(setZones);
+  }, []);
 
   async function downloadCsv() {
     const token = getToken();
-    const resp = await fetch(`/api/v1/reports/export.csv?granularity=${gran}&year=2026&data_type=${dataType}`, {
+    const resp = await fetch(`/api/v1/reports/export.csv?${query}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     const blob = await resp.blob();
@@ -53,8 +115,10 @@ export function ReportsPage() {
     try {
       const r = await apiFetch('/reports/submit-official', {
         method: 'POST',
-        body: JSON.stringify({ granularity: gran.toUpperCase(), year: 2026, data_type: dataType }),
+        body: JSON.stringify({ granularity: gran.toUpperCase(), year, date: gran === 'daily' ? day : undefined, data_type: dataType, zone_id: zoneId || undefined, photo_event_ids: photos, faces_checked: facesChecked }),
       });
+      setPhotos([]);
+      setFacesChecked(false);
       setMsg(`공식 보고서 결재 상신 완료 (${r.approval_request_id.slice(0, 8)}…) — 승인 시 SHA-256 불변 잠금`);
       load();
     } catch (e: any) {
@@ -71,17 +135,23 @@ export function ReportsPage() {
         </div>
         <div className="no-print flex flex-wrap gap-2 text-xs">
           <select className="rounded border border-slate-300 bg-white px-2.5 py-1.5" value={gran} onChange={(e) => setGran(e.target.value as any)}>
+            <option value="daily">일간</option>
             <option value="weekly">주간</option>
             <option value="monthly">월간</option>
             <option value="yearly">연간 (달력연도 1~12월)</option>
           </select>
+          {gran === 'daily' && <input type="date" aria-label="날짜" className="rounded border border-slate-300 bg-white px-2.5 py-1.5" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />}
           <select className="rounded border border-slate-300 bg-white px-2.5 py-1.5" value={dataType} onChange={(e) => setDataType(e.target.value as any)}>
             <option value="INTERNAL_5S">내부 3정5S</option>
             <option value="LEGAL_REF">법정 참고 (초안)</option>
           </select>
+          <select aria-label="구역" className="rounded border border-slate-300 bg-white px-2.5 py-1.5" value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
+            <option value="">모든 구역</option>
+            {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+          </select>
           <button onClick={downloadCsv} className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-3 py-1.5 font-medium hover:bg-slate-50"><Download className="h-3.5 w-3.5" /> CSV</button>
           <button onClick={() => window.print()} className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-3 py-1.5 font-medium hover:bg-slate-50"><Printer className="h-3.5 w-3.5" /> PDF 인쇄</button>
-          <button onClick={submitOfficial} className="rounded bg-sky-600 px-3 py-1.5 font-semibold text-white hover:bg-sky-700">공식 보고서 결재 상신</button>
+          <button onClick={submitOfficial} disabled={photos.length > 0 && !facesChecked} className="disabled:opacity-50 rounded bg-sky-600 px-3 py-1.5 font-semibold text-white hover:bg-sky-700">공식 보고서 결재 상신</button>
         </div>
       </div>
 
@@ -91,6 +161,8 @@ export function ReportsPage() {
         </div>
       )}
       {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
+
+      <PhotoPicker picked={photos} onPick={setPhotos} checked={facesChecked} onCheck={setFacesChecked} />
 
       {data && (
         <>
@@ -112,6 +184,21 @@ export function ReportsPage() {
                 <div className="text-xl font-bold text-slate-900 mt-0.5">{item.v}</div>
               </div>
             ))}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <h2 className="text-sm font-bold text-slate-800 mb-2">미결 {data.open_events}건</h2>
+            <div className="space-y-1 text-xs">
+              {(data.open_cases || []).map((c: any) => (
+                <div key={c.id} className="flex flex-wrap items-center gap-2">
+                  <AlertBadge level={c.alert_level} />
+                  <Link to={`/alerts/${c.id}`} className="font-medium text-slate-800 hover:underline">{c.title}</Link>
+                  <StatusBadge status={c.action_status} />
+                  <span className="text-slate-500">{formatKST(c.opened_at)}</span>
+                </div>
+              ))}
+              {data.open_events > (data.open_cases || []).length && <div className="text-slate-500">오래된 {data.open_cases.length}건만 표시합니다.</div>}
+            </div>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -143,6 +230,7 @@ export function ReportsPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-2">
+                    {r.pdf_expired && <span className="text-slate-500">PDF 보관 기간(3년) 지남</span>}
                     {r.pdf_asset_id && (
                       <button
                         type="button"
@@ -230,6 +318,8 @@ export function TrainingPage() {
 }
 
 export function AssistantPage() {
+  const { llm_backend } = useRuntime();
+  const local = llm_backend === 'mock' || llm_backend === 'ollama';
   const [tab, setTab] = useState<'query' | 'draft'>('query');
   const [prompt, setPrompt] = useState('우선 확인 미완료 알림 보여줘');
   const [queryRes, setQueryRes] = useState<any | null>(null);
@@ -268,9 +358,9 @@ export function AssistantPage() {
         <div className="flex items-center gap-2">
           <Bot className="h-6 w-6 text-sky-600" />
           <div>
-            <h1 className="text-xl font-bold text-slate-900">내부 소형 LLM 어시스턴트 (SCR-10 · F-12)</h1>
+            <h1 className="text-xl font-bold text-slate-900">질문 조회 (SCR-10 · F-12)</h1>
             <span className="inline-block rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold">
-              외부 전송 0건 · 로컬 allowlist 읽기 전용
+              {local ? '외부 전송 0건 · 로컬 allowlist 읽기 전용' : '질문 문장이 외부 API로 나갈 수 있습니다. 이름을 쓰지 마세요. 조회 결과와 사진은 보내지 않습니다'}
             </span>
           </div>
         </div>

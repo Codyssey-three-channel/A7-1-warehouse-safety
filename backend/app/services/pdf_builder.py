@@ -56,14 +56,16 @@ def _build_reportlab_korean_pdf(
     approved_by: str,
     decided_at_iso: str,
     summary: dict[str, Any],
+    photos: list[tuple[str, bytes]],
 ) -> bytes:
     """reportlab + 한글 TTF 기반 공식 보고서 렌더링 (optional dependency)."""
     from reportlab.lib.pagesizes import A4
+    from reportlab.lib.utils import ImageReader
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
     from reportlab.pdfgen import canvas
 
-    font_name = "SafetyCVKorean"
+    font_name = f"SafetyCVKorean-{font_path}"  # 글꼴 파일이 바뀌면 새로 등록한다
     if font_name not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont(font_name, str(font_path)))
 
@@ -79,7 +81,7 @@ def _build_reportlab_korean_pdf(
     rows = [
         f"보고서 ID: {report_id}",
         f"제목: {title}",
-        f"집계 단위 / 구분: {granularity} / {data_type}",
+        f"집계 단위 / 구분: {granularity} / {data_type} / 구역: {summary.get('zone_name') or '전체'}",
         f"대상 기간 (KST): {period_start} ~ {period_end}",
         f"개정판: v{revision_no}",
         f"최종 승인자: {approved_by} ({decided_at_iso} UTC)",
@@ -90,14 +92,23 @@ def _build_reportlab_korean_pdf(
         f"정상률(%): {summary.get('normal_rate_pct')}",
         f"총 이벤트: {summary.get('total_events', 0)}건 | 잠정 알림: {summary.get('provisional_alerts', 0)}건 | 확정 위반: {summary.get('confirmed_violations', 0)}건",
         f"종결 건수: {summary.get('closed_events', 0)}건 | 종결률(%): {summary.get('closure_rate_pct')}",
+        f"미결 건수: {summary.get('open_events', 0)}건",
+        *[f"  - {c['opened_at'][:10]} {c['title'][:40]}" for c in summary.get("open_cases", [])[:10]],
         f"평균 확인(분): {summary.get('avg_ack_minutes')} | 평균 종결(분): {summary.get('avg_resolve_minutes')}",
         "--------------------------------------------------------------------",
         "면책 고지: 본 자동 CV 스냅샷 점검 결과는 법정 안전 점검 및 사람의 현장 확인을 대체하지 않습니다.",
-        "보존 안내: 공식 보고서 인용 증빙 자산은 is_pinned=true 로 90일 자동 파기에서 제외됩니다.",
+        f"보관 안내: 이 PDF는 승인한 날부터 {get_settings().report_pdf_retention_days // 365}년, 인용한 사진 파일은 최대 1년 동안 서버에 보관합니다.",
     ]
     for row in rows:
         c.drawString(40, y, row)
         y -= 18
+    for i, (caption, data) in enumerate(photos):
+        if i % 2 == 0:  # 한 쪽에 두 장
+            c.showPage()
+            c.setFont(font_name, 10)
+        top = 800 - 390 * (i % 2)
+        c.drawString(40, top, f"사진 {i + 1}. {caption} (얼굴 가림 처리)")
+        c.drawImage(ImageReader(io.BytesIO(data)), 40, top - 360, width=515, height=350, preserveAspectRatio=True, anchor="nw")
     c.showPage()
     c.save()
     return buf.getvalue()
@@ -140,6 +151,7 @@ def _build_ascii_fallback_pdf(
         f"  Provisional Alerts                 : {summary.get('provisional_alerts', 0)}",
         f"  Confirmed Violations               : {summary.get('confirmed_violations', 0)}",
         f"  Closed Events                      : {summary.get('closed_events', 0)}",
+        f"  Open Events                        : {summary.get('open_events', 0)}",
         f"  Closure Rate (%)                   : {summary.get('closure_rate_pct')}",
         f"  Avg Ack Minutes                    : {summary.get('avg_ack_minutes')}",
         f"  Avg Resolve Minutes                : {summary.get('avg_resolve_minutes')}",
@@ -147,7 +159,7 @@ def _build_ascii_fallback_pdf(
         "DISCLAIMER:",
         "  Automated CV snapshot inspections DO NOT replace legally",
         "  required safety inspections or human on-site verification.",
-        "  Cited evidence assets are pinned (exempt from 90d retention).",
+        "  Cited evidence assets are pinned (kept up to 1 year).",
         "----------------------------------------------------------------",
         "JSON DIGEST (ASCII-escaped):",
     ]
@@ -221,6 +233,7 @@ def build_official_report_pdf(
     approved_by: str,
     decided_at_iso: str,
     summary: dict[str, Any],
+    photos: list[tuple[str, bytes]] = (),
     font_path: str | None = None,
 ) -> bytes:
     """공식 보고서 PDF 바이트 생성 (reportlab+한글 TTF 우선, 미설치 시 %PDF-1.4 폴백)."""
@@ -243,9 +256,13 @@ def build_official_report_pdf(
                 approved_by=approved_by,
                 decided_at_iso=decided_at_iso,
                 summary=summary,
+                photos=photos,
             )
         except Exception:
-            pass
+            if photos:  # 폴백 PDF에는 사진이 들어가지 않는다. 빠진 채로 확정하지 않는다
+                raise
+    if photos:
+        raise RuntimeError("한글 글꼴이 없어 사진을 넣은 PDF를 만들 수 없습니다.")
     return _build_ascii_fallback_pdf(
         report_id=report_id,
         title=title,

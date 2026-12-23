@@ -1,0 +1,313 @@
+"""등록과 변경: 사용자, 카메라, 구역, 물체, 규칙, 기준 사진, 담당자, 운영 시간 (통합 명세 A13·A14·B5·B7·C2·C3).
+
+사용자 등록만 바로 반영한다. 나머지는 모두 결재를 올리고 승인되면 approval_service가 반영한다.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import AuthContext, require_roles
+from app.core.database import get_db
+from app.core.security import hash_password
+from app.models import Assignment, Camera, EvidenceAsset, Inspection, ObjectProfile, User, UserRole, Zone, ZoneRule
+from app.services.adapters import get_detector_adapter, get_storage_adapter, known_classes
+from app.services.approval_service import create_and_submit_request, write_audit
+from app.services.inspection_service import save_asset
+
+router = APIRouter()
+
+Role = Literal["SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER", "ZONE_ASSIGNEE", "VIEWER"]
+MANAGERS = ("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")
+managers = require_roles(*MANAGERS)
+managers_or_assignee = require_roles(*MANAGERS, "ZONE_ASSIGNEE")
+
+
+# ---------------------------------------------------------------------------
+# 사용자 (결재 없이 바로 반영하고 감사 기록을 남긴다)
+# ---------------------------------------------------------------------------
+class UserCreateBody(BaseModel):
+    email: str = Field(min_length=3, max_length=160, pattern=r"^[^@\s,]+@[^@\s,]+$")
+    name: str = Field(min_length=1, max_length=80)
+    password: str = Field(min_length=12, max_length=128)
+    roles: list[Role] = Field(min_length=1)
+
+
+class UserUpdateBody(BaseModel):
+    is_active: bool | None = None
+    roles: list[Role] | None = Field(default=None, min_length=1)
+    password: str | None = Field(default=None, min_length=12, max_length=128)
+
+
+def _roles_of(db: Session, user_id: str) -> list[str]:
+    return sorted(db.scalars(select(UserRole.role_code).where(UserRole.user_id == user_id)))
+
+
+@router.post("/users", status_code=201)
+def create_user(body: UserCreateBody, ctx: AuthContext = Depends(require_roles("SITE_ADMIN")), db: Session = Depends(get_db)) -> dict[str, Any]:
+    email = body.email.strip().lower()
+    if db.scalar(select(User.id).where(User.email == email)):  # 로그인이 이메일만으로 사람을 찾는다
+        raise HTTPException(status_code=409, detail="이미 등록된 이메일입니다.")
+    user = User(site_id=ctx.site_id, email=email, name=body.name.strip(), password_hash=hash_password(body.password))
+    db.add(user)
+    db.flush()
+    roles = sorted(set(body.roles))
+    db.add_all(UserRole(user_id=user.id, role_code=r) for r in roles)
+    out = {"id": user.id, "email": email, "name": user.name, "roles": roles, "is_active": True}
+    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="USER_CREATED", resource_type="USER", resource_id=user.id, after_json=out)
+    db.commit()
+    return out
+
+
+@router.patch("/users/{user_id}")
+def update_user(user_id: str, body: UserUpdateBody, ctx: AuthContext = Depends(require_roles("SITE_ADMIN")), db: Session = Depends(get_db)) -> dict[str, Any]:
+    user = db.scalar(select(User).where(User.id == user_id, User.site_id == ctx.site_id))
+    if not user:
+        raise HTTPException(status_code=404, detail="사용자를 찾을 수 없습니다.")
+    if user.id == ctx.user.id and (body.is_active is False or (body.roles and "SITE_ADMIN" not in body.roles)):
+        raise HTTPException(status_code=422, detail="자기 자신을 정지하거나 관리자 역할을 뺄 수 없습니다.")
+    before = {"is_active": user.is_active, "roles": _roles_of(db, user.id)}
+    if body.is_active is not None:
+        user.is_active = body.is_active
+    if body.password:
+        user.password_hash, user.failed_login_count, user.locked_until = hash_password(body.password), 0, None
+    if body.roles:
+        for row in db.scalars(select(UserRole).where(UserRole.user_id == user.id)):
+            db.delete(row)
+        db.flush()
+        db.add_all(UserRole(user_id=user.id, role_code=r) for r in set(body.roles))
+        db.flush()
+    after = {"is_active": user.is_active, "roles": _roles_of(db, user.id), "password_changed": bool(body.password)}
+    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="USER_UPDATED", resource_type="USER", resource_id=user.id, before_json=before, after_json=after)
+    db.commit()
+    return {"id": user.id, **after}
+
+
+# ---------------------------------------------------------------------------
+# 결재를 올리는 등록·변경
+# ---------------------------------------------------------------------------
+def _submit(db: Session, ctx: AuthContext, doc_type: str, target_type: str, target_id: str | None, title: str, payload: dict[str, Any], reason: str, zone_id: str | None = None) -> dict[str, Any]:
+    if not payload:
+        raise HTTPException(status_code=422, detail="바꿀 값이 없습니다.")
+    req = create_and_submit_request(
+        db, site_id=ctx.site_id, requester=ctx.user, doc_type=doc_type, target_type=target_type, target_id=target_id,
+        title=title[:200], reason=reason, draft_payload=payload, zone_id=zone_id, importance=payload.get("importance"),
+    )
+    db.commit()
+    return {"status": "PENDING_APPROVAL", "approval_request_id": req.id}
+
+
+def _get(db: Session, ctx: AuthContext, model: Any, row_id: str, label: str) -> Any:
+    row = db.scalar(select(model).where(model.id == row_id, model.site_id == ctx.site_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"{label}을(를) 찾을 수 없습니다.")
+    return row
+
+
+def _zone_for(db: Session, ctx: AuthContext, zone_id: str) -> Zone:
+    """구역 담당자는 자기가 맡은 구역만 바꿀 수 있다 (A13)."""
+    zone = _get(db, ctx, Zone, zone_id, "구역")
+    if not set(ctx.roles) & set(MANAGERS) and not db.scalar(
+        select(Assignment.id).where(Assignment.target_type == "ZONE", Assignment.target_id == zone_id, Assignment.user_id == ctx.user.id)
+    ):
+        raise HTTPException(status_code=403, detail="담당하는 구역만 바꿀 수 있습니다.")
+    return zone
+
+
+class CameraCreateBody(BaseModel):
+    facility_name: str = Field(min_length=1, max_length=120)
+    line_name: str = Field(min_length=1, max_length=120)
+    name: str = Field(min_length=1, max_length=120)
+    input_type: Literal["UPLOAD", "VIDEO", "NVR"] = "NVR"
+    channel: str | None = Field(default=None, max_length=32)
+    reason: str = "카메라 등록"
+
+
+@router.post("/cameras", status_code=201)
+def request_camera(body: CameraCreateBody, ctx: AuthContext = Depends(managers), db: Session = Depends(get_db)) -> dict[str, Any]:
+    if db.scalar(select(Camera.id).where(Camera.site_id == ctx.site_id, Camera.name == body.name)):
+        raise HTTPException(status_code=409, detail="같은 이름의 카메라가 있습니다.")
+    return _submit(db, ctx, "CAMERA_CHANGE", "CAMERA", None, f"카메라 등록: {body.name}", body.model_dump(exclude={"reason"}), body.reason)
+
+
+@router.post("/cameras/{camera_id}/reference-photo", status_code=201)
+def request_reference_photo(camera_id: str, ctx: AuthContext = Depends(managers), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """최근 점검 사진을 기준 사진으로 올린다. 오래 남는 사진이라 사람이 찍힌 것은 쓰지 않는다."""
+    cam = _get(db, ctx, Camera, camera_id, "카메라")
+    raw = db.scalar(
+        select(EvidenceAsset)
+        .join(Inspection, Inspection.raw_asset_id == EvidenceAsset.id)
+        .where(Inspection.camera_id == cam.id, Inspection.is_available.is_(True), EvidenceAsset.deleted_at.is_(None))
+        .order_by(Inspection.captured_at.desc())
+        .limit(1)
+    )
+    data = get_storage_adapter().read_bytes(raw.storage_key, bucket=raw.bucket) if raw else None
+    if not data:
+        raise HTTPException(status_code=409, detail="최근 점검 사진이 없습니다. 먼저 이 카메라의 사진을 점검하세요.")
+    detector = get_detector_adapter()
+    known = known_classes(detector)
+    if known is not None and "person" not in known:
+        raise HTTPException(status_code=409, detail="지금 모델은 사람을 찾지 못해 이 사진에 사람이 있는지 확인할 수 없습니다.")
+    if any(str(d["class_name"]).lower() == "person" for d in detector.detect(data, 0.10)):
+        raise HTTPException(status_code=409, detail="최근 사진에 사람이 있습니다. 사람이 없을 때 다시 올려 주세요.")
+    ref = save_asset(db, site_id=ctx.site_id, kind="REF", data=data, mime_type=raw.mime_type)
+    return {**_submit(db, ctx, "CAMERA_CHANGE", "CAMERA", cam.id, f"{cam.name} 기준 사진 변경", {"ref_asset_id": ref.id}, "기준 사진 변경"), "asset_id": ref.id}
+
+
+Points = list[tuple[float, float]]
+
+
+class ZoneCreateBody(BaseModel):
+    camera_id: str
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=500)
+    polygon_json: Points = Field(min_length=4, max_length=4)
+    is_priority_safety: bool = False
+    rule_type: Literal["KEEP_IN", "KEEP_OUT"]
+    target_classes: list[str] = Field(min_length=1)
+    safety_margin_cm: float = Field(ge=0, le=1000)
+    assignee_user_id: str
+    reason: str = "구역 등록"
+
+
+@router.post("/zones", status_code=201)
+def request_zone(body: ZoneCreateBody, ctx: AuthContext = Depends(managers), db: Session = Depends(get_db)) -> dict[str, Any]:
+    cam = _get(db, ctx, Camera, body.camera_id, "카메라")
+    _get(db, ctx, User, body.assignee_user_id, "담당자")
+    if db.scalar(select(Zone.id).where(Zone.site_id == ctx.site_id, Zone.name == body.name)):
+        raise HTTPException(status_code=409, detail="같은 이름의 구역이 있습니다.")
+    payload = body.model_dump(mode="json", exclude={"reason", "rule_type", "target_classes", "safety_margin_cm"})
+    payload["rule"] = {"rule_type": body.rule_type, "target_classes_json": [c.strip().lower() for c in body.target_classes], "safety_margin_cm": body.safety_margin_cm}
+    return _submit(db, ctx, "SECTOR_CHANGE", "ZONE", None, f"구역 등록: {body.name} ({cam.name})", payload, body.reason)
+
+
+class ZoneUpdateBody(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    polygon_json: Points | None = Field(default=None, min_length=4, max_length=4)
+    is_priority_safety: bool | None = None
+    is_active: bool | None = None
+    reason: str = "구역 변경"
+
+
+@router.patch("/zones/{zone_id}")
+def request_zone_change(zone_id: str, body: ZoneUpdateBody, ctx: AuthContext = Depends(managers_or_assignee), db: Session = Depends(get_db)) -> dict[str, Any]:
+    zone = _zone_for(db, ctx, zone_id)
+    changes = body.model_dump(mode="json", exclude_none=True, exclude={"reason"})
+    if set(changes) - {"is_priority_safety"} and not set(ctx.roles) & set(MANAGERS):
+        raise HTTPException(status_code=403, detail="구역 담당자는 중요도만 바꿀 수 있습니다.")
+    return _submit(db, ctx, "SECTOR_CHANGE", "ZONE", zone.id, f"{zone.name} 구역 변경", changes, body.reason, zone.id)
+
+
+class AssignmentRow(BaseModel):
+    user_id: str
+    role: Literal["PRIMARY", "BACKUP", "CC"]
+
+
+class AssignmentsBody(BaseModel):
+    assignments: list[AssignmentRow]
+    reason: str = "담당자 변경"
+
+    @model_validator(mode="after")
+    def _one_primary(self) -> AssignmentsBody:
+        if sum(a.role == "PRIMARY" for a in self.assignments) != 1:
+            raise ValueError("주 담당자는 한 명이어야 합니다.")
+        if len({a.user_id for a in self.assignments}) != len(self.assignments):
+            raise ValueError("같은 사람을 두 번 넣을 수 없습니다.")
+        return self
+
+
+@router.put("/zones/{zone_id}/assignments")
+def request_assignments(zone_id: str, body: AssignmentsBody, ctx: AuthContext = Depends(managers), db: Session = Depends(get_db)) -> dict[str, Any]:
+    zone = _get(db, ctx, Zone, zone_id, "구역")
+    return _submit(db, ctx, "ASSIGNMENT_CHANGE", "ASSIGNMENT", zone.id, f"{zone.name} 담당자 변경", body.model_dump(exclude={"reason"}), body.reason, zone.id)
+
+
+class ScheduleRow(BaseModel):
+    day_of_week: int = Field(ge=0, le=6, description="0=월요일")
+    start_time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    end_time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+    @model_validator(mode="after")
+    def _start_before_end(self) -> ScheduleRow:
+        if self.start_time >= self.end_time:
+            raise ValueError("끝나는 시간은 시작 시간보다 뒤여야 합니다.")
+        return self
+
+
+class SchedulesBody(BaseModel):
+    schedules: list[ScheduleRow] = Field(min_length=1)
+    reason: str = "운영 시간 변경"
+
+
+@router.put("/zones/{zone_id}/schedules")
+def request_schedules(zone_id: str, body: SchedulesBody, ctx: AuthContext = Depends(managers), db: Session = Depends(get_db)) -> dict[str, Any]:
+    zone = _get(db, ctx, Zone, zone_id, "구역")
+    return _submit(db, ctx, "SCHEDULE_CHANGE", "SCHEDULE", zone.id, f"{zone.name} 운영 시간 변경", body.model_dump(exclude={"reason"}), body.reason, zone.id)
+
+
+class ZoneRuleUpdateBody(BaseModel):
+    safety_margin_cm: float | None = Field(default=None, ge=0, le=1000)
+    boundary_tolerance_cm: float | None = Field(default=None, ge=0)
+    check_interval_sec: int | None = Field(default=None, ge=1)
+    violation_alert_sec: int | None = Field(default=None, ge=0)
+    sustained_alert_sec: int | None = Field(default=None, ge=0)
+    cooldown_sec: int | None = Field(default=None, ge=0)
+    check_other_items: bool | None = None
+    allow_auto_resolve: bool | None = None
+    is_active: bool | None = None
+    reason: str = "규칙 변경 결재 상신"
+
+
+@router.patch("/zones/{zone_id}/rules/{rule_id}")
+def request_rule_change(zone_id: str, rule_id: str, body: ZoneRuleUpdateBody, ctx: AuthContext = Depends(managers), db: Session = Depends(get_db)) -> dict[str, Any]:
+    rule = db.scalar(select(ZoneRule).where(ZoneRule.id == rule_id, ZoneRule.zone_id == zone_id, ZoneRule.site_id == ctx.site_id))
+    if not rule:
+        raise HTTPException(status_code=404, detail="규칙을 찾을 수 없습니다.")
+    changes = body.model_dump(exclude_none=True, exclude={"reason"})
+    out = _submit(db, ctx, "RULE_CALIB_CHANGE", "ZONE_RULE", rule.id, f"{rule.name} 규칙 변경 요청", changes, body.reason, zone_id)
+    return {**out, "message": "승인 전까지 기존 ACTIVE 규칙이 유지됩니다."}
+
+
+class ObjectFields(BaseModel):
+    importance: Literal["HIGH", "NORMAL"] = "NORMAL"
+    expected_qty: int | None = Field(default=None, ge=1, description="있어야 하는 최소 수량")
+    max_qty: int | None = Field(default=None, ge=1, description="비우면 상한 없음")
+    is_hazardous: bool = False
+    safety_margin_cm: float | None = Field(default=None, ge=0, le=1000, description="비우면 규칙의 값")
+    allowed_absence_sec: int | None = Field(default=None, ge=60)
+
+
+class ObjectCreateBody(ObjectFields):
+    label: str = Field(min_length=1, max_length=120)
+    model_class_name: str = "cardboard_box"
+    geometry_json: dict[str, Any] = Field(default_factory=dict)
+    seg_mask_json: list[list[float]] | None = None
+    registration_mode: str = "MANUAL"
+    reason: str = "신규 물체 등록 요청"
+
+
+@router.post("/zones/{zone_id}/objects")
+def register_object_approval(zone_id: str, body: ObjectCreateBody, ctx: AuthContext = Depends(managers_or_assignee), db: Session = Depends(get_db)) -> dict[str, Any]:
+    zone = _zone_for(db, ctx, zone_id)
+    payload = {**body.model_dump(exclude={"reason"}), "zone_id": zone_id}
+    return _submit(db, ctx, "OBJECT_CHANGE", "OBJECT_PROFILE", None, f"{zone.name} 물체 등록: {body.label}", payload, body.reason, zone_id)
+
+
+class ObjectUpdateBody(ObjectFields):
+    is_active: bool = True
+    reason: str = "물체 변경"
+
+
+@router.patch("/objects/{object_id}")
+def request_object_change(object_id: str, body: ObjectUpdateBody, ctx: AuthContext = Depends(managers_or_assignee), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """보낸 값만 바꾼다. 수량과 안전 거리는 null을 보내면 지운다."""
+    obj = _get(db, ctx, ObjectProfile, object_id, "물체")
+    _zone_for(db, ctx, obj.zone_id)
+    changes = body.model_dump(exclude_unset=True, exclude={"reason"})
+    return _submit(db, ctx, "OBJECT_CHANGE", "OBJECT_PROFILE", obj.id, f"{obj.label} 물체 변경", changes, body.reason, obj.zone_id)

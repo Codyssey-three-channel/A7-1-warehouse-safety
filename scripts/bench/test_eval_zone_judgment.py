@@ -68,6 +68,34 @@ class EvalTests(unittest.TestCase):
         self.assertEqual((r["frames"], r["skipped"]), (5, 4))
         self.assertEqual(r.get("wrong_verdict", 0), 0)
 
+    def test_photos_uses_inspector_and_counts_unseen_as_missed(self):
+        from app.services import adapters
+
+        class Fake:
+            model_id, model_version = "fake", "1"
+
+            def detect(self, image, conf, *, hint_detections=None):
+                return [{"class_name": "jerrycan", "confidence": 0.9, "bbox_xyxy": [500, 300, 560, 400], "mask_polygon": None}]
+
+        zone = {
+            "rule_type": "KEEP_OUT", "polygon": [[400, 250], [700, 250], [700, 600], [400, 600]], "target_classes": ["jerrycan"],
+            "safety_margin_cm": 0, "boundary_tolerance_cm": 10, "expected_verdict": "VIOLATION_CANDIDATE",
+        }
+        adapters.set_detector_adapter(Fake())
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                scene = zs.random_scene(1)
+                (Path(d) / "a.jpg").write_bytes(zs.render(scene, noise_seed=1))
+                (Path(d) / "dark.jpg").write_bytes(zs.render(scene, noise_seed=1, gain=0.02))
+                m = Path(d) / "m.jsonl"
+                m.write_text("\n".join(json.dumps({"image": n, "zones": [zone]}) for n in ("a.jpg", "dark.jpg")), encoding="utf-8")
+                model, pairs = ev.run_photos(m)
+        finally:
+            adapters.reset_adapters()
+        self.assertTrue(model.startswith("fake 1"))
+        self.assertEqual([v for _, _, v in pairs], ["VIOLATION_CANDIDATE", "UNVERIFIABLE"])
+        self.assertEqual(ev.summarize(pairs)["KEEP_OUT"]["missed"], 1)
+
     def test_photos_refuses_mock_detector(self):
         from app.core.config import get_settings
 

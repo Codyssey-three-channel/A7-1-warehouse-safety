@@ -126,7 +126,7 @@
 |---|---|---|
 | **Tier 1 현장 전용 서버 (`RTX 3060 12GB` / `4060 8GB+`, `32GB RAM`)** | Stage 1~3 파인튜닝 + 운영 추론 + `gemma3:4b` | 모든 현장 사진이 온프레미스 폐쇄망 내부에 유지 (**권장**) |
 | **Tier 2 CPU 전용 서버 (`16GB RAM`)** | 운영 추론 전용 (`ONNX` + `MobileSAM` lazy unload) | 학습은 별도 GPU PC에서 수행 후 `weights` + `sha256` 반입 |
-| **외부 GPU (예: Colab 등 연구/개발용)** | **공개 데이터(`AI-Hub`/`Roboflow`) + 합성 데이터 Stage 1~2 실험 전용** | **고객/현장 실촬영 사진 외부 반출 금지** (별도 비식별·서면 승인 없는 한 금지; AI-Hub 데이터는 라이선스·승인 조건 준수) |
+| **외부 GPU (Kaggle, Colab 등 해외 서비스)** | **`Roboflow` + 합성 데이터 Stage 1~2 실험 전용** ([Kaggle 안내](kaggle_training_guide.md)) | **고객/현장 실촬영 사진 외부 반출 금지** (별도 비식별·서면 승인 없는 한 금지; AI-Hub 데이터는 국외 반출 제한이 있어 금지) |
 
 - 현장 인물 포함 프레임은 `retrain_pool` 반입 전 `face_blur_enabled=true` 검토 또는 비식별 처리 권장.
 - `model_version` · `weights_sha256` · `dataset_version` · `eval_report_sha256` 4종을 매 승격 결재 스냅샷(`approval_snapshots`)에 기록해 감사 추적성을 유지한다.

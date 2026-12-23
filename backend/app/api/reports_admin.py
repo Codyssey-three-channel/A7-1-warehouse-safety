@@ -9,22 +9,27 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, get_current_user, require_roles
 from app.core.database import get_db, get_llm_ro_db
-from app.core.security import utcnow
+from app.core.security import ensure_utc, utcnow
+from app.core.config import get_settings
 from app.models import (
     ApprovalSnapshot,
     AuditLog,
+    Camera,
     Event,
     EvidenceAsset,
+    Facility,
+    Line,
+    Site,
+    Zone,
     LLMDraft,
     NotificationPolicy,
     Report,
-    SystemSetting,
     TrainingRecord,
     User,
     UserRole,
@@ -32,16 +37,19 @@ from app.models import (
 )
 from app.services.adapters import get_llm_adapter, get_storage_adapter
 from app.services.approval_service import create_and_submit_request, write_audit
-from app.services.inspection_service import compute_report_summary, run_retention_sweep
-from app.services.llm_query import validate_and_execute_plan
+from app.services.inspection_service import PhotoUnavailable, blurred_event_photo, compute_report_summary, run_retention_sweep, save_asset
+from app.services.pdf_builder import find_korean_ttf
+from app.services.llm_query import Aliases, validate_and_execute_plan
 
 router = APIRouter()
 KST = ZoneInfo("Asia/Seoul")
 
 
-def _resolve_period(granularity: str, year: int, month: int | None) -> tuple[dt.date, dt.date]:
+def _resolve_period(granularity: str, year: int, month: int | None, day: dt.date | None = None) -> tuple[dt.date, dt.date]:
     today = utcnow().astimezone(KST).date()
     g = granularity.lower()
+    if g == "daily":
+        return day or today, day or today
     if g == "yearly":
         return dt.date(year, 1, 1), dt.date(year, 12, 31)  # CALENDAR_YEAR (Q10/Q31)
     if g == "monthly":
@@ -55,22 +63,30 @@ def _resolve_period(granularity: str, year: int, month: int | None) -> tuple[dt.
 # ---------------------------------------------------------------------------
 # Reports (F-10)
 # ---------------------------------------------------------------------------
+def _check_zone(db: Session, ctx: AuthContext, zone_id: str | None) -> None:
+    if zone_id and not db.scalar(select(Zone.id).where(Zone.id == zone_id, Zone.site_id == ctx.site_id)):
+        raise HTTPException(status_code=404, detail="구역을 찾을 수 없습니다.")
+
+
 @router.get("/reports/summary")
 def reports_summary(
-    granularity: str = Query(default="weekly", pattern="^(weekly|monthly|yearly)$"),
+    granularity: str = Query(default="weekly", pattern="^(daily|weekly|monthly|yearly)$"),
     year: int = Query(default=2026),
     month: int | None = Query(default=None, ge=1, le=12),
+    date: dt.date | None = Query(default=None, description="일간 보고서의 날짜(한국 시간). 비우면 오늘"),
     data_type: str = Query(default="INTERNAL_5S", pattern="^(INTERNAL_5S|LEGAL_REF)$"),
     zone_id: str | None = None,
     ctx: AuthContext = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    start, end = _resolve_period(granularity, year, month)
+    _check_zone(db, ctx, zone_id)
+    start, end = _resolve_period(granularity, year, month, date)
     summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=data_type, zone_id=zone_id)
     summary["granularity"] = granularity.upper()
     summary["annual_report_basis"] = "CALENDAR_YEAR"
     saved = list(db.scalars(select(Report).where(Report.site_id == ctx.site_id).order_by(Report.created_at.desc()).limit(10)).all())
     snaps = {s.id: s.sha256_hash for s in db.scalars(select(ApprovalSnapshot).where(ApprovalSnapshot.site_id == ctx.site_id)).all()}
+    expired = set(db.scalars(select(EvidenceAsset.id).where(EvidenceAsset.id.in_([r.pdf_asset_id for r in saved if r.pdf_asset_id]), EvidenceAsset.deleted_at.is_not(None))))
     summary["saved_reports"] = [
         {
             "id": r.id,
@@ -80,7 +96,8 @@ def reports_summary(
             "status": r.status,
             "revision_no": r.revision_no,
             "snapshot_sha256": snaps.get(r.snapshot_id or ""),
-            "pdf_asset_id": r.pdf_asset_id,
+            "pdf_asset_id": r.pdf_asset_id if r.pdf_asset_id not in expired else None,
+            "pdf_expired": r.pdf_asset_id in expired,
             "approval_request_id": r.approval_request_id,
         }
         for r in saved
@@ -104,6 +121,8 @@ def download_official_report_pdf(
     )
     if not asset:
         raise HTTPException(status_code=404, detail="PDF 증빙 메타데이터를 찾을 수 없습니다.")
+    if asset.deleted_at:
+        raise HTTPException(status_code=410, detail="보관 기간이 지나 지운 PDF입니다. 집계 수치와 해시는 남아 있습니다.")
     data = get_storage_adapter().read_bytes(asset.storage_key, bucket=asset.bucket)
     if data is None:
         raise HTTPException(status_code=404, detail="PDF 저장소 파일을 찾을 수 없습니다.")
@@ -129,15 +148,18 @@ def download_official_report_pdf(
 
 @router.get("/reports/export.csv")
 def export_report_csv(
-    granularity: str = Query(default="weekly"),
+    granularity: str = Query(default="weekly", pattern="^(daily|weekly|monthly|yearly)$"),
     year: int = Query(default=2026),
-    month: int | None = None,
-    data_type: str = Query(default="INTERNAL_5S"),
+    month: int | None = Query(default=None, ge=1, le=12),
+    date: dt.date | None = None,
+    data_type: str = Query(default="INTERNAL_5S", pattern="^(INTERNAL_5S|LEGAL_REF)$"),
+    zone_id: str | None = None,
     ctx: AuthContext = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
-    start, end = _resolve_period(granularity, year, month)
-    summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=data_type)
+    _check_zone(db, ctx, zone_id)
+    start, end = _resolve_period(granularity, year, month, date)
+    summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=data_type, zone_id=zone_id)
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["# 법정 점검 미대체 고지", summary["disclaimer"]])
@@ -146,6 +168,7 @@ def export_report_csv(
         "period_start",
         "period_end",
         "data_type",
+        "zone_name",
         "total_inspections",
         "normal_count",
         "unavailable_count",
@@ -156,6 +179,7 @@ def export_report_csv(
         "confirmed_violations",
         "boundary_events_excluded_from_violations",
         "closed_events",
+        "open_events",
         "avg_ack_minutes",
         "avg_resolve_minutes",
     ):
@@ -170,11 +194,34 @@ def export_report_csv(
 
 
 class ReportSubmitBody(BaseModel):
-    granularity: str = "WEEKLY"
+    granularity: str = Field(default="WEEKLY", pattern="^(DAILY|WEEKLY|MONTHLY|YEARLY)$")
     year: int = 2026
-    month: int | None = None
+    month: int | None = Field(default=None, ge=1, le=12)
+    date: dt.date | None = None
     data_type: str = "INTERNAL_5S"
+    zone_id: str | None = None
     title: str | None = None
+    photo_event_ids: list[str] = Field(default_factory=list, max_length=6)
+    faces_checked: bool = False
+
+
+def _attach_photos(db: Session, rep: Report, event_ids: list[str]) -> list[dict[str, Any]]:
+    """얼굴을 가린 사본을 만들어 보고서에 붙인다. 원본은 붙이지 않는다 (B2)."""
+    if find_korean_ttf(get_settings().pdf_font_path or None) is None:
+        raise HTTPException(status_code=422, detail="한글 글꼴이 없어 사진을 넣은 PDF를 만들 수 없습니다. PDF_FONT_PATH를 확인하세요.")
+    photos = []
+    for event_id in dict.fromkeys(event_ids):
+        e = db.scalar(select(Event).where(Event.id == event_id, Event.site_id == rep.site_id))
+        if not e:
+            raise HTTPException(status_code=404, detail="사진을 넣을 알림을 찾을 수 없습니다.")
+        try:
+            data = blurred_event_photo(db, e)
+        except PhotoUnavailable as exc:
+            raise HTTPException(status_code=422, detail=f"{e.title}: {exc}") from exc
+        asset = save_asset(db, site_id=rep.site_id, kind="REPORT_PHOTO", data=data, blur_applied=True)
+        photos.append({"asset_id": asset.id, "sha256": asset.sha256_hash, "event_id": e.id, "title": e.title, "opened_at": f"{ensure_utc(e.opened_at).astimezone(KST):%Y-%m-%d %H:%M}"})
+    rep.cited_asset_ids_json = [p["asset_id"] for p in photos]
+    return photos
 
 
 @router.post("/reports/submit-official")
@@ -183,11 +230,12 @@ def submit_official_report(
     ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    start, end = _resolve_period(body.granularity, body.year, body.month)
-    summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=body.data_type)
+    _check_zone(db, ctx, body.zone_id)
+    start, end = _resolve_period(body.granularity, body.year, body.month, body.date)
+    summary = compute_report_summary(db, site_id=ctx.site_id, period_start=start, period_end=end, data_type=body.data_type, zone_id=body.zone_id)
     rep = Report(
         site_id=ctx.site_id,
-        title=body.title or f"{start}~{end} 공식 {body.data_type} 보고서",
+        title=body.title or f"{start}~{end} {summary['zone_name'] or '전체'} 공식 {body.data_type} 보고서"[:200],
         granularity=body.granularity.upper(),
         period_start=start,
         period_end=end,
@@ -196,8 +244,13 @@ def submit_official_report(
         summary_json=summary,
         created_by=ctx.user.id,
     )
+    if body.photo_event_ids and not body.faces_checked:
+        raise HTTPException(status_code=422, detail="가린 사진을 보고 얼굴이 보이지 않는지 먼저 확인하세요.")
     db.add(rep)
     db.flush()
+    if body.photo_event_ids:
+        summary = {**summary, "photos": _attach_photos(db, rep, body.photo_event_ids)}
+        rep.summary_json = summary
     req = create_and_submit_request(
         db,
         site_id=ctx.site_id,
@@ -269,6 +322,21 @@ class LLMPromptBody(BaseModel):
     prompt: str
 
 
+def _names_to_hide(db: Session, site_id: str) -> dict[str, list[tuple[str, str]]]:
+    def rows(model) -> list[tuple[str, str]]:
+        return [(name, rid) for name, rid in db.execute(select(model.name, model.id).where(model.site_id == site_id).order_by(model.id))]
+
+    site_name = db.scalar(select(Site.name).where(Site.id == site_id)) or ""
+    return {
+        "구역": rows(Zone),
+        "카메라": rows(Camera),
+        "구획": rows(Line),
+        "시설": rows(Facility),
+        "사람": rows(User),
+        "사업장": [(site_name, site_id)],
+    }
+
+
 @router.post("/llm/query")
 def llm_query(
     body: LLMPromptBody,
@@ -277,10 +345,13 @@ def llm_query(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     adapter = get_llm_adapter()
+    external = get_settings().llm_backend.lower() == "api"
+    aliases = Aliases(_names_to_hide(db, ctx.site_id) if external else {})
     try:
-        plan, model_used = adapter.generate_query_plan(body.prompt)
+        plan, model_used = adapter.generate_query_plan(aliases.hide(body.prompt))
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    plan = aliases.restore(plan)
     result = validate_and_execute_plan(ro_db, ctx.site_id, body.prompt, plan)
     draft = LLMDraft(
         site_id=ctx.site_id,
@@ -292,7 +363,7 @@ def llm_query(
     )
     db.add(draft)
     db.commit()
-    return {"model_used": model_used, "egress_bytes": 0, **result}
+    return {"model_used": model_used, "egress_bytes": getattr(adapter, "egress_bytes", 0), **result}
 
 
 @router.post("/llm/config-drafts")
@@ -393,8 +464,20 @@ def list_notification_policies(ctx: AuthContext = Depends(get_current_user), db:
 
 @router.get("/settings")
 def get_settings_all(ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
-    rows = db.scalars(select(SystemSetting).where(SystemSetting.site_id == ctx.site_id)).all()
-    return {r.key: r.value_json for r in rows}
+    """실제로 적용되는 값. 서버의 환경 변수로 바꾼다."""
+    s = get_settings()
+    return {
+        "일반 증거 사진 보관": f"{s.evidence_retention_days}일",
+        "보고서에 쓴 사진, 미결 건의 가린 사진 보관": f"최대 {s.pinned_evidence_retention_days}일",
+        "보고서 PDF 보관": f"승인한 날부터 {s.report_pdf_retention_days}일",
+        "처음 감지한 사진 보관": f"{s.first_detection_retention_hours}시간",
+        "평소 사진 보관": f"{s.routine_photo_retention_min}분",
+        "저장할 때 얼굴 가리기": "켜짐" if s.face_blur_enabled else "꺼짐",
+        "중요 구역 알림까지의 연속 감지": f"{max(2, s.priority_confirm_count)}회",
+        "중요 구역이 가려졌을 때 알림": f"{s.obscured_alert_sec // 60}분 뒤",
+        "중요 구역 '사용 중' 최대 시간": f"{s.priority_in_use_max_min}분",
+        "판정 모델과 신뢰도": f"{s.detector_backend} {s.detector_confidence}",
+    }
 
 
 @router.get("/audit-logs")

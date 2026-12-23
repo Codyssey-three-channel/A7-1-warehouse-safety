@@ -1,0 +1,20 @@
+# 2026-12-23 YOLO26s 학습에 실제로 쓴 설정 (RTX 4060 8GB). 결과: docs/training_results_2026-12-23.md
+# 전체 인자는 docs/training_evidence_2026-12-23/yolo26s.args.yaml
+model: yolo26s.pt
+imgsz: 640
+epochs: 100
+patience: 20
+batch: 2
+optimizer: AdamW
+lr0: 0.001
+cos_lr: true
+seed: 42
+workers: 0
+hsv_h: 0.01
+hsv_s: 0.4
+hsv_v: 0.4
+fliplr: 0.5
+flipud: 0.0
+mosaic: 0.8
+freeze: 0
+data_yaml: data/processed/dataset.yaml

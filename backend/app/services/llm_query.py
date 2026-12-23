@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from typing import Any
 
 from sqlalchemy import text
@@ -69,6 +70,29 @@ def ensure_llm_ro_views(bind) -> None:
         for view_name, select_sql in LLM_VIEW_DDL:
             conn.execute(text(f"DROP VIEW IF EXISTS {view_name}"))
             conn.execute(text(f"CREATE VIEW {view_name} AS {select_sql}"))
+
+
+class Aliases:
+    """외부로 나가는 질문에서 우리 이름을 "구역1", "사람1" 같은 별칭으로 바꾸고, 돌아온 계획의 별칭을 id로 되돌린다."""
+
+    def __init__(self, names: dict[str, list[tuple[str, str]]]) -> None:
+        """names: 별칭 머리말 -> [(이름, id)]"""
+        self._pairs = [(n, f"{kind}{i}") for kind, rows in names.items() for i, (n, _) in enumerate(rows, 1) if n.strip()]
+        self._pairs.sort(key=lambda p: -len(p[0]))  # 긴 이름부터 바꿔야 짧은 이름이 일부만 바꾸지 않는다
+        self._ids = {f"{kind}{i}": rid for kind, rows in names.items() for i, (_, rid) in enumerate(rows, 1)}
+
+    def hide(self, text_: str) -> str:
+        if not self._pairs:
+            return text_
+        by_name = {n.casefold(): a for n, a in self._pairs}
+        pattern = "|".join(re.escape(n) for n, _ in self._pairs)
+        return re.sub(pattern, lambda m: by_name[m.group(0).casefold()], text_, flags=re.IGNORECASE)
+
+    def restore(self, plan: dict[str, Any]) -> dict[str, Any]:
+        filters = plan.get("filters")
+        if not isinstance(filters, dict):
+            return plan
+        return {**plan, "filters": {k: self._ids.get(v, v) if isinstance(v, str) else v for k, v in filters.items()}}
 
 
 def _iso_or_none(value: Any) -> str | None:

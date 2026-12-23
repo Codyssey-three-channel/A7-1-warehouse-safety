@@ -37,6 +37,10 @@ jobs:
         run: |
           bash -n scripts/dataset/run_aihub_510_pipeline.sh
           python -m unittest scripts/dataset/test_dataset_pipeline.py -v
+          python -m unittest scripts/dataset/test_clip_split.py -v
+          python -m unittest scripts/dataset/test_filter_train_near_duplicates.py -v
+          python -m unittest scripts/dataset/test_parallel_validation.py -v
+          python -m unittest scripts/dataset/test_restore_selected_training_data.py -v
       - name: Verify production preflight catches placeholder env & pinned compose tags
         run: |
           set +e
@@ -44,18 +48,30 @@ jobs:
           code=$?
           set -e
           test "$code" -eq 1
+      - name: Preflight model file tests
+        run: python -m unittest scripts/ops/test_preflight_model.py -v
       - name: Verify backup_restore.sh syntax & dry-run
         run: |
           bash -n scripts/ops/backup_restore.sh
           DRY_RUN=1 BACKUP_ROOT=/tmp/ci_backup bash scripts/ops/backup_restore.sh backup
       - name: Run training pipeline unit tests
-        run: python -m unittest scripts/training/test_training_pipeline.py -v
+        run: |
+          python -m unittest scripts/training/test_training_pipeline.py -v
+          python -m unittest scripts/training/kaggle/test_kaggle_pack.py -v
+          pip install psutil
+          python -m unittest scripts/training/test_compare_yolo.py -v
+          python -m unittest scripts/training/test_score_detectors.py -v
+          python -m unittest scripts/training/test_resource_guard.py -v
+          python -m unittest scripts/training/test_resized_image_cache.py -v
+          python -m unittest scripts/training/test_resume_relocation.py -v
       - name: Verify LLM gold evaluation set & scorer tests
         run: |
           python scripts/bench/eval_llm_json.py --validate-only
           python -m unittest scripts/bench/test_eval_llm_json.py -v
       - name: Zone judgment & change gate evaluation tests
-        run: python -m unittest scripts/bench/test_eval_zone_judgment.py -v
+        run: |
+          python -m unittest scripts/bench/test_eval_zone_judgment.py -v
+          python -m unittest scripts/bench/test_q40_manifest.py -v
       - name: Audit Python dependencies (advisory)
         continue-on-error: true
         run: pip-audit -r backend/requirements.txt

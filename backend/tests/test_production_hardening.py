@@ -157,8 +157,9 @@ def test_docker_and_infra_production_hardening_files() -> None:
 
     compose_prod = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
     assert "migrator:" in compose_prod
-    assert "alembic" in compose_prod
-    assert "service_completed_successfully" in compose_prod
+    compose_base = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert '"alembic", "-c", "/app/alembic.ini", "upgrade", "head"' in compose_base
+    assert compose_base.count("db-hardening:\n        condition: service_completed_successfully") == 3  # api, worker 2개
 
 
 def test_llm_query_uses_v_llm_views_only(demo_client: TestClient) -> None:
@@ -203,7 +204,7 @@ def test_llm_query_uses_v_llm_views_only(demo_client: TestClient) -> None:
 def test_phase_a_compose_preflight_vite_and_ci() -> None:
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     assert ":latest" not in compose
-    assert "minio/minio:RELEASE.2025-09-07T16-13-09Z" in compose
+    assert "chrislusf/seaweedfs:4.59" in compose
     assert "ollama/ollama:0.40.24" in compose
     assert "bluenviron/mediamtx:1.22.1" in compose
     assert compose.count("MINIO_BUCKET_EVIDENCE:") >= 3
@@ -235,6 +236,7 @@ def test_phase_a_compose_preflight_vite_and_ci() -> None:
         "DETECTOR_BACKEND": "onnx",
         "LLM_BACKEND": "ollama",
         "STORAGE_BACKEND": "minio",
+        **{k: "d" * 24 for k in ("POSTGRES_ADMIN_PASSWORD", "POSTGRES_APP_PASSWORD", "POSTGRES_LLM_RO_PASSWORD", "REDIS_PASSWORD", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY")},
         "CORS_ALLOW_ORIGINS": "https://safety.example.internal",
     }
     assert mod.check_prod_env(base_env) == []
@@ -245,3 +247,36 @@ def test_phase_a_compose_preflight_vite_and_ci() -> None:
     bad_placeholder = dict(base_env, LLM_RO_DATABASE_URL="postgresql+psycopg://llm_ro:REPLACE@postgres:5432/safety_cv")
     assert any("LLM_RO_DATABASE_URL" in e for e in mod.check_prod_env(bad_placeholder))
 
+
+def test_storage_backup_round_trip_and_rejects_foreign_entries(monkeypatch) -> None:
+    import io
+    import tarfile
+
+    from app import storage_backup
+
+    class Store:
+        def __init__(self, data):
+            self.data = data
+
+        def list_keys(self, *, bucket):
+            return [k for b, k in self.data if b == bucket]
+
+        def read_bytes(self, key, *, bucket):
+            return self.data.get((bucket, key))
+
+        def save_bytes(self, key, data, *, bucket):
+            self.data[(bucket, key)] = data
+
+    source, target = Store({("evidence", "raw/a.jpg"): b"1", ("assets-persistent", "pdf/b.pdf"): b"22"}), Store({})
+    monkeypatch.setattr(storage_backup, "get_storage_adapter", lambda: source)
+    buf = io.BytesIO()
+    assert storage_backup.export_objects(buf) == 2
+    monkeypatch.setattr(storage_backup, "get_storage_adapter", lambda: target)
+    assert storage_backup.import_objects(io.BytesIO(buf.getvalue())) == 2
+    assert target.data == source.data
+
+    bad = io.BytesIO()
+    with tarfile.open(fileobj=bad, mode="w") as tar:
+        tar.addfile(tarfile.TarInfo("other/x"))
+    with pytest.raises(RuntimeError):
+        storage_backup.import_objects(io.BytesIO(bad.getvalue()))

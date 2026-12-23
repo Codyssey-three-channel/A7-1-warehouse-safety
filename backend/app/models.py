@@ -6,6 +6,7 @@ import datetime as dt
 import uuid
 
 from sqlalchemy import (
+    false,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -228,14 +229,47 @@ class ZoneRule(Base):
     target_classes_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     safety_margin_cm: Mapped[float] = mapped_column(Float, default=50.0, nullable=False)
     boundary_tolerance_cm: Mapped[float] = mapped_column(Float, default=10.0, nullable=False)
-    check_interval_sec: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
-    sustained_alert_sec: Mapped[int] = mapped_column(Integer, default=1800, nullable=False)
+    check_interval_sec: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    # 일반 구역에서 첫 감지 후 알릴 때까지의 시간. 중요 구역은 PRIORITY_CONFIRM_COUNT를 쓴다
+    violation_alert_sec: Mapped[int] = mapped_column(Integer, default=60, server_default="60", nullable=False)  # 이탈·걸침
+    sustained_alert_sec: Mapped[int] = mapped_column(Integer, default=1800, nullable=False)  # 지정석이 빔·수량 부족
     cooldown_sec: Mapped[int] = mapped_column(Integer, default=600, nullable=False)
     allow_auto_resolve: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     consecutive_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    # 지정석에 다른 종류의 물건이 있는지 본다 (C4)
+    check_other_items: Mapped[bool] = mapped_column(Boolean, default=True, server_default=false(), nullable=False)
     is_legal_reference: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class RuleAlertStreak(Base):
+    """규칙별 연속 관측 기록. 횟수를 채워야 이벤트를 연다 (통합 명세 A1·A4)."""
+
+    __tablename__ = "rule_alert_streaks"
+
+    rule_id: Mapped[str] = mapped_column(String(36), ForeignKey("zone_rules.id"), primary_key=True)
+    site_id: Mapped[str] = mapped_column(String(36), ForeignKey("sites.id"), nullable=False, index=True)
+    counts_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)  # 상태 -> 연속 횟수
+    first_seen_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_inspection_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    last_seen_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PlannedUse(Base):
+    """미리 입력한 '사용 중' (A5). 이 시간에는 일반 구역의 알림을 내지 않고 점검 기록만 남긴다."""
+
+    __tablename__ = "planned_uses"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    site_id: Mapped[str] = mapped_column(String(36), ForeignKey("sites.id"), nullable=False, index=True)
+    zone_id: Mapped[str] = mapped_column(String(36), ForeignKey("zones.id"), nullable=False, index=True)
+    target: Mapped[str] = mapped_column(String(120), nullable=False)
+    starts_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    cancelled_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
@@ -252,7 +286,10 @@ class ObjectProfile(Base):
     label: Mapped[str] = mapped_column(String(120), nullable=False)
     model_class_name: Mapped[str] = mapped_column(String(64), nullable=False)
     importance: Mapped[str] = mapped_column(String(16), default="NORMAL", nullable=False)
-    expected_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    expected_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 있어야 하는 최소 수량
+    max_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 비우면 상한 없음
+    is_hazardous: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    safety_margin_cm: Mapped[float | None] = mapped_column(Float, nullable=True)  # 비우면 규칙의 값. 둘 중 큰 값을 쓴다 (B5)
     allowed_absence_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
     check_interval_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
     geometry_json: Mapped[dict | list] = mapped_column(JSON, default=dict, nullable=False)
@@ -319,6 +356,8 @@ class Inspection(Base):
     detection_ref_inspection_id: Mapped[str | None] = mapped_column(String(36), nullable=True)  # 외래 키 없음(0005 참고)
     change_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     raw_detections_json: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # 구역 id -> 그 구역의 판정. inspection_verdict는 이 가운데 가장 심한 것이다
+    zone_verdicts_json: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
@@ -374,6 +413,9 @@ class Event(Base):
     expected_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
     occurrence_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     cooldown_until: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    remind_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    last_notified_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    escalated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     previous_event_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("events.id"), nullable=True)
     opened_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     acknowledged_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -605,7 +647,7 @@ class ApprovalSnapshot(Base):
 class Report(Base):
     __tablename__ = "reports"
     __table_args__ = (
-        CheckConstraint("granularity IN ('WEEKLY','MONTHLY','YEARLY')", name="chk_report_granularity"),
+        CheckConstraint("granularity IN ('DAILY','WEEKLY','MONTHLY','YEARLY')", name="chk_report_granularity"),
         CheckConstraint("data_type IN ('INTERNAL_5S','LEGAL_REF')", name="chk_report_data_type"),
         CheckConstraint("status IN ('DRAFT','PENDING_APPROVAL','APPROVED')", name="chk_report_status"),
     )

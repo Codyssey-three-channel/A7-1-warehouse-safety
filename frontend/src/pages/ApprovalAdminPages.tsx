@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { apiFetch, DOC_TYPE_LABELS, formatKST, ROLE_LABELS, type UserInfo } from '../lib/api';
-import { StatusBadge } from '../components/Common';
+import { apiFetch, DOC_TYPE_LABELS, formatKST, getSavedUser, ROLE_LABELS, type UserInfo } from '../lib/api';
+import ApprovalDiff from '../components/ApprovalDiff';
+import { AuthImage, StatusBadge } from '../components/Common';
 
 export function ApprovalsPage() {
   const { user, refreshBadges } = useOutletContext<{ user: UserInfo | null; refreshBadges: () => void }>();
@@ -126,11 +127,23 @@ export function ApprovalsPage() {
                 </div>
               </div>
 
+              {req.draft_payload_json?.photos?.length > 0 && (
+                <div>
+                  <div className="font-bold text-slate-700 mb-1.5">PDF에 들어갈 사진 — 얼굴이 보이면 반려해 주세요</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {req.draft_payload_json.photos.map((p: any) => (
+                      <figure key={p.asset_id}>
+                        <AuthImage assetId={p.asset_id} alt={p.title} />
+                        <figcaption className="text-[11px] text-slate-600">{p.opened_at} {p.title}</figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div>
-                <div className="font-bold text-slate-700 mb-1.5">변경 전·후 Diff</div>
-                <pre className="rounded-lg bg-slate-900 text-slate-100 p-3 text-[11px] overflow-x-auto">
-                  {JSON.stringify(Object.keys(req.diff || {}).length ? req.diff : req.draft_payload_json, null, 2)}
-                </pre>
+                <div className="font-bold text-slate-700 mb-1.5">변경 전과 후</div>
+                <ApprovalDiff req={req} />
               </div>
 
               {detail.snapshot && (
@@ -251,10 +264,39 @@ export function ApprovalAdminPage() {
   );
 }
 
+function UserForm({ onDone }: { onDone: (m: string) => void }) {
+  const empty = { name: '', email: '', password: '', role: 'ZONE_ASSIGNEE' };
+  const [f, setF] = useState(empty);
+  const cls = 'w-full rounded border border-slate-300 px-2 py-1 mt-0.5';
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch('/users', { method: 'POST', body: JSON.stringify({ name: f.name, email: f.email, password: f.password, roles: [f.role] }) });
+      setF(empty);
+      onDone(`${f.name} 사용자를 등록했습니다.`);
+    } catch (err: any) {
+      onDone(`오류: ${err.message}`);
+    }
+  }
+
+  return (
+    <form onSubmit={add} className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-xs">
+      <label>이름<input required className={cls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+      <label>이메일<input required className={cls} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+      <label>처음 비밀번호 (12자 이상)<input required type="password" autoComplete="new-password" minLength={12} className={cls} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
+      <label>역할<select className={cls} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{Object.entries(ROLE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      <button className="col-span-2 rounded bg-sky-600 py-1.5 font-semibold text-white">사용자 등록</button>
+    </form>
+  );
+}
+
 export function AdminPage() {
   const [users, setUsers] = useState<any[]>([]);
   const [policies, setPolicies] = useState<any[]>([]);
   const [settings, setSettings] = useState<Record<string, any>>({});
+  const me = getSavedUser();
+  const isAdmin = !!me?.roles.includes('SITE_ADMIN');
   const [audits, setAudits] = useState<any[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -274,10 +316,19 @@ export function AdminPage() {
     load();
   }, []);
 
+  async function setActive(u: any) {
+    try {
+      await apiFetch(`/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ is_active: !u.is_active }) });
+      load();
+    } catch (e: any) {
+      setMsg(`오류: ${e.message}`);
+    }
+  }
+
   async function runRetention() {
     try {
       const r = await apiFetch('/retention/run', { method: 'POST' });
-      setMsg(`보존 정리 실행 완료: 삭제 ${r.deleted_count}건 (is_pinned 승인 보고서 증빙 파기 제외)`);
+      setMsg(`기한이 지난 파일 ${r.deleted_count}건을 지우고, 미결 건 사진 ${r.blurred_count}건의 얼굴을 가렸습니다.${r.blur_failed_count ? ` 가리지 못한 사진 ${r.blur_failed_count}건은 다음에 다시 합니다.` : ''}`);
       load();
     } catch (e: any) {
       setMsg(`오류: ${e.message}`);
@@ -288,29 +339,31 @@ export function AdminPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-slate-900">관리 · 알림 정책 · 감사 로그 (SCR-13 · F-14)</h1>
-        <button onClick={runRetention} className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white">90일 보존 정리 실행</button>
+        <button onClick={runRetention} className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white">기한이 지난 사진 정리</button>
       </div>
       {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
 
       <div className="grid lg:grid-cols-2 gap-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="text-sm font-bold text-slate-800 mb-2">사용자 · RBAC</h2>
+          <h2 className="text-sm font-bold text-slate-800 mb-2">사용자</h2>
           <table className="w-full text-xs text-left">
-            <thead className="bg-slate-50"><tr><th className="px-2 py-1.5">이름</th><th className="px-2 py-1.5">이메일</th><th className="px-2 py-1.5">역할</th></tr></thead>
+            <thead className="bg-slate-50"><tr><th className="px-2 py-1.5">이름</th><th className="px-2 py-1.5">이메일</th><th className="px-2 py-1.5">역할</th><th /></tr></thead>
             <tbody className="divide-y divide-slate-100">
               {users.map((u) => (
                 <tr key={u.id}>
                   <td className="px-2 py-1.5 font-semibold">{u.name}</td>
                   <td className="px-2 py-1.5 text-slate-600">{u.email}</td>
-                  <td className="px-2 py-1.5">{(u.roles || []).map((r: string) => ROLE_LABELS[r] || r).join(', ')}</td>
+                  <td className="px-2 py-1.5">{(u.roles || []).map((r: string) => ROLE_LABELS[r] || r).join(', ')}{!u.is_active && ' (정지)'}</td>
+                  <td className="px-2 py-1.5 text-right">{isAdmin && u.id !== me?.id && <button onClick={() => setActive(u)} className="whitespace-nowrap text-sky-700 hover:underline">{u.is_active ? '정지' : '다시 사용'}</button>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {isAdmin && <UserForm onDone={(m) => { setMsg(m); load(); }} />}
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="text-sm font-bold text-slate-800 mb-2">알림 정책 · 시스템 프리셋 (Q35 · Q36)</h2>
+          <h2 className="text-sm font-bold text-slate-800 mb-2">알림 정책</h2>
           <div className="space-y-1.5 text-xs mb-3">
             {policies.map((p) => (
               <div key={p.id} className="flex justify-between border border-slate-200 rounded px-2.5 py-1.5">
@@ -319,7 +372,8 @@ export function AdminPage() {
               </div>
             ))}
           </div>
-          <pre className="rounded bg-slate-100 p-2.5 text-[11px]">{JSON.stringify(settings, null, 2)}</pre>
+          <h3 className="text-xs font-bold text-slate-700 mb-1">지금 적용되는 설정</h3>
+          <dl className="space-y-1 text-xs">{Object.entries(settings).map(([k, v]) => <div key={k} className="flex justify-between gap-2"><dt className="text-slate-600">{k}</dt><dd className="font-medium text-right">{String(v)}</dd></div>)}</dl>
         </div>
       </div>
 

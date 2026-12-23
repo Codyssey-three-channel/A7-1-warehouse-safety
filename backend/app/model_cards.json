@@ -1,0 +1,5 @@
+[
+  {"file": "yolo26s_best_epoch67_run87.pt", "sha256": "7115bb4eb363e7ef41aaaa997ff1d31f0461b971fa74e26db73a0dae865dd391", "trained_objects": {"person": 13282, "cardboard_box": 9418, "wood_crate": 0, "fire_extinguisher": 21, "jerrycan": 0, "hand_cart": 673}},
+  {"file": "yolo26s_last_epoch87_run87.pt", "sha256": "53a49964d1e72d035e776850931b95edef37372d6ce495fa89620524dbbb8958", "trained_objects": {"person": 13282, "cardboard_box": 9418, "wood_crate": 0, "fire_extinguisher": 21, "jerrycan": 0, "hand_cart": 673}},
+  {"file": "yolov8n_best_epoch98_run100.pt", "sha256": "bf480493a0623109872c7e7e2b4ccfdaa3c2ed84c735689ea74c35940c0b6045", "trained_objects": {"person": 13282, "cardboard_box": 9418, "wood_crate": 0, "fire_extinguisher": 21, "jerrycan": 0, "hand_cart": 673}}
+]

@@ -212,7 +212,7 @@ def random_scene(seed: int) -> Scene:
         focal=rng.uniform(560, 700),
         zones=[
             ZoneSpec("KEEP_OUT", (-90, 230, 60, 620), "cardboard_box", 50.0, 10.0),
-            ZoneSpec("KEEP_IN", (140, 300, 330, 560), "hand_cart", 15.0, 35.0),
+            ZoneSpec("KEEP_IN", (140, 300, 330, 560), "hand_cart", 15.0, 10.0),
             ZoneSpec("ABSENCE_WATCH", (-330, 330, -170, 520), "jerrycan", 10.0, 15.0, expected_qty=3),
         ],
         floor=tuple(int(v) for v in rng.integers(105, 150) + rng.integers(-6, 7, 3)),

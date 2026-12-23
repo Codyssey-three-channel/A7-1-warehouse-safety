@@ -4,7 +4,8 @@
 특징:
 - SQLite 기반 영속 `edge_outbox` (단절 시 store-and-forward, 복구 시 idempotent 재전송)
 - 버퍼 상한 기본 2GB / 10,000건: 초과 시 저우선 RAW 이미지부터 FIFO 정리, PRIORITY 메타 보존
-- AMBIGUOUS 판정 시에만 원본(1080p+) 프레임을 동봉해 선업로드 (Edge 인바운드 0 원칙)
+- 원본 프레임은 로컬에 두고 전송할 때 동봉한다. 보낸 뒤에도 24시간 두었다가 지운다 (통합 명세 5.8절)
+- 촬영 주기는 중앙이 응답으로 알려 준 구역 점검 주기를 따른다
 - NTP 시계 드리프트 측정을 위한 captured_at (UTC ISO-8601) 부여
 """
 
@@ -28,6 +29,7 @@ from typing import Any
 
 DEFAULT_MAX_BYTES = 2 * 1024 * 1024 * 1024  # 2GB (Q36)
 DEFAULT_MAX_ROWS = 10_000  # 10,000건 (Q36)
+FRAME_KEEP_SEC = 24 * 3600
 BACKOFF_SCHEDULE_SEC = (2, 5, 15, 60)
 
 
@@ -48,6 +50,7 @@ class EdgeOutbox:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.max_bytes = max_bytes
         self.max_rows = max_rows
+        self.central_interval_sec: float | None = None  # 중앙이 마지막으로 알려 준 촬영 주기
         self._init_db()
 
     @contextmanager
@@ -121,6 +124,23 @@ class EdgeOutbox:
                 p.unlink()
         except OSError:
             pass
+
+    def save_frame(self, camera_id: str, captured_at: dt.datetime, frame_bytes: bytes) -> str:
+        folder = self.db_path.parent / "frames"
+        folder.mkdir(exist_ok=True)
+        path = folder / f"{camera_id}_{int(captured_at.timestamp() * 1000)}.jpg"
+        path.write_bytes(frame_bytes)
+        return str(path)
+
+    def purge_sent(self, now_ts: float | None = None) -> int:
+        """보낸 지 24시간이 지난 원본과 기록을 지운다. 아직 못 보낸 것은 남긴다."""
+        cutoff = dt.datetime.fromtimestamp((time.time() if now_ts is None else now_ts) - FRAME_KEEP_SEC, dt.timezone.utc).isoformat()
+        with self._connect() as conn:
+            old = conn.execute("SELECT idempotency_key, asset_local_path FROM edge_outbox WHERE synced_at < ?", (cutoff,)).fetchall()
+            for row in old:
+                self._unlink_safe(row["asset_local_path"])
+                conn.execute("DELETE FROM edge_outbox WHERE idempotency_key = ?", (row["idempotency_key"],))
+        return len(old)
 
     def _enforce_limits(self, conn: sqlite3.Connection) -> int:
         evicted = 0
@@ -220,6 +240,14 @@ class EdgeOutbox:
                 payload["image_base64"] = base64.b64encode(p.read_bytes()).decode("ascii")
         return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
+    def _read_interval(self, body: bytes) -> None:
+        try:
+            value = float(json.loads(body)["capture_interval_sec"])
+        except (ValueError, KeyError, TypeError):
+            return  # 이미 받은 사진이거나 이전 버전의 중앙 서버
+        if value >= 1:
+            self.central_interval_sec = value
+
     def flush(
         self,
         ingest_url: str,
@@ -243,6 +271,7 @@ class EdgeOutbox:
                     req = urllib.request.Request(ingest_url, data=body, headers=headers, method="POST")
                     with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
                         status_code = int(resp.status)
+                        self._read_interval(resp.read())
                 if 200 <= status_code < 300:
                     self.mark_synced(row["idempotency_key"])
                     sent += 1
@@ -262,7 +291,7 @@ def capture_rtsp_loop(
     outbox: EdgeOutbox,
     ingest_url: str,
     edge_token: str,
-    interval_sec: float = 5.0,
+    interval_sec: float = 30.0,
     max_frames: int = 0,
     disk_warn_pct: float = 85.0,
 ) -> dict[str, int]:
@@ -278,39 +307,55 @@ def capture_rtsp_loop(
 
     import shutil
 
-    cap = cv2.VideoCapture(rtsp_url)
     captured = 0
     failed_reads = 0
-    try:
-        while max_frames <= 0 or captured < max_frames:
-            usage = shutil.disk_usage(outbox.db_path.parent)
-            used_pct = (usage.used / usage.total) * 100.0 if usage.total else 0.0
-            if used_pct >= disk_warn_pct:
-                print(json.dumps({"level": "WARN", "event": "DISK_USAGE_HIGH", "used_pct": round(used_pct, 1)}))
+
+    def finish_shot(started: float) -> None:
+        """보내고, 다음 촬영 시각까지 쉰다. 촬영과 전송에 걸린 시간은 주기에서 뺀다."""
+        outbox.flush(ingest_url, edge_token)
+        outbox.purge_sent()
+        if max_frames <= 0 or captured < max_frames:
+            time.sleep(max(0.0, (outbox.central_interval_sec or interval_sec) - (time.monotonic() - started)))
+
+    while max_frames <= 0 or captured < max_frames:
+        started = time.monotonic()
+        usage = shutil.disk_usage(outbox.db_path.parent)
+        used_pct = (usage.used / usage.total) * 100.0 if usage.total else 0.0
+        if used_pct >= disk_warn_pct:
+            print(json.dumps({"level": "WARN", "event": "DISK_USAGE_HIGH", "used_pct": round(used_pct, 1)}))
+        # 연결을 연 채로 쉬면 버퍼에 쌓인 지난 프레임을 읽는다. 매번 새로 연결해 지금 화면을 찍고, 끊겨도 다시 붙는다
+        cap = cv2.VideoCapture(rtsp_url)
+        try:
             ok, frame = cap.read()
-            if not ok or frame is None:
-                failed_reads += 1
-                time.sleep(min(interval_sec, 5.0))
-                continue
-            enc_ok, buf = cv2.imencode(".jpg", frame)
-            if not enc_ok:
-                failed_reads += 1
-                continue
-            frame_bytes = buf.tobytes()
-            now = dt.datetime.now(dt.timezone.utc)
+        finally:
+            cap.release()
+        now = dt.datetime.now(dt.timezone.utc)
+        if not ok or frame is None:
+            failed_reads += 1
             outbox.enqueue(
                 camera_id=camera_id,
                 captured_at=now,
-                payload={"source": "rtsp", "resolution": f"{frame.shape[1]}x{frame.shape[0]}"},
-                frame_bytes=frame_bytes,
-                priority=0,
+                payload={"is_available": False, "error_code": "RTSP_READ_FAILED"},
+                frame_bytes=b"",
             )
-            captured += 1
-            outbox.flush(ingest_url, edge_token)
-            if max_frames <= 0 or captured < max_frames:
-                time.sleep(interval_sec)
-    finally:
-        cap.release()
+            finish_shot(started)
+            continue
+        enc_ok, buf = cv2.imencode(".jpg", frame)
+        if not enc_ok:
+            failed_reads += 1
+            time.sleep(1.0)
+            continue
+        frame_bytes = buf.tobytes()
+        outbox.enqueue(
+            camera_id=camera_id,
+            captured_at=now,
+            payload={"source_resolution": f"{frame.shape[1]}x{frame.shape[0]}"},
+            frame_bytes=frame_bytes,
+            asset_local_path=outbox.save_frame(camera_id, now, frame_bytes),
+            priority=0,
+        )
+        captured += 1
+        finish_shot(started)
     return {"captured": captured, "failed_reads": failed_reads, "pending": outbox.pending_count()}
 
 
@@ -326,7 +371,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stream", action="store_true", help="실시간 RTSP 캡처 루프 실행 (opencv 필수)")
     parser.add_argument("--rtsp-url", default=os.environ.get("RTSP_URL", ""))
     parser.add_argument("--camera-id", default=os.environ.get("CAMERA_ID", "CAM-01"))
-    parser.add_argument("--interval-sec", type=float, default=float(os.environ.get("CAPTURE_INTERVAL_SEC", "5.0")))
+    parser.add_argument("--interval-sec", type=float, default=float(os.environ.get("CAPTURE_INTERVAL_SEC", "30")))
     parser.add_argument("--max-frames", type=int, default=0)
     args = parser.parse_args(argv)
 

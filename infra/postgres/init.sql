@@ -1,18 +1,13 @@
--- PostgreSQL 16 초기 역할 및 무결성 제약 (06_database_architecture.md 기준)
--- 운영 배포 시 비밀번호를 반드시 시크릿 매니저/환경변수로 교체하세요.
+-- PostgreSQL 16 초기 역할 (06_database_architecture.md 기준). DB를 처음 만들 때 한 번만 실행된다.
+-- 비밀번호는 docker-compose의 환경 변수에서 읽는다. 나중에 바꾸려면 ALTER ROLE을 직접 실행한다.
+\set ON_ERROR_STOP on
+\getenv app_password POSTGRES_APP_PASSWORD
+\getenv llm_ro_password POSTGRES_LLM_RO_PASSWORD
 
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_rw') THEN
-        CREATE ROLE app_rw LOGIN PASSWORD 'app_rw_change_me';
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'llm_ro') THEN
-        CREATE ROLE llm_ro LOGIN PASSWORD 'llm_ro_change_me';
-    END IF;
-END $$;
+CREATE ROLE app_rw LOGIN PASSWORD :'app_password';
+CREATE ROLE llm_ro LOGIN PASSWORD :'llm_ro_password';
 
 ALTER ROLE llm_ro SET default_transaction_read_only = on;
 ALTER ROLE llm_ro SET statement_timeout = '3000ms';
 
--- 마이그레이션(alembic upgrade head) 완료 후 반드시 infra/postgres/post_migrate_hardening.sql 을 실행하세요.
--- (REVOKE UPDATE/DELETE/TRUNCATE, uq_pending_approval_* 부분 유니크 인덱스, v_llm_* 읽기 전용 뷰 포함)
+-- 표가 만들어진 뒤의 권한은 post_migrate_hardening.sql이 준다. 운영 구성에서는 db-hardening이 자동으로 실행한다.

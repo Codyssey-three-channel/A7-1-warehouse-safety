@@ -1,0 +1,41 @@
+{
+  "python": "3.12.16",
+  "torch": "2.8.0+cu126",
+  "ultralytics": "8.4.253",
+  "gpu": "NVIDIA GeForce RTX 4060",
+  "data": "D:\\A7-1-data\\runs\\comparison_20261222_190140\\filtered_dataset\\dataset.yaml",
+  "dataset_manifest_sha256": "2ef7dd1cfafe037c6b7434273251c73a779e6d8811025189d9285df6144ad990",
+  "counts": {
+    "train": {
+      "person": 13282,
+      "cardboard_box": 9418,
+      "wood_crate": 0,
+      "fire_extinguisher": 21,
+      "jerrycan": 0,
+      "hand_cart": 673
+    },
+    "val": {
+      "person": 5202,
+      "cardboard_box": 4391,
+      "wood_crate": 0,
+      "fire_extinguisher": 59,
+      "jerrycan": 0,
+      "hand_cart": 823
+    }
+  },
+  "evaluation_split": "val",
+  "q40_evaluated": false,
+  "auto_deploy_allowed": false,
+  "preliminary": false,
+  "workers": 0,
+  "opencv_threads": 1,
+  "torch_threads": 2,
+  "epochs": 100,
+  "batch": 2,
+  "lossless_input_cache": {
+    "path": "D:\\A7-1-data\\runs\\resized_cache_640_20261222_221926",
+    "imgsz": 640,
+    "images": 16880,
+    "pixel_identity_verified": 16880
+  }
+}

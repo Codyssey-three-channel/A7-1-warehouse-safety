@@ -10,7 +10,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -30,6 +30,7 @@ from app.models import (
     Camera,
     Detection,
     Event,
+    EvidenceAsset,
     EventAction,
     EventStateHistory,
     Inspection,
@@ -37,17 +38,18 @@ from app.models import (
     User,
     Zone,
 )
+from app.services.alert_confirm import is_important_zone
 from app.services.approval_service import (
+    check_document_type,
     approve_step,
     compute_diff,
     create_and_submit_request,
     escalate_overdue_steps,
     reject_step,
-    submit_existing_request,
     withdraw_request,
     write_audit,
 )
-from app.services.inspection_service import ingest_frame_and_evaluate
+from app.services.inspection_service import PhotoUnavailable, blurred_event_photo, ingest_frame_and_evaluate
 from app.services.pubsub import broker
 from app.services.scene_renderer import render_warehouse_scene
 
@@ -233,7 +235,8 @@ def list_events(
 
     rows = list(db.scalars(stmt.order_by(Event.opened_at.desc())).all())
     today_kst = utcnow().astimezone(KST).date()
-    zones = {z.id: z.name for z in db.scalars(select(Zone).where(Zone.site_id == ctx.site_id)).all()}
+    zone_rows = db.scalars(select(Zone).where(Zone.site_id == ctx.site_id)).all()
+    zones, priority_zones = {z.id: z.name for z in zone_rows}, {z.id for z in zone_rows if is_important_zone(db, z)}
     assigns = list(db.scalars(select(Assignment).where(Assignment.site_id == ctx.site_id, Assignment.target_type == "ZONE", Assignment.assignment_role == "PRIMARY")).all())
     users = {u.id: u.name for u in db.scalars(select(User).where(User.site_id == ctx.site_id)).all()}
     primary_map = {a.target_id: users.get(a.user_id, "") for a in assigns}
@@ -253,11 +256,14 @@ def list_events(
                 "id": e.id,
                 "zone_id": e.zone_id,
                 "zone_name": zones.get(e.zone_id, ""),
+                "is_priority_zone": e.zone_id in priority_zones,
                 "title": e.title,
                 "summary": e.summary,
                 "alert_level": e.alert_level,
                 "inspection_verdict": e.inspection_verdict,
                 "absence_subtype": e.absence_subtype,
+                "remind_count": e.remind_count,
+                "escalated_at": ensure_utc(e.escalated_at).isoformat() if e.escalated_at else None,
                 "action_status": e.action_status,
                 "human_reason": e.human_reason,
                 "valid_until": e.valid_until.isoformat() if e.valid_until else None,
@@ -276,6 +282,12 @@ def list_events(
             }
         )
     return filtered
+
+
+def _overlay_or_raw(db: Session, insp: Inspection) -> str | None:
+    """30일이 지난 미결 건은 표시한 사진을 지우고 얼굴을 가린 사진만 남긴다. 그때는 그것을 보여 준다."""
+    overlay = db.get(EvidenceAsset, insp.overlay_asset_id) if insp.overlay_asset_id else None
+    return overlay.id if overlay and not overlay.deleted_at else insp.raw_asset_id
 
 
 @router.get("/events/{event_id}")
@@ -300,6 +312,8 @@ def get_event_detail(event_id: str, ctx: AuthContext = Depends(get_current_user)
             "alert_level": e.alert_level,
             "inspection_verdict": e.inspection_verdict,
             "absence_subtype": e.absence_subtype,
+            "remind_count": e.remind_count,
+            "escalated_at": ensure_utc(e.escalated_at).isoformat() if e.escalated_at else None,
             "action_status": e.action_status,
             "human_reason": e.human_reason,
             "valid_until": e.valid_until.isoformat() if e.valid_until else None,
@@ -317,7 +331,7 @@ def get_event_detail(event_id: str, ctx: AuthContext = Depends(get_current_user)
         },
         "evidence": {
             "raw_asset_id": insp.raw_asset_id if insp else None,
-            "overlay_asset_id": insp.overlay_asset_id if insp else None,
+            "overlay_asset_id": _overlay_or_raw(db, insp) if insp else None,
             "recheck_asset_id": insp.recheck_asset_id if insp else None,
             "observation_status": insp.observation_status if insp else None,
             "recheck_attempted": insp.recheck_attempted if insp else False,
@@ -374,6 +388,60 @@ def ack_event(event_id: str, ctx: AuthContext = Depends(get_current_user), db: S
     return {"id": e.id, "action_status": e.action_status, "acknowledged_at": e.acknowledged_at.isoformat()}
 
 
+def _set_reason(db: Session, e: Event, ctx: AuthContext, reason: str, valid_hours: float, note: str) -> None:
+    e.human_reason = reason
+    old = e.action_status
+    if reason in ("IN_USE", "MOVING_WORK"):
+        max_hours = get_settings().priority_in_use_max_min / 60 if _is_priority_case(db, e) else 24.0
+        e.valid_until = utcnow() + dt.timedelta(hours=min(max_hours, max(0.5, valid_hours)))
+        if e.action_status == "ALERT_OPEN":
+            e.action_status = "ACKNOWLEDGED"
+    db.add(EventAction(site_id=ctx.site_id, event_id=e.id, actor_user_id=ctx.user.id, action_type="REASON", content=f"{reason} ({note})"))
+    db.add(EventStateHistory(site_id=ctx.site_id, event_id=e.id, from_status=old, to_status=e.action_status, actor_user_id=ctx.user.id, note=f"사유 지정: {reason}"))
+
+
+def _is_priority_case(db: Session, e: Event) -> bool:
+    return e.alert_level == "PRIORITY" or is_important_zone(db, db.get(Zone, e.zone_id))
+
+
+class BulkInUseBody(BaseModel):
+    event_ids: list[str] = Field(min_length=1, max_length=100)
+    valid_hours: float = Field(default=2.0, gt=0, le=24)
+    note: str = ""
+
+
+@router.post("/events/bulk-in-use")
+def bulk_in_use(body: BulkInUseBody, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """일반 구역의 알림 여러 건을 한 번에 '사용 중'으로 한다. 중요 구역은 건별로만 처리한다 (A5)."""
+    _check_not_readonly(ctx)
+    done, skipped = [], []
+    for e in db.scalars(select(Event).where(Event.id.in_(body.event_ids), Event.site_id == ctx.site_id)):
+        if _is_priority_case(db, e):
+            skipped.append({"id": e.id, "title": e.title, "reason": "중요 구역은 건별로 처리하세요."})
+        elif e.action_status not in ("ALERT_OPEN", "ACKNOWLEDGED", "IN_PROGRESS"):
+            skipped.append({"id": e.id, "title": e.title, "reason": "이미 끝났거나 정상으로 돌아온 건입니다."})
+        else:
+            _set_reason(db, e, ctx, "IN_USE", body.valid_hours, body.note)
+            done.append(e.id)
+    db.commit()
+    for event_id in done:
+        broker.publish(ctx.site_id, "event.updated", {"event_id": event_id, "action_status": "ACKNOWLEDGED"})
+    message = f"{len(done)}건을 '사용 중'으로 처리했습니다." + (f" {len(skipped)}건은 제외했습니다: {skipped[0]['reason']}" if skipped else "")
+    return {"updated": done, "skipped": skipped, "message": message}
+
+
+@router.get("/events/{event_id}/blurred-photo")
+def get_blurred_photo(event_id: str, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> Response:
+    """보고서에 넣기 전에 얼굴이 가려졌는지 사람이 확인하는 사진."""
+    e = db.scalar(select(Event).where(Event.id == event_id, Event.site_id == ctx.site_id))
+    if not e:
+        raise HTTPException(status_code=404, detail="이벤트를 찾을 수 없습니다.")
+    try:
+        return Response(content=blurred_event_photo(db, e), media_type="image/png", headers={"Cache-Control": "no-store"})
+    except PhotoUnavailable as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 class VerdictBody(BaseModel):
     human_reason: str  # IN_USE / MOVING_WORK / MISPLACED_VIOLATION / FALSE_POSITIVE / UNVERIFIABLE
     valid_hours: float = 2.0
@@ -413,15 +481,9 @@ def set_event_verdict(
         db.commit()
         return {"status": "PENDING_APPROVAL", "approval_request_id": req.id, "message": "오탐 확정은 F-15 결재 승인 후 종결됩니다."}
 
-    e.human_reason = reason
-    if reason in ("IN_USE", "MOVING_WORK"):
-        e.valid_until = utcnow() + dt.timedelta(hours=max(0.5, min(24.0, body.valid_hours)))
-        if e.action_status == "ALERT_OPEN":
-            e.action_status = "ACKNOWLEDGED"
-    db.add(EventAction(site_id=ctx.site_id, event_id=e.id, actor_user_id=ctx.user.id, action_type="REASON", content=f"{reason} ({body.note})"))
-    db.add(EventStateHistory(site_id=ctx.site_id, event_id=e.id, from_status=e.action_status, to_status=e.action_status, actor_user_id=ctx.user.id, note=f"사유 지정: {reason}"))
+    _set_reason(db, e, ctx, reason, body.valid_hours, body.note)
     db.commit()
-    return {"id": e.id, "human_reason": e.human_reason, "valid_until": e.valid_until.isoformat() if e.valid_until else None}
+    return {"id": e.id, "human_reason": e.human_reason, "valid_until": ensure_utc(e.valid_until).isoformat() if e.valid_until else None}
 
 
 _ALLOWED_ACTION_TYPES = {
@@ -501,7 +563,6 @@ def resolve_event(event_id: str, body: ResolveBody, ctx: AuthContext = Depends(g
 
 @router.post("/events/{event_id}/recheck")
 def manual_recheck(event_id: str, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
-    from app.models import EvidenceAsset
     from app.services.adapters import get_detector_adapter, get_storage_adapter
     from app.services.inspection_service import _classify_observation
 
@@ -515,11 +576,11 @@ def manual_recheck(event_id: str, ctx: AuthContext = Depends(get_current_user), 
     if insp:
         asset_id = insp.recheck_asset_id or insp.raw_asset_id
         asset = db.scalar(select(EvidenceAsset).where(EvidenceAsset.id == asset_id)) if asset_id else None
-        raw_bytes = get_storage_adapter().read_bytes(asset.storage_key) if asset and asset.deleted_at is None else None
+        raw_bytes = get_storage_adapter().read_bytes(asset.storage_key, bucket=asset.bucket) if asset and asset.deleted_at is None else None
         if raw_bytes:
             try:
                 detector = get_detector_adapter()
-                dets = detector.detect(raw_bytes, get_settings().detector_conf_threshold)
+                dets = detector.detect(raw_bytes, get_settings().detector_confidence)
                 recheck_result = _classify_observation(dets)
                 note = f"수동 고해상도 재확인 완료 ({detector.model_id} → {recheck_result})"
             except Exception as exc:
@@ -658,6 +719,7 @@ class ApprovalCreateBody(BaseModel):
 @router.post("/approvals")
 def create_approval(body: ApprovalCreateBody, request: Request, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
     _check_not_readonly(ctx)
+    check_document_type(body.doc_type, body.target_type)
     req = create_and_submit_request(
         db,
         site_id=ctx.site_id,
@@ -804,6 +866,8 @@ def create_delegation(body: DelegationCreateBody, ctx: AuthContext = Depends(get
     _check_not_readonly(ctx)
     if body.delegate_user_id == ctx.user.id:
         raise HTTPException(status_code=422, detail="본인에게 대결을 위임할 수 없습니다.")
+    if not db.scalar(select(User.id).where(User.id == body.delegate_user_id, User.site_id == ctx.site_id, User.is_active.is_(True))):
+        raise HTTPException(status_code=422, detail="같은 사업장의 사용자에게만 위임할 수 있습니다.")
     vf = dt.datetime.fromisoformat(body.valid_from.replace("Z", "+00:00"))
     vt = dt.datetime.fromisoformat(body.valid_to.replace("Z", "+00:00"))
     if vt <= vf:

@@ -1,0 +1,5 @@
+# 서버에서 학습한 YOLO 가중치를 돌릴 때만 설치한다 (Ultralytics는 AGPL-3.0). 학습 때와 같은 버전이다
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.8.0
+torchvision==0.23.0
+ultralytics==8.4.253

@@ -1,0 +1,5 @@
+# YOLO26s와 RF-DETR을 함께 학습·비교하는 환경. 기존 학습 환경과 따로 만든다
+# PyTorch는 먼저 설치한다: pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu126
+-r requirements.txt
+rfdetr[train]==1.13.2
+pycocotools==2.0.11

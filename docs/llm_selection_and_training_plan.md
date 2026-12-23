@@ -1,5 +1,7 @@
 # 로컬 소형 LLM 모델 선정 · 평가 · 학습(Fine-Tuning) 기획서 (v1.1 — Tier 1 확정)
 
+> **먼저 읽을 것:** 아래 내용 가운데 보관 기간, 알림 조건, 외부 LLM 사용 등은 2026-12-22에 바뀌었다. 다른 곳은 [통합 명세](team_spec_2026-12-22.md)가 우선한다.
+
 - **작성일:** `2026-12-20`
 - **적용 범위:** `F-12a`(읽기 전용 allowlist 조회 계획 JSON), `F-12b`(설정 변경 초안 JSON → `F-15` 결재 상신), 외부 전송 `0 bytes`(`egress_bytes=0`)
 - **연계 문서:** [`./external_execution_runbook.md`](./external_execution_runbook.md) · [`./decisions_2026-12-20.md`](./decisions_2026-12-20.md) (`Q19`, `Q39`, `Q41`) · [`../backend/app/services/adapters.py`](../backend/app/services/adapters.py) · [`../backend/app/services/llm_query.py`](../backend/app/services/llm_query.py)
@@ -30,7 +32,7 @@
   - `_call_ollama()`가 단순 `"format": "json"` 대신 **엄격 JSON Schema(`QUERY_PLAN_JSON_SCHEMA` / `CONFIG_DRAFT_JSON_SCHEMA`)**를 `format` 필드로 전달해 Ollama 문법 제약 디코딩 강제
   - `"think": false`와 `"options": {"num_ctx": ..., "temperature": 0.0}` 기본 적용
   - `generate_query_plan()`에서 모델이 `{"reject": true, ...}` 반환 시 재시도 없이 즉시 반환 → `validate_and_execute_plan()`에서 정책 차단
-- *(참고: `CONFIG_DRAFT_JSON_SCHEMA`는 현행 `approval_service.py`가 실제 `ZoneRule`에 자동 반영하는 6개 허용 필드에 엄격 매핑되어 있으며, `llm_gold_v1.jsonl`의 `CONFIG_CHANGE` 20건은 향후 확장 필드(`face_blur_enabled`, `evidence_retention_days` 등)까지 포함한 상위 벤치마크 스키마를 검증합니다.)*
+- *(참고: `CONFIG_DRAFT_JSON_SCHEMA`는 현행 `approval_service.py`가 실제 `ZoneRule`에 자동 반영하는 7개 허용 필드에 엄격 매핑되어 있으며, `llm_gold_v1.jsonl`의 `CONFIG_CHANGE` 20건은 향후 확장 필드(`face_blur_enabled`, `evidence_retention_days` 등)까지 포함한 상위 벤치마크 스키마를 검증합니다.)*
 
 ---
 

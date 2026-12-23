@@ -1,13 +1,17 @@
-import { ChangeEvent, FormEvent, MouseEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { apiFetch, formatKST } from '../lib/api';
-import { AuthImage, StatusBadge } from '../components/Common';
+import { apiFetch, formatKST, getSavedUser } from '../lib/api';
+import { className, DAYS, OBJECT_CLASSES, ROLES, RULE_TYPES } from '../lib/labels';
+import { AuthImage } from '../components/Common';
+import PointPicker, { addPoint, Point } from '../components/PointPicker';
+import { AssignmentEditor, CameraCreateForm, ObjectEditor, RuleEditor, ScheduleEditor, useObjectFields, ZoneEditor } from './ZoneEditors';
 
 export function SectorDetailPage() {
   const { zoneId } = useParams();
   const navigate = useNavigate();
   const [zones, setZones] = useState<any[]>([]);
   const [detail, setDetail] = useState<any | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [memoDraft, setMemoDraft] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -27,29 +31,34 @@ export function SectorDetailPage() {
 
   async function saveMemo(objId: string) {
     try {
-      const r = await apiFetch(`/objects/${objId}/memo`, {
+      await apiFetch(`/objects/${objId}/memo`, {
         method: 'PATCH',
         body: JSON.stringify({ memo: memoDraft[objId] || '' }),
       });
-      setMsg(`메모 즉시 저장 완료 (NOTIFY_ONLY · version 유지: v${r.version})`);
+      setMsg('메모를 저장했습니다.');
       load();
     } catch (e: any) {
       setMsg(`오류: ${e.message}`);
     }
   }
 
-  async function requestMarginBump(ruleId: string, curMargin: number) {
-    try {
-      const r = await apiFetch(`/zones/${detail.zone.id}/rules/${ruleId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ safety_margin_cm: curMargin + 10, reason: '안전 마진 +10cm 상향 결재 상신' }),
-      });
-      setMsg(`결재 상신 완료 (${r.approval_request_id.slice(0, 8)}…) — 승인 전까지 기존 규칙 유지`);
+  function onDone(m: string) {
+    setMsg(m);
+    if (!m.startsWith('오류')) {
+      setEditing(null);
       load();
-    } catch (e: any) {
-      setMsg(`오류: ${e.message}`);
     }
   }
+
+  const toggle = (key: string) => (
+    <button onClick={() => setEditing(editing === key ? null : key)} className="rounded border border-slate-300 px-2 py-0.5 text-[11px] font-medium hover:bg-slate-50">
+      {editing === key ? '닫기' : '바꾸기'}
+    </button>
+  );
+  const roles = getSavedUser()?.roles || [];
+  const manager = roles.some((r) => ['SITE_ADMIN', 'FIELD_MANAGER', 'SAFETY_OFFICER'].includes(r));
+  const canEdit = manager || roles.includes('ZONE_ASSIGNEE');
+  const objects = (detail?.objects || []).filter((o: any) => o.is_active);
 
   return (
     <div className="space-y-4">
@@ -68,11 +77,12 @@ export function SectorDetailPage() {
         </div>
         {detail && (
           <div className="flex gap-2">
+            {manager && <Link to="/zones/new" className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700">구역 등록</Link>}
             <Link to={`/zones/${detail.zone.id}/register`} className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700">
-              물체 등록 · 세그멘테이션
+              물체 등록
             </Link>
             <Link to={`/cameras/${detail.camera?.id}/calibration`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-              4점 보정 화면
+              바닥 거리 보정
             </Link>
           </div>
         )}
@@ -100,15 +110,16 @@ export function SectorDetailPage() {
               <div className="flex gap-1.5 text-[11px]">
                 {detail.calibration.mode === 'HOMOGRAPHY' ? (
                   <span className="rounded bg-emerald-100 text-emerald-800 px-2 py-0.5 font-semibold">
-                    Homography 보정됨 (오차 {detail.calibration.reprojection_error_cm}cm)
+                    바닥 거리 보정됨 (오차 {detail.calibration.reprojection_error_cm}cm)
                   </span>
                 ) : (
-                  <span className="rounded bg-red-100 text-red-800 px-2 py-0.5 font-semibold">미보정 경고</span>
+                  <span className="rounded bg-red-100 text-red-800 px-2 py-0.5 font-semibold">바닥 거리 보정 안 됨</span>
                 )}
               </div>
             </div>
             <AuthImage assetId={detail.latest_overlay_asset_id} alt={detail.zone.name} />
             <p className="text-xs text-slate-600">{detail.zone.description}</p>
+            {canEdit && <ZoneEditor key={`${detail.zone.id}-${detail.zone.version}`} detail={detail} onDone={onDone} />}
           </div>
 
           <div className="space-y-3">
@@ -120,48 +131,50 @@ export function SectorDetailPage() {
                     <span>{r.name}</span>
                     <span className="text-slate-500">v{r.version}</span>
                   </div>
-                  <div className="text-slate-600">유형: {r.rule_type} · 대상: {(r.target_classes_json || []).join(', ')}</div>
-                  <div className="text-slate-600">마진: {r.safety_margin_cm}cm · 경계허용: {r.boundary_tolerance_cm}cm · 쿨다운: {r.cooldown_sec}초</div>
-                  <div className="text-slate-600">자동종결: {r.allow_auto_resolve ? '주의만 허용' : '불가(결재 필수)'}</div>
-                  <button
-                    onClick={() => requestMarginBump(r.id, r.safety_margin_cm)}
-                    className="mt-1.5 rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-white hover:bg-slate-700"
-                  >
-                    마진 +10cm 변경 결재 상신
-                  </button>
+                  <div className="text-slate-600">{RULE_TYPES[r.rule_type]} · {(r.target_classes_json || []).map(className).join(', ')}</div>
+                  <div className="text-slate-600">안전 거리 {r.safety_margin_cm}cm · 경계 폭 {r.boundary_tolerance_cm}cm · 이탈 알림 {r.violation_alert_sec}초 · 비거나 부족 알림 {r.sustained_alert_sec}초</div>
+                  <div className="text-slate-600">자동종결: {r.allow_auto_resolve ? '주의만 허용' : '불가(결재 필수)'}{r.check_other_items ? ' · 다른 물건 확인' : ''}</div>
+                  {r.unknown_classes?.length > 0 && <div className="font-semibold text-red-700">지금 모델은 {r.unknown_classes.join(', ')}을(를) 찾지 못합니다. 이 규칙은 점검 불가로 기록됩니다.</div>}
+                  {manager && toggle(r.id)}
+                  {editing === r.id && <RuleEditor zoneId={detail.zone.id} rule={r} onDone={onDone} />}
                 </div>
               ))}
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <h2 className="text-sm font-bold text-slate-800 mb-2">담당자 · 운영 시간</h2>
+              <div className="flex items-center justify-between mb-2"><h2 className="text-sm font-bold text-slate-800">담당자</h2>{manager && toggle('assign')}</div>
               <div className="space-y-1 text-xs mb-3">
+                {detail.assignments.length === 0 && <div className="font-semibold text-red-700">담당자가 없어 메일 알림이 가지 않습니다.</div>}
                 {detail.assignments.map((a: any) => (
-                  <div key={`${a.user_id}-${a.role}`} className="flex justify-between">
-                    <span>{a.user_name}</span>
-                    <StatusBadge status={a.role} />
-                  </div>
+                  <div key={a.user_id} className="flex justify-between"><span>{a.user_name}</span><span className="text-slate-600">{ROLES[a.role as keyof typeof ROLES]}</span></div>
                 ))}
+                {editing === 'assign' && <AssignmentEditor zoneId={detail.zone.id} assignments={detail.assignments} onDone={onDone} />}
               </div>
-              <div className="text-[11px] text-slate-500">
-                {detail.zone.is_priority_safety
-                  ? '안전 우선 구역: 24시간 상시 알림'
-                  : '일반 3정5S 구역: 월~토 07:00~19:00 KST 알림 (비작업 시간 기록만)'}
+              <div className="flex items-center justify-between mb-2"><h2 className="text-sm font-bold text-slate-800">운영 시간</h2>{manager && !detail.zone.is_priority_safety && toggle('schedule')}</div>
+              <div className="space-y-0.5 text-xs text-slate-600">
+                {detail.zone.is_priority_safety || detail.schedules.length === 0
+                  ? '하루 종일 알립니다.'
+                  : detail.schedules.filter((x: any) => x.mode === 'ALERT_ON').map((x: any) => <div key={`${x.day_of_week}-${x.start_time}`}>{DAYS[x.day_of_week]} {x.start_time}~{x.end_time}</div>)}
+                {editing === 'schedule' && <ScheduleEditor zoneId={detail.zone.id} schedules={detail.schedules} onDone={onDone} />}
               </div>
             </div>
 
+            {!detail.zone.is_priority_safety && <PlannedUseCard key={detail.zone.id} zoneId={detail.zone.id} onMessage={setMsg} />}
+
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <h2 className="text-sm font-bold text-slate-800 mb-2">등록 물체 & 메모(NOTIFY_ONLY)</h2>
-              {detail.objects.length === 0 ? (
-                <div className="text-xs text-slate-400">등록된 물체 프로필이 없습니다.</div>
+              <h2 className="text-sm font-bold text-slate-800 mb-2">등록한 물체</h2>
+              {objects.length === 0 ? (
+                <div className="text-xs text-slate-400">등록한 물체가 없습니다.</div>
               ) : (
-                detail.objects.map((o: any) => (
+                objects.map((o: any) => (
                   <div key={o.id} className="border-t border-slate-100 pt-2 mt-2 first:border-0 first:pt-0 first:mt-0 text-xs space-y-1">
-                    <div className="font-bold">{o.label} <span className="font-normal text-slate-400">(v{o.version} · 기준수량 {o.expected_qty ?? '-'})</span></div>
+                    <div className="flex items-center justify-between"><span className="font-bold">{o.label}{o.importance === 'HIGH' && <span className="ml-1 rounded bg-red-100 px-1.5 text-red-800">중요</span>}</span>{canEdit && toggle(o.id)}</div>
+                    <div className="text-slate-600">{className(o.model_class_name)} · 최소 {o.expected_qty ?? '-'} · 최대 {o.max_qty ?? '-'}{o.safety_margin_cm !== null ? ` · 안전 거리 ${o.safety_margin_cm}cm` : ''}{o.is_hazardous ? ' · 위험물' : ''}</div>
+                    {editing === o.id && <ObjectEditor object={o} onDone={onDone} />}
                     <div className="flex gap-1.5">
                       <input
                         className="flex-1 rounded border border-slate-300 px-2 py-1 text-xs"
-                        placeholder="메모 수정(version 미증가)"
+                        placeholder="메모"
                         value={memoDraft[o.id] ?? o.memo}
                         onChange={(e) => setMemoDraft({ ...memoDraft, [o.id]: e.target.value })}
                       />
@@ -178,11 +191,68 @@ export function SectorDetailPage() {
   );
 }
 
+function PlannedUseCard({ zoneId, onMessage }: { zoneId: string; onMessage: (m: string) => void }) {
+  const [uses, setUses] = useState<any[]>([]);
+  const [form, setForm] = useState({ target: '', starts_at: '', ends_at: '' });
+
+  async function load() {
+    setUses(await apiFetch<any[]>(`/zones/${zoneId}/planned-uses`));
+  }
+
+  useEffect(() => {
+    load();
+  }, [zoneId]);
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch(`/zones/${zoneId}/planned-uses`, {
+        method: 'POST',
+        body: JSON.stringify({ target: form.target, starts_at: new Date(form.starts_at).toISOString(), ends_at: new Date(form.ends_at).toISOString() }),
+      });
+      setForm({ target: '', starts_at: '', ends_at: '' });
+      load();
+    } catch (err: any) {
+      onMessage(`오류: ${err.message}`);
+    }
+  }
+
+  async function cancel(id: string) {
+    try {
+      await apiFetch(`/zones/${zoneId}/planned-uses/${id}`, { method: 'DELETE' });
+      load();
+    } catch (err: any) {
+      onMessage(`오류: ${err.message}`);
+    }
+  }
+
+  const input = 'w-full rounded border border-slate-300 px-2 py-1 mt-0.5';
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm text-xs space-y-2">
+      <h2 className="text-sm font-bold text-slate-800">사용 시간 미리 입력</h2>
+      <p className="text-slate-500">이 시간에는 알리지 않고 점검 기록만 남깁니다.</p>
+      {uses.map((u) => (
+        <div key={u.id} className="flex items-center justify-between border-t border-slate-100 pt-1.5">
+          <span>{u.target} · {formatKST(u.starts_at)} ~ {formatKST(u.ends_at)}</span>
+          <button onClick={() => cancel(u.id)} className="text-red-600 hover:underline">취소</button>
+        </div>
+      ))}
+      <form onSubmit={add} className="space-y-1.5">
+        <label className="block">대상<input required className={input} value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} placeholder="예: 대차 2대" /></label>
+        <label className="block">시작<input required type="datetime-local" className={input} value={form.starts_at} onChange={(e) => setForm({ ...form, starts_at: e.target.value })} /></label>
+        <label className="block">종료<input required type="datetime-local" className={input} value={form.ends_at} onChange={(e) => setForm({ ...form, ends_at: e.target.value })} /></label>
+        <button className="w-full rounded bg-slate-800 py-1.5 font-semibold text-white">입력</button>
+      </form>
+    </div>
+  );
+}
+
 export function CalibrationPage() {
   const { cameraId } = useParams();
+  const navigate = useNavigate();
   const [cams, setCams] = useState<any[]>([]);
   const [selected, setSelected] = useState<any | null>(null);
-  const [pts, setPts] = useState<[number, number][]>([[400, 260], [800, 260], [860, 610], [340, 610]]);
+  const [pts, setPts] = useState<Point[]>([]);
   const [wCm, setWCm] = useState(200);
   const [hCm, setHCm] = useState(300);
   const [previewErr, setPreviewErr] = useState<number | null>(null);
@@ -193,9 +263,8 @@ export function CalibrationPage() {
     setCams(cs);
     const cur = cs.find((c) => c.id === cameraId) || cs[0];
     setSelected(cur || null);
-    if (cur?.calibration?.image_points_json?.length === 4) {
-      setPts(cur.calibration.image_points_json);
-    }
+    setPts(cur?.calibration?.image_points_json || []);
+    setPreviewErr(null);
     if (cur?.calibration?.world_size_cm_json) {
       setWCm(cur.calibration.world_size_cm_json.width_cm || 200);
       setHCm(cur.calibration.world_size_cm_json.height_cm || 300);
@@ -206,16 +275,18 @@ export function CalibrationPage() {
     load();
   }, [cameraId]);
 
-  function onSvgClick(e: MouseEvent<SVGSVGElement>) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = Math.round(((e.clientX - rect.left) / rect.width) * 1280);
-    const y = Math.round(((e.clientY - rect.top) / rect.height) * 720);
-    setPts((prev) => (prev.length >= 4 ? [[x, y]] : [...prev, [x, y]]));
+  async function requestReference() {
+    try {
+      await apiFetch(`/cameras/${selected.id}/reference-photo`, { method: 'POST' });
+      setMsg('기준 사진 결재를 올렸습니다. 승인되면 반영됩니다.');
+    } catch (e: any) {
+      setMsg(`오류: ${e.message}`);
+    }
   }
 
   async function previewOrSubmit(previewOnly: boolean) {
     if (!selected || pts.length !== 4) {
-      setMsg('정확히 4개 꼭짓점을 클릭하세요.');
+      setMsg('점 4개를 찍으세요.');
       return;
     }
     try {
@@ -227,7 +298,7 @@ export function CalibrationPage() {
       setMsg(
         previewOnly
           ? `재투영 오차 미리보기: ${r.reprojection_error_cm} cm`
-          : `4점 보정 결재 상신 완료 (${r.approval_request_id.slice(0, 8)}…) — 승인 후 운영 반영`,
+          : `바닥 거리 보정 결재를 올렸습니다. 승인되면 반영됩니다.`,
       );
     } catch (e: any) {
       setMsg(`오류: ${e.message}`);
@@ -242,7 +313,8 @@ export function CalibrationPage() {
     fd.append('file', file);
     try {
       const r = await apiFetch('/inspections/upload', { method: 'POST', body: fd });
-      setMsg(`이미지 업로드 점검 완료 → 관측: ${r.observation_status} / 판정: ${r.verdict}`);
+      await load();
+      setMsg(`사진을 점검했습니다. 판정: ${r.verdict}`);
     } catch (err: any) {
       setMsg(`업로드 오류: ${err.message}`);
     }
@@ -251,10 +323,10 @@ export function CalibrationPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold text-slate-900">카메라 · 바닥 4점 Homography 보정 (SCR-04)</h1>
+        <h1 className="text-xl font-bold text-slate-900">카메라 · 바닥 거리 보정</h1>
         <select
           value={selected?.id || ''}
-          onChange={(e) => setSelected(cams.find((c) => c.id === e.target.value) || null)}
+          onChange={(e) => navigate(`/cameras/${e.target.value}/calibration`)}
           className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
         >
           {cams.map((c) => (
@@ -268,21 +340,8 @@ export function CalibrationPage() {
       {selected && (
         <div className="grid lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="text-xs text-slate-500 mb-2">기준 이미지 위 바닥 사각형 4점을 시계방향(좌상→우상→우하→좌하)으로 클릭하세요.</div>
-            <div className="relative rounded-lg overflow-hidden border border-slate-300">
-              <AuthImage assetId={selected.ref_asset_id} alt={selected.name} className="w-full block" />
-              <svg viewBox="0 0 1280 720" onClick={onSvgClick} className="absolute inset-0 w-full h-full cursor-crosshair">
-                {pts.length >= 2 && (
-                  <polygon points={pts.map((p) => p.join(',')).join(' ')} fill="rgba(56,189,248,0.22)" stroke="#0ea5e9" strokeWidth={4} />
-                )}
-                {pts.map((p, idx) => (
-                  <g key={idx}>
-                    <circle cx={p[0]} cy={p[1]} r={12} fill="#0284c7" stroke="#fff" strokeWidth={3} />
-                    <text x={p[0] + 16} y={p[1] + 5} fill="#fff" fontSize={20} fontWeight="bold">P{idx + 1}</text>
-                  </g>
-                ))}
-              </svg>
-            </div>
+            <div className="text-xs text-slate-500 mb-2">길이를 아는 바닥 사각형의 네 모서리를 왼쪽 위, 오른쪽 위, 오른쪽 아래, 왼쪽 아래 순서로 누르세요.</div>
+            <PointPicker assetId={selected.photo_asset_id} alt={selected.name} points={pts} onPoint={(p) => setPts(addPoint(pts, p))} />
           </div>
 
           <div className="space-y-3">
@@ -303,12 +362,20 @@ export function CalibrationPage() {
               <h2 className="text-sm font-bold text-slate-800">수동 이미지 업로드 점검 (최대 20MB)</h2>
               <input type="file" accept="image/*" onChange={handleUpload} className="block w-full text-xs" />
               <div className="text-[11px] text-slate-500">
-                최근 헬스: {selected.health?.status} · 마지막 성공: {formatKST(selected.health?.last_success_at)}
+                상태: {selected.health?.status} · 마지막 성공: {formatKST(selected.health?.last_success_at)}
               </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2 text-xs">
+              <h2 className="text-sm font-bold text-slate-800">기준 사진</h2>
+              {selected.ref_asset_id ? <AuthImage assetId={selected.ref_asset_id} alt="지금 쓰는 기준 사진" /> : <p className="text-slate-600">아직 없습니다.</p>}
+              <p className="text-slate-600">사람과 치워야 할 물건이 없을 때 찍은 사진을 씁니다. 카메라를 옮기거나 조명, 바닥이 바뀌면 다시 정하세요.</p>
+              <button onClick={requestReference} className="w-full rounded bg-sky-600 py-1.5 font-semibold text-white">최근 점검 사진으로 바꾸는 결재 올리기</button>
             </div>
           </div>
         </div>
       )}
+      <div className="max-w-md"><CameraCreateForm onDone={setMsg} /></div>
     </div>
   );
 }
@@ -320,9 +387,9 @@ export function RegisterObjectPage() {
   const [segPoly, setSegPoly] = useState<number[][] | null>(null);
   const [label, setLabel] = useState('');
   const [clsName, setClsName] = useState('cardboard_box');
-  const [qty, setQty] = useState<string>('');
   const [dsSplit, setDsSplit] = useState<'train' | 'val' | 'test'>('train');
   const [isSyn, setIsSyn] = useState(true);
+  const { values, fields } = useObjectFields();
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -332,14 +399,11 @@ export function RegisterObjectPage() {
     });
   }, [zoneId]);
 
-  async function onClickSegment(e: MouseEvent<SVGSVGElement>) {
+  async function onClickSegment([x, y]: Point, size: { w: number; h: number }) {
     if (mode !== 'segment') return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = Math.round(((e.clientX - rect.left) / rect.width) * 1280);
-    const y = Math.round(((e.clientY - rect.top) / rect.height) * 720);
     const r = await apiFetch('/objects/segment-preview', {
       method: 'POST',
-      body: JSON.stringify({ point_x: x, point_y: y, image_width: 1280, image_height: 720 }),
+      body: JSON.stringify({ point_x: x, point_y: y, image_width: size.w, image_height: size.h }),
     });
     setSegPoly(r.polygon);
     setMsg(`(${r.model_id}) ${r.prompt_ko}`);
@@ -349,18 +413,18 @@ export function RegisterObjectPage() {
     e.preventDefault();
     if (!zone) return;
     try {
-      const r = await apiFetch(`/zones/${zone.zone.id}/objects`, {
+      await apiFetch(`/zones/${zone.zone.id}/objects`, {
         method: 'POST',
         body: JSON.stringify({
           label,
           model_class_name: clsName,
-          expected_qty: qty ? Number(qty) : null,
+          ...values,
           seg_mask_json: segPoly,
           registration_mode: segPoly ? 'SEGMENTED' : 'MANUAL',
-          reason: 'SCR-05 물체 등록 결재 상신',
+          reason: '물체 등록',
         }),
       });
-      setMsg(`물체 등록 결재 상신 완료 (${r.approval_request_id.slice(0, 8)}…)`);
+      setMsg('물체 등록 결재를 올렸습니다. 승인되면 반영됩니다.');
       setLabel('');
       setSegPoly(null);
     } catch (err: any) {
@@ -384,9 +448,9 @@ export function RegisterObjectPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold text-slate-900">물체 등록 · 클릭 세그멘테이션 · 다각도 촬영 (SCR-05)</h1>
+        <h1 className="text-xl font-bold text-slate-900">{zone?.zone.name} 물체 등록</h1>
         <div className="flex gap-1 bg-white border border-slate-200 rounded-lg p-1 text-xs">
-          {([['manual', 'P0 수동 등록'], ['segment', 'P1 클릭 세그멘테이션'], ['dataset', 'P2 맞춤 데이터셋']] as const).map(([k, lbl]) => (
+          {([['manual', '직접 입력'], ['segment', '사진에서 고르기'], ['dataset', '학습 자료']] as const).map(([k, lbl]) => (
             <button key={k} onClick={() => setMode(k)} className={`px-3 py-1 rounded-md font-medium ${mode === k ? 'bg-sky-600 text-white' : 'text-slate-600'}`}>{lbl}</button>
           ))}
         </div>
@@ -399,14 +463,7 @@ export function RegisterObjectPage() {
           <div className="text-xs text-slate-500 mb-2">
             {mode === 'segment' ? '기준 이미지 위 물체를 클릭하면 MobileSAM(Mock) 윤곽이 제안됩니다.' : '기준 이미지 미리보기'}
           </div>
-          <div className="relative rounded-lg overflow-hidden border border-slate-300">
-            <AuthImage assetId={zone?.latest_raw_asset_id} alt="기준 이미지" className="w-full block" />
-            <svg viewBox="0 0 1280 720" onClick={onClickSegment} className="absolute inset-0 w-full h-full cursor-crosshair">
-              {segPoly && (
-                <polygon points={segPoly.map((p) => p.join(',')).join(' ')} fill="rgba(16,185,129,0.32)" stroke="#10b981" strokeWidth={4} />
-              )}
-            </svg>
-          </div>
+          <PointPicker assetId={zone?.latest_raw_asset_id} alt="점검 사진" points={segPoly || []} onPoint={onClickSegment} />
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -414,19 +471,20 @@ export function RegisterObjectPage() {
             <form onSubmit={submitObject} className="space-y-3 text-xs">
               <h2 className="text-sm font-bold text-slate-800">물체 정보 (결재 승인 후 운영 반영)</h2>
               <label className="block">물체명<input required className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="예: 비상 소화기 A" /></label>
-              <label className="block">모델 클래스
+              <label className="block">종류
                 <select className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={clsName} onChange={(e) => setClsName(e.target.value)}>
-                  {['cardboard_box', 'wood_crate', 'fire_extinguisher', 'jerrycan', 'hand_cart', 'person'].map((c) => <option key={c} value={c}>{c}</option>)}
+                  {OBJECT_CLASSES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>
               </label>
-              <label className="block">기준 수량(선택)<input type="number" min={1} className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={qty} onChange={(e) => setQty(e.target.value)} /></label>
+              {fields}
+              <p className="text-slate-500">수량을 넣으면 수량 규칙을 함께 만듭니다. 쌓이거나 가려져 보이지 않는 물건은 세지 못합니다.</p>
               {segPoly && (
                 <div className="rounded bg-emerald-50 border border-emerald-200 p-2 text-emerald-800">
                   "이게 맞나요?" 마스크 점 {segPoly.length}개 추출됨 ·{' '}
                   <button type="button" onClick={() => setSegPoly(null)} className="underline">수동으로 초기화</button>
                 </div>
               )}
-              <button className="w-full rounded-lg bg-sky-600 py-2 font-semibold text-white hover:bg-sky-700">OBJECT_CHANGE 결재 상신</button>
+              <button className="w-full rounded-lg bg-sky-600 py-2 font-semibold text-white hover:bg-sky-700">등록 결재 올리기</button>
             </form>
           ) : (
             <div className="space-y-3 text-xs">

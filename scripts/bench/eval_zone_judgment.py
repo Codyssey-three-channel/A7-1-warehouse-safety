@@ -7,7 +7,9 @@
   python scripts/bench/eval_zone_judgment.py judge --scenes 1000 --box-jitter 0.05 --miss-rate 0.05
 
   # 2) 실제 사진 + 설정된 실제 탐지기(DETECTOR_BACKEND). 형식은 docs/change_gate_and_zone_accuracy.md
-  python scripts/bench/eval_zone_judgment.py photos --manifest q40.jsonl
+  python scripts/bench/eval_zone_judgment.py photos --manifest q40.jsonl --report-out runs/yolov8n.json
+  # 모델마다 만든 결과를 나란히 본다
+  python scripts/bench/eval_zone_judgment.py compare runs/*.json
 
   # 3) 바닥과 색이 비슷한 물체를 게이트가 놓치는 한계
   python scripts/bench/eval_zone_judgment.py sensitivity --pairs 100
@@ -40,7 +42,7 @@ import zone_scenes as zs  # noqa: E402
 from app.services.change_gate import compare_frames  # noqa: E402
 from app.services.geometry import compute_homography, evaluate_zone_detections  # noqa: E402
 
-ALARM = {"VIOLATION_CANDIDATE", "ABSENCE_CANDIDATE"}
+ALARM = {"VIOLATION_CANDIDATE", "ABSENCE_CANDIDATE", "OVER_QUANTITY", "WRONG_ITEM"}
 
 
 def ratio(k: int, n: int) -> str:
@@ -77,7 +79,7 @@ def print_summary(summary: dict[str, dict]) -> None:
             print(f"    정답 -> 판정: {k}: {n}")
 
 
-def judge(scene: zs.Scene, detections: list[dict]) -> list[str]:
+def judge(scene: zs.Scene, detections: list[dict], priority: bool = False) -> list[str]:
     # 보정 순서(좌상, 우상, 우하, 좌하)와 크기만 맞추면 cm 거리는 좌표 원점과 무관하다
     pts = [scene.project(*p) for p in [(-200, 700), (200, 700), (200, 250), (-200, 250)]]
     matrix, _ = compute_homography(pts, 400.0, 450.0)
@@ -91,13 +93,14 @@ def judge(scene: zs.Scene, detections: list[dict]) -> list[str]:
             safety_margin_cm=z.safety_margin_cm,
             boundary_tolerance_cm=z.boundary_tolerance_cm,
             expected_qty=z.expected_qty,
+            is_priority_safety=priority,
         )["verdict"]
         for z in scene.zones
     ]
 
 
-def _judge_scene(job: tuple[int, float, float]) -> list[tuple[str, str, str]]:
-    seed, jitter, miss = job
+def _judge_scene(job: tuple[int, float, float, bool]) -> list[tuple[str, str, str]]:
+    seed, jitter, miss, priority = job
     scene = zs.random_scene(seed)
     rng = np.random.default_rng(seed + 10_000_000)
     dets = []
@@ -107,7 +110,7 @@ def _judge_scene(job: tuple[int, float, float]) -> list[tuple[str, str, str]]:
         x1, y1, x2, y2 = d["bbox_xyxy"]
         e = rng.normal(0, jitter, 4) * [x2 - x1, y2 - y1, x2 - x1, y2 - y1]
         dets.append({**d, "bbox_xyxy": [x1 + e[0], y1 + e[1], x2 + e[2], y2 + e[3]]})
-    return [(z.rule_type, zs.truth(z, scene.boxes), v) for z, v in zip(scene.zones, judge(scene, dets))]
+    return [(z.rule_type, zs.truth(z, scene.boxes), v) for z, v in zip(scene.zones, judge(scene, dets, priority))]
 
 
 # ---- 게이트 ----
@@ -191,34 +194,54 @@ def _sensitivity(seed: int) -> list[tuple[int, bool]]:
 # ---- 실제 사진 ----
 
 
-def run_photos(manifest: Path) -> list[tuple[str, str, str]]:
-    from app.core.config import get_settings
-    from app.services.adapters import get_detector_adapter
+def run_photos(manifest: Path) -> tuple[str, list[tuple[str, str, str]]]:
+    """(모델 이름, (규칙, 정답, 판정) 목록). 볼 수 없다고 한 사진의 판정은 UNVERIFIABLE이다."""
+    from app.services.zone_inspector import CannotInspect, ZoneSpec, get_zone_inspector
+    from app.services.zone_inspector import judge as judge_zone
 
-    adapter, conf = get_detector_adapter(), get_settings().detector_conf_threshold
-    if adapter.model_id.startswith("mock"):
+    row: dict = {}
+    inspector = get_zone_inspector(lambda: (manifest.parent / row["reference"]).read_bytes() if row.get("reference") else None)
+    if "mock" in inspector.model_id:
         raise SystemExit("모의 탐지기로는 정확도를 재지 않습니다. DETECTOR_BACKEND와 DETECTOR_WEIGHTS_PATH를 지정하세요.")
     pairs = []
     for n, line in enumerate(manifest.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
         row = json.loads(line)
-        dets = adapter.detect((manifest.parent / row["image"]).read_bytes(), conf)
+        try:
+            dets = inspector.look((manifest.parent / row["image"]).read_bytes())
+        except CannotInspect as exc:
+            print(f"{row['image']}: 볼 수 없음({exc.code})", file=sys.stderr)
+            dets = None
         for z in row["zones"]:
             if z["expected_verdict"] not in ALARM | {"NORMAL", "BOUNDARY"}:
                 raise SystemExit(f"{manifest}:{n}: 알 수 없는 expected_verdict {z['expected_verdict']!r}")
-            res = evaluate_zone_detections(
+            spec = ZoneSpec(
                 rule_type=z["rule_type"],
-                zone_polygon_px=[tuple(p) for p in z["polygon"]],
+                polygon=[tuple(p) for p in z["polygon"]],
                 target_classes=z["target_classes"],
-                detections=dets,
-                homography_matrix=row.get("homography"),
+                homography=row.get("homography"),
                 safety_margin_cm=z["safety_margin_cm"],
                 boundary_tolerance_cm=z["boundary_tolerance_cm"],
                 expected_qty=z.get("expected_qty"),
+                max_qty=z.get("max_qty"),
+                check_other_items=z.get("check_other_items", False),
+                is_priority=z.get("is_priority", False),
             )
-            pairs.append((z["rule_type"], z["expected_verdict"], res["verdict"]))
-    return pairs
+            verdict = "UNVERIFIABLE" if dets is None else judge_zone(dets, spec).verdict
+            if verdict in ("NORMAL", "ABSENCE_CANDIDATE") and inspector.cannot_find(spec):
+                verdict = "UNVERIFIABLE"  # 배우지 않은 물건. 실제 점검과 같은 처리
+            pairs.append((z["rule_type"], z["expected_verdict"], verdict))
+    return f"{inspector.model_id} {inspector.model_version} 신뢰도 {inspector.confidence}", pairs
+
+
+def print_comparison(reports: list[dict]) -> None:
+    for rule in sorted({r for rep in reports for r in rep["rules"]}):
+        print(f"\n[{rule}]")
+        for rep in reports:
+            s = rep["rules"].get(rule)
+            if s:
+                print(f"  {rep['model']}\n    놓침   {ratio(s['missed'], s['should_alarm'])}\n    헛경보 {ratio(s['false_alarm'], s['should_not_alarm'])}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -229,6 +252,7 @@ def main(argv: list[str] | None = None) -> int:
     j.add_argument("--start", type=int, default=0)
     j.add_argument("--box-jitter", type=float, default=0.0, help="박스 변마다 크기 대비 표준편차")
     j.add_argument("--miss-rate", type=float, default=0.0, help="탐지기가 물체를 놓칠 확률")
+    j.add_argument("--priority", action="store_true", help="모든 구역을 중요 구역으로 판정")
     g = sub.add_parser("gate")
     g.add_argument("--sequences", type=int, default=6)
     g.add_argument("--frames", type=int, default=40)
@@ -242,17 +266,25 @@ def main(argv: list[str] | None = None) -> int:
     ph.add_argument("--manifest", type=Path, required=True)
     for s in (j, g, se, ph):
         s.add_argument("--report-out", type=Path)
+    cmp_ = sub.add_parser("compare")
+    cmp_.add_argument("reports", type=Path, nargs="+")
     a = ap.parse_args(argv)
 
+    if a.cmd == "compare":
+        print_comparison([json.loads(p.read_text(encoding="utf-8")) for p in a.reports])
+        return 0
+
     if a.cmd == "photos":
-        report = summarize(run_photos(a.manifest))
-        print_summary(report)
+        model, pairs = run_photos(a.manifest)
+        report = {"model": model, "rules": summarize(pairs)}
+        print(model)
+        print_summary(report["rules"])
     else:
         with ProcessPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) - 1)) as pool:
             if a.cmd == "judge":
-                jobs = [(s, a.box_jitter, a.miss_rate) for s in range(a.start, a.start + a.scenes)]
+                jobs = [(s, a.box_jitter, a.miss_rate, a.priority) for s in range(a.start, a.start + a.scenes)]
                 report = summarize([p for rows in pool.map(_judge_scene, jobs, chunksize=16) for p in rows])
-                print(f"합성 장면 {a.scenes}개, 박스 흔들림 {a.box_jitter:.0%}, 탐지 놓침 {a.miss_rate:.0%}")
+                print(f"{'중요' if a.priority else '일반'} 구역 기준, 합성 장면 {a.scenes}개, 박스 흔들림 {a.box_jitter:.0%}, 탐지 놓침 {a.miss_rate:.0%}")
                 print_summary(report)
             elif a.cmd == "sensitivity":
                 rows = [r for rs in pool.map(_sensitivity, range(a.start, a.start + a.pairs)) for r in rs]

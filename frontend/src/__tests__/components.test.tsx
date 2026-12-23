@@ -27,7 +27,7 @@ describe('T-FE-02 & T-FE-03 Common badges & AuthImage', () => {
     );
     render(<AuthImage assetId="expired-asset" alt="증빙" />);
     await waitFor(() => {
-      expect(screen.getByText(/보존 기간\(90일\) 만료로 파기된 증빙/)).toBeInTheDocument();
+      expect(screen.getByText(/보관 기간이 지나 지워진 사진/)).toBeInTheDocument();
     });
     vi.unstubAllGlobals();
   });

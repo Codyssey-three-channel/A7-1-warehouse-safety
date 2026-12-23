@@ -7,8 +7,8 @@
 Windows에서 Git, Python 3.11, Node.js 22, PowerShell 7을 설치하고 아래 명령을 실행한다. 새 클론에서 실행하면 의존성을 설치하고 시연용 SQLite와 로컬 저장소를 만든다. 기존 프로젝트에서 실행하면 npm ci가 frontend/node_modules를 다시 구성한다.
 
 ```powershell
-git clone https://github.com/Codyssey-three-channel/A7-1-Kim_giyeop.git
-cd A7-1-Kim_giyeop
+git clone https://github.com/Codyssey-three-channel/A7-1-integrated.git
+cd A7-1-integrated
 pwsh -NoProfile -ExecutionPolicy RemoteSigned -File scripts/ops/restore_demo.ps1
 ```
 
@@ -45,4 +45,4 @@ ollama pull qwen3:4b
 & $py -X utf8 scripts/bench/eval_llm_json.py --mode ollama --model qwen3:4b --no-think --report-out .venv/ollama-eval.json
 ```
 
-운영용 PostgreSQL·Redis·MinIO, NVR 연결, 카메라별 4점 보정과 현장 시험은 [외부 실행 절차](external_execution_runbook.md)에 따라 별도로 검증한다. 로컬 SQLite 복구 리허설에서는 35개 테이블의 행 수와 무결성을 확인했다.
+운영용 PostgreSQL·Redis·사진 저장소, NVR 연결, 카메라별 4점 보정과 현장 시험은 [외부 실행 절차](external_execution_runbook.md)에 따라 별도로 검증한다. 로컬 SQLite 복구 리허설에서는 35개 테이블의 행 수와 무결성을 확인했다.
