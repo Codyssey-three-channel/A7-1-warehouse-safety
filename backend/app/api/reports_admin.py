@@ -41,6 +41,7 @@ from app.services.adapters import get_llm_adapter, get_storage_adapter
 from app.services.approval_service import create_and_submit_request, write_audit
 from app.services.inspection_service import PhotoUnavailable, blurred_event_photo, compute_report_summary, run_retention_sweep, save_asset
 from app.services.pdf_builder import find_korean_ttf
+from app.services.record_retention import purge_old_records
 from app.services import glossary
 from app.services.pubsub import broker
 from app.services.llm_query import Aliases, validate_and_execute_plan
@@ -551,16 +552,17 @@ def get_settings_all(ctx: AuthContext = Depends(get_current_user), db: Session =
         "일반 증거 사진 보관": f"{s.evidence_retention_days}일",
         "보고서에 쓴 사진, 미결 건의 가린 사진 보관": f"최대 {s.pinned_evidence_retention_days}일 (사업장 방침)",
         "보고서 PDF 보관": f"승인한 날부터 {s.report_pdf_retention_days}일",
+        "끝난 알림과 점검 기록 보관": f"{s.record_retention_days}일 (유해화학물질 구역 {s.hazmat_record_retention_days}일)",
         "처음 감지한 사진 보관": f"{s.first_detection_retention_hours}시간",
         "평소 사진 보관": f"{s.routine_photo_retention_min}분",
         "저장할 때 얼굴 가리기": "켜짐" if s.face_blur_enabled else "꺼짐",
         "중요 구역 알림까지의 연속 감지": f"{max(2, s.priority_confirm_count)}회",
         "중요 구역이 가려졌을 때 알림": f"{s.obscured_alert_sec // 60}분 뒤",
         "중요 구역 '사용 중' 최대 시간": f"{s.priority_in_use_max_min}분",
-        "'고장 수리 중' 최대 기간": f"{s.repair_max_days}일 (임시)",
-        "'우선 확인'을 확인만 하고 조치가 없을 때": f"{s.ack_no_action_min}분 뒤 다시 알림 (임시)",
-        "상급자 재알림": f"{s.superior_repeat_min}분마다 (임시)",
-        "처리되지 않은 알림 목록 메일": f"매일 {s.daily_digest_hour}시, 현장 관리자 (임시)" if s.daily_digest_hour >= 0 else "꺼짐",
+        "'고장 수리 중' 최대 기간": f"{s.repair_max_days}일",
+        "'우선 확인'을 확인만 하고 조치가 없을 때": f"{s.ack_no_action_min}분 뒤 다시 알림",
+        "상급자 재알림": f"{s.superior_repeat_min}분마다",
+        "처리되지 않은 알림 목록 메일": f"매일 {s.daily_digest_hour}시, 현장 관리자" if s.daily_digest_hour >= 0 else "꺼짐",
         "'우선 확인'이 아닌 알림의 재알림": f"{s.remind_max_count}회까지",
         "판정 모델과 신뢰도": f"{s.detector_backend} {s.detector_confidence}",
     }
@@ -587,7 +589,7 @@ def list_audit_logs(ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIEL
 
 @router.post("/retention/run")
 def run_retention(ctx: AuthContext = Depends(require_roles("SITE_ADMIN")), db: Session = Depends(get_db)) -> dict[str, int]:
-    res = run_retention_sweep(db, site_id=ctx.site_id, actor_user_id=ctx.user.id)
+    res = run_retention_sweep(db, site_id=ctx.site_id, actor_user_id=ctx.user.id) | purge_old_records(db, ctx.site_id)
     db.commit()
     return res
 

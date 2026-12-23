@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _WEAK_SECRET_PREFIXES = ("dev-local-only-", "dev-edge-token-", "CHANGE_ME", "REPLACE_")
@@ -64,15 +64,14 @@ class Settings(BaseSettings):
 
     obscured_alert_sec: int = 600  # 가려짐·어두움이 이만큼 이어지면 중요 구역을 알린다 (B4)
     priority_in_use_max_min: int = 30  # 중요 구역의 "사용 중" 최대 시간 (A5)
-    repair_max_days: int = 7  # "고장 수리 중"을 한 번에 넣을 수 있는 기간. 팀이 정하지 않은 임시값 (A5)
-    ack_no_action_min: int = 60  # "우선 확인"을 확인만 하고 이만큼 조치 기록이 없으면 다시 알린다. 임시값 (B9)
-    superior_repeat_min: int = 30  # 상급자에게 다시 알리는 간격. 임시값 (B9)
-    daily_digest_hour: int = 8  # 처리되지 않은 알림 목록을 현장 관리자에게 보내는 시각(한국 시간). -1이면 보내지 않는다. 임시값 (A8)
+    repair_max_days: int = 7  # "고장 수리 중"을 한 번에 넣을 수 있는 기간 (A5)
+    ack_no_action_min: int = 60  # "우선 확인"을 확인만 하고 이만큼 조치 기록이 없으면 다시 알린다 (B9)
+    superior_repeat_min: int = 30  # 상급자에게 다시 알리는 간격 (B9)
+    daily_digest_hour: int = 8  # 처리되지 않은 알림 목록을 현장 관리자에게 보내는 시각(한국 시간). -1이면 보내지 않는다 (A8)
     remind_max_count: int = 3  # "우선 확인"이 아닌 알림을 다시 알리는 횟수. 그 뒤에는 세기만 한다 (B9)
 
     segmenter_backend: str = "mock"  # mock | mobilesam
     segmenter_weights_path: str = ""
-    segmenter_idle_unload_sec: int = 60
 
     llm_backend: str = "mock"  # mock | ollama | api
     # 외부 API (C1, 5.6절). OpenAI 호환 chat/completions 형식. 질문 문장, 표 구조, 상태값만 보낸다
@@ -85,6 +84,7 @@ class Settings(BaseSettings):
     ollama_keep_alive: str = "2m"
     ollama_num_ctx: int = 4096
     ollama_think: bool = False
+    ollama_timeout_sec: int = 120  # GPU 없이 돌리면 첫 답이 오래 걸린다
     ollama_temperature: float = 0.0
     llm_max_retries: int = 2
     # 용어 사전 임베딩 (통합 명세 5.9)
@@ -112,6 +112,8 @@ class Settings(BaseSettings):
     # 사진 보관 (통합 명세 B3, 5.5·5.8절)
     evidence_retention_days: int = 30  # 처음 감지·알림·정상 복귀 사진
     pinned_evidence_retention_days: int = 365  # 공식 보고서에 인용한 사진, 미결 건의 가린 사진
+    record_retention_days: int = 3 * 365  # 끝난 알림과 점검 기록(글자, 숫자). 3년보다 짧게 할 수 없다
+    hazmat_record_retention_days: int = 5 * 365  # 유해화학물질 구역의 기록. 5년보다 짧게 할 수 없다
     report_pdf_retention_days: int = 3 * 365  # 공식 보고서 PDF. 승인한 날부터
     first_detection_retention_hours: int = 24  # 알림으로 이어지면 evidence_retention_days로 늘린다
     routine_photo_retention_min: int = 60  # 그 밖의 사진. 화면 표시와 변화 비교에만 쓴다
@@ -123,6 +125,14 @@ class Settings(BaseSettings):
     demo_virtual_cctv: bool = False  # 평가 사진을 트는 가상 CCTV 3대를 시연에 더한다 (docs/virtual_cctv.md)
     demo_virtual_videos: bool = False  # 3D 평가 영상 16편을 트는 가상 CCTV를 시연에 더한다 (docs/eval_videos_3d.md)
     cors_allow_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    @field_validator("record_retention_days", "hazmat_record_retention_days")
+    @classmethod
+    def _keep_records_long_enough(cls, value: int, info: ValidationInfo) -> int:
+        floor = 3 * 365 if info.field_name == "record_retention_days" else 5 * 365
+        if value < floor:
+            raise ValueError(f"{info.field_name.upper()}은(는) {floor}일보다 짧게 할 수 없습니다.")
+        return value
 
     @field_validator("detector_conf_threshold", mode="before")
     @classmethod

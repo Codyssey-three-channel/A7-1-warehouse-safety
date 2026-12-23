@@ -102,6 +102,10 @@ RF-DETR도 같은 사진으로 학습해 비교한다. 순서는 [YOLO26s와 RF-
 | `yolo26s_last_epoch87_run87.pt` | `53a49964d1e72d035e776850931b95edef37372d6ce495fa89620524dbbb8958` |
 | `yolov8n_best_epoch98_run100.pt` | `bf480493a0623109872c7e7e2b4ccfdaa3c2ed84c735689ea74c35940c0b6045` |
 
+**윤곽 찾기 모델(MobileSAM)**은 물체를 등록할 때 쓴다. [Ultralytics 배포 파일](https://github.com/ultralytics/assets/releases/download/v8.4.0/mobile_sam.pt)(약 41MB)을 받아 같은 `models/` 폴더에 넣는다. SHA-256은 `6dbb90523a35330fedd7f1d3dfc66f995213d81b29a5ca8108dbcdd4e37d6c2f`이고 `preflight_check.py`가 확인한다.
+
+합성 영상의 사진으로 시험했다. 말통은 맞게 나왔지만 **소화기와 드럼통은 윗부분만 나왔다.** 이럴 때는 화면에서 흰 점을 끌어 고친다. 한 번 찾는 데 CPU로 약 1초 걸린다.
+
 **새 모델을 만들면** `backend/app/model_cards.json`에 파일 이름, 해시, 물건별 학습 개수를 더한다. 개수가 0인 물건은 모델이 모르는 것으로 처리한다. 기록이 없는 모델은 이름이 있는 물건을 모두 배웠다고 보므로 주의한다.
 
 ## 6. 근거와 확인한 것

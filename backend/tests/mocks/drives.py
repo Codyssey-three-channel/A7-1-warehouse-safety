@@ -18,7 +18,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.services.adapters import DetectionResult
+from app.services.adapters import DetectionResult, image_size
 
 
 # ---------------------------------------------------------------------------
@@ -184,7 +184,8 @@ class MockSegmenterDriver:
         self.fail_with = fail_with
         self.calls: list[tuple[int, int, tuple[float, float]]] = []
 
-    def segment_from_point(self, width: int, height: int, point_xy: tuple[float, float]) -> list[list[float]]:
+    def segment_from_point(self, image: bytes, point_xy: tuple[float, float]) -> list[list[float]]:
+        width, height = image_size(image)
         self.calls.append((width, height, point_xy))
         if self.fail_with is not None:
             raise self.fail_with

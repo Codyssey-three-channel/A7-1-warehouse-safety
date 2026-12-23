@@ -41,3 +41,16 @@ GRANT USAGE ON SCHEMA public TO app_rw, llm_ro;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_rw;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_logs, event_state_history, approval_snapshots FROM app_rw;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app_rw;
+
+-- 5) 보관 기한이 지난 알림의 상태 이력만 지우는 함수 (B3). 서비스 계정은 이력을 직접 지울 수 없고,
+--    이 함수로도 끝난 지 3년이 지난 알림의 3년 지난 이력만 지울 수 있다. 호출하는 곳: backend/app/services/record_retention.py
+CREATE OR REPLACE FUNCTION purge_event_history(event_ids text[]) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+    DELETE FROM event_state_history h USING events e
+    WHERE h.event_id = e.id AND e.id = ANY(event_ids)
+      AND e.action_status IN ('RESOLVED', 'FALSE_POSITIVE')
+      AND e.resolved_at < now() - interval '1095 days'
+      AND h.changed_at < now() - interval '1095 days';
+$$;
+REVOKE ALL ON FUNCTION purge_event_history(text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION purge_event_history(text[]) TO app_rw;

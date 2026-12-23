@@ -20,6 +20,7 @@ from app.models import Camera, EvidenceAsset, Inspection, Site
 from app.services.adapters import get_detector_adapter, get_storage_adapter
 from app.services.approval_service import escalate_overdue_steps
 from app.services.inspection_service import _classify_observation, expire_in_use_holds, run_retention_sweep
+from app.services.record_retention import purge_old_records
 from app.services.reminders import run_reminders, send_daily_digest
 from app.services.unseen import check_unseen
 
@@ -33,7 +34,7 @@ def _stop(_sig, _frame) -> None:
 
 def run_once(queue: str) -> dict[str, int]:
     """단발성 점검(테스트·cron·운영 점검용)."""
-    totals = {"escalated": 0, "retention_deleted": 0, "expired_holds": 0, "rechecked": 0, "reminded": 0, "event_escalated": 0, "digest": 0, "unseen": 0}
+    totals = {"escalated": 0, "retention_deleted": 0, "records_deleted": 0, "expired_holds": 0, "rechecked": 0, "reminded": 0, "event_escalated": 0, "digest": 0, "unseen": 0}
     with db_mod.SessionLocal() as db:
         for site in db.scalars(select(Site)).all():
             if queue == "default":
@@ -47,6 +48,7 @@ def run_once(queue: str) -> dict[str, int]:
                         totals["unseen"] += len(check_unseen(db, cam, utcnow()))
                 res = run_retention_sweep(db, site_id=site.id, actor_user_id=None)
                 totals["retention_deleted"] += res.get("deleted_count", 0)
+                totals["records_deleted"] += sum(purge_old_records(db, site.id).values())
             elif queue == "cv":
                 pending_insps = list(
                     db.scalars(

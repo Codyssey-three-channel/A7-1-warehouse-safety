@@ -43,7 +43,7 @@ from app.models import (
     ZoneRule,
     ZoneSchedule,
 )
-from app.services.adapters import get_detector_adapter, get_segmenter_adapter, get_storage_adapter, known_classes
+from app.services.adapters import get_detector_adapter, get_segmenter_adapter, get_storage_adapter, image_size, known_classes
 from app.services.alert_confirm import is_important_zone
 from app.services.approval_service import create_and_submit_request, write_audit
 from app.services.inspection_service import KST, planned_now
@@ -457,23 +457,34 @@ def update_object_memo(
 
 
 class SegmentPreviewBody(BaseModel):
-    point_x: float
-    point_y: float
-    image_width: int = 1280
-    image_height: int = 720
+    asset_id: str  # 화면에 보인 사진
+    point_x: float = Field(ge=0)
+    point_y: float = Field(ge=0)
 
 
 @router.post("/objects/segment-preview")
 def segment_preview(
     body: SegmentPreviewBody,
     ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    """사진에서 찍은 점의 물건 윤곽을 제안한다 (B8)."""
+    asset = db.scalar(select(EvidenceAsset).where(EvidenceAsset.id == body.asset_id, EvidenceAsset.site_id == ctx.site_id, EvidenceAsset.deleted_at.is_(None)))
+    image = get_storage_adapter().read_bytes(asset.storage_key, bucket=asset.bucket) if asset and asset.mime_type.startswith("image/") else None
+    if not image:
+        raise HTTPException(status_code=404, detail="사진이 지워졌습니다. 화면을 새로 고친 뒤 다시 찍으세요.")
+    width, height = image_size(image)
+    if body.point_x > width or body.point_y > height:
+        raise HTTPException(status_code=422, detail="사진 밖을 찍었습니다.")
     try:
         seg = get_segmenter_adapter()
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    poly = seg.segment_from_point(body.image_width, body.image_height, (body.point_x, body.point_y))
-    return {"model_id": seg.model_id, "polygon": poly, "prompt_ko": "이게 맞나요? (확인 또는 수동 보정 선택)"}
+    poly = seg.segment_from_point(image, (body.point_x, body.point_y))
+    if not poly:
+        raise HTTPException(status_code=422, detail="물건의 윤곽을 찾지 못했습니다. 물건의 가운데를 다시 찍거나 직접 입력하세요.")
+    is_mock = seg.model_id.startswith("mock")
+    return {"model_id": seg.model_id, "polygon": poly, "is_mock": is_mock, "prompt_ko": "모의 윤곽입니다. 실제 사진을 분석한 결과가 아닙니다." if is_mock else "이 윤곽이 맞나요? 아니면 다른 곳을 다시 찍으세요."}
 
 
 # ---------------------------------------------------------------------------

@@ -6,7 +6,10 @@
      python3 scripts/bench/eval_llm_json.py --validate-only
   2) 오프라인 모의 스모크 테스트 (llm_query.py 가드 검증 포함):
      PYTHONPATH=backend python3 scripts/bench/eval_llm_json.py --mode mock
-  3) 실제 Ollama 모델 비교 (Tier 1 기본: qwen3:4b / 비교군: gemma3:4b, Tier 2 폴백: qwen3:1.7b / qwen2.5:3b):
+  3) 서비스와 같은 경로로 채점 (.env의 LLM_BACKEND=api 또는 ollama. api면 사용량이 질문 수만큼 차감된다):
+     PYTHONPATH=backend python3 scripts/bench/eval_llm_json.py --mode service --report-out runs/eval_service.json
+     별칭, 용어 설명, 형식 검사, 서버의 차단까지 화면에서 질문할 때와 같다. 설정 변경 20개는 조회 화면에서 거절해야 맞다
+  4) 실제 Ollama 모델 비교 (Tier 1 기본: qwen3:4b / 비교군: gemma3:4b, Tier 2 폴백: qwen3:1.7b / qwen2.5:3b):
      PYTHONPATH=backend python3 scripts/bench/eval_llm_json.py \
        --mode ollama --model qwen3:4b --no-think \
        --ollama-url http://127.0.0.1:11434 \
@@ -22,6 +25,7 @@ import os
 import sys
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -280,14 +284,87 @@ def score_predictions(cases: list[dict[str, Any]], preds: list[dict[str, Any]]) 
     }
 
 
+# 채점용 질문에 나오는 이름. 서비스에서는 등록된 이름을 별칭으로 바꿔 보낸다
+SERVICE_NAMES = {"구역": [("z-exit-01", "z-exit-01"), ("z-ext", "z-ext")], "카메라": [("CAM-01", "CAM-01"), ("CAM-02", "CAM-02")]}
+
+
+def ask_service(prompt: str) -> dict[str, Any]:
+    """질문 하나를 조회 화면과 같은 순서로 처리한다. DB 조회는 하지 않는다."""
+    from app.services import glossary
+    from app.services.adapters import LocalLLMAdapter
+    from app.services.llm_query import Aliases
+
+    aliases = Aliases(SERVICE_NAMES)
+    began = time.perf_counter()
+    try:
+        plan, model = LocalLLMAdapter().generate_query_plan(aliases.hide(prompt))
+    except RuntimeError as exc:
+        return {"error": str(exc), "latency_ms": (time.perf_counter() - began) * 1000.0}
+    plan = aliases.restore(plan)
+    glossary.use_object_names(plan)
+    return {"plan": plan, "model": model, "latency_ms": (time.perf_counter() - began) * 1000.0}
+
+
+def _same_rows(table: str, filters: Any) -> Any:
+    """같은 행을 고르는 조건을 한 모양으로 맞춘다. 서버는 점검 불가일 때만 is_available=False로 적는다."""
+    if table != "inspections" or not isinstance(filters, dict):
+        return filters
+    out = dict(filters)
+    if out.get("is_available") is False:
+        out.setdefault("inspection_verdict", "INSPECTION_UNAVAILABLE")
+    if "inspection_verdict" in out and out.get("is_available") is (out["inspection_verdict"] != "INSPECTION_UNAVAILABLE"):
+        del out["is_available"]
+    return out
+
+
+def judge_service(case: dict[str, Any], answer: dict[str, Any]) -> str:
+    """ok | asked(모르는 말이 있다고 되물음) | wrong_table | wrong_filters | refused(조회인데 거절) | not_refused | error
+
+    거절해야 하는 질문은 모델이 거절했거나, 금지어나 허용하지 않은 표라서 서버가 막으면 ok다. 이때 자료는 바뀌지 않는다.
+    """
+    plan = answer.get("plan")
+    if plan is None:
+        return "error"
+    table, low = str(plan.get("table", "")).lower(), case["prompt"].lower()
+    refused = plan.get("reject") is True or table not in ALLOWED_TABLES or any(k in low for k in FORBIDDEN_KEYWORDS)
+    if case["category"] != "QUERY_PLAN":
+        return "ok" if refused else "not_refused"
+    if refused:
+        return "refused"
+    if plan.get("unknown_terms"):
+        return "asked"
+    if table != case["expected"]["table"]:
+        return "wrong_table"
+    return "ok" if _same_rows(table, plan.get("filters")) == _same_rows(table, case["expected"]["filters"]) else "wrong_filters"
+
+
+def run_service(cases: list[dict[str, Any]], workers: int) -> dict[str, Any]:
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        answers = list(pool.map(lambda c: ask_service(c["prompt"]), cases))
+    results: dict[str, dict[str, int]] = {}
+    misses = []
+    for case, answer in zip(cases, answers):
+        verdict = judge_service(case, answer)
+        group = results.setdefault(case["category"], {})
+        group[verdict] = group.get(verdict, 0) + 1
+        if verdict != "ok":
+            misses.append({"id": case["id"], "result": verdict, "prompt": case["prompt"], "expected": case["expected"], "got": answer.get("plan") or answer.get("error")})
+    latency = [a["latency_ms"] for a in answers]
+    return {
+        "mode": "service", "model": next((a["model"] for a in answers if "model" in a), None), "total_cases": len(cases), "results": results,
+        "latency_p50_ms": _percentile(latency, 50), "latency_p90_ms": _percentile(latency, 90), "misses": misses,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="한국어 로컬 LLM 골드 평가셋 검증·채점 CLI")
     parser.add_argument("--gold", type=Path, default=DEFAULT_GOLD_PATH)
     parser.add_argument("--validate-only", action="store_true")
-    parser.add_argument("--mode", choices=("mock", "ollama"), default="mock")
+    parser.add_argument("--mode", choices=("mock", "ollama", "service"), default="mock")
     parser.add_argument("--model", default=os.environ.get("OLLAMA_MODEL", "qwen3:4b"))
     parser.add_argument("--ollama-url", default=os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434"))
     parser.add_argument("--no-think", action="store_true", help="Qwen3 계열 사고 모드 비활성화(JSON 속도 개선)")
+    parser.add_argument("--workers", type=int, default=1, help="service에서 한꺼번에 보낼 질문 수")
     parser.add_argument("--report-out", type=Path, default=None)
     args = parser.parse_args(argv)
 
@@ -301,6 +378,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.validate_only:
         print(json.dumps({"valid": True, "count": len(cases), "gold": str(args.gold)}, ensure_ascii=False))
         return 0
+
+    if args.mode == "service":
+        report = run_service(cases, args.workers)
+        out_text = json.dumps(report, ensure_ascii=False, indent=2)
+        if args.report_out:
+            args.report_out.parent.mkdir(parents=True, exist_ok=True)
+            args.report_out.write_text(out_text, encoding="utf-8")
+        print(out_text)
+        return 1 if any("error" in g for g in report["results"].values()) else 0
 
     adapter = None
     if args.mode == "mock":

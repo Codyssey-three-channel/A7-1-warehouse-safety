@@ -28,6 +28,19 @@ class ModelFileTests(unittest.TestCase):
             (Path(tmp) / "a.pt").write_bytes(b"bar")
             self.assertIn("SHA-256", model_errors()[0])
 
+    def test_segmenter_file_is_checked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"SEGMENTER_BACKEND": "mobilesam", "SEGMENTER_WEIGHTS_PATH": "/models/m.pt", "MODELS_DIR": tmp}
+
+            def errors():
+                return [e for e in preflight_check.check_prod_env(env) if "윤곽" in e]
+
+            self.assertIn("없습니다", errors()[0])
+            (Path(tmp) / "m.pt").write_bytes(b"foo")
+            self.assertIn("SHA-256", errors()[0])
+            with mock.patch.object(preflight_check, "SEGMENTER_SHA256", "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"):
+                self.assertEqual(errors(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

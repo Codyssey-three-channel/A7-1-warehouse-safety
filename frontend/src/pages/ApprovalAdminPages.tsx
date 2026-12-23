@@ -291,6 +291,37 @@ function UserForm({ onDone }: { onDone: (m: string) => void }) {
   );
 }
 
+function SiteForm({ onDone }: { onDone: (m: string) => void }) {
+  const empty = { site_name: '', admin_name: '', admin_email: '', admin_password: '' };
+  const [f, setF] = useState(empty);
+  const cls = 'w-full rounded border border-slate-300 px-2 py-1 mt-0.5';
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    try {
+      const r = await apiFetch<any>('/sites', { method: 'POST', body: JSON.stringify(f) });
+      setF(empty);
+      onDone(`${r.site_name} 사업장을 만들었습니다. ${r.admin_email} 계정으로 로그인해 카메라와 구역을 등록하세요.`);
+    } catch (err: any) {
+      onDone(`오류: ${err.message}`);
+    }
+  }
+
+  return (
+    <details className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <summary className="cursor-pointer text-sm font-bold text-slate-800">사업장 추가</summary>
+      <p className="mt-1 text-xs text-slate-500">사업장마다 자료가 나뉩니다. 새 사업장은 그곳의 관리자 계정으로만 볼 수 있습니다.</p>
+      <form onSubmit={add} className="mt-2 grid grid-cols-2 gap-2 text-xs">
+        <label>사업장 이름<input required className={cls} value={f.site_name} onChange={(e) => setF({ ...f, site_name: e.target.value })} /></label>
+        <label>관리자 이름<input required className={cls} value={f.admin_name} onChange={(e) => setF({ ...f, admin_name: e.target.value })} /></label>
+        <label>관리자 이메일<input required className={cls} value={f.admin_email} onChange={(e) => setF({ ...f, admin_email: e.target.value })} /></label>
+        <label>관리자의 처음 비밀번호 (12자 이상)<input required type="password" autoComplete="new-password" minLength={12} className={cls} value={f.admin_password} onChange={(e) => setF({ ...f, admin_password: e.target.value })} /></label>
+        <button className="col-span-2 rounded bg-sky-600 py-1.5 font-semibold text-white">사업장 만들기</button>
+      </form>
+    </details>
+  );
+}
+
 export function AdminPage() {
   const [users, setUsers] = useState<any[]>([]);
   const [policies, setPolicies] = useState<any[]>([]);
@@ -328,7 +359,7 @@ export function AdminPage() {
   async function runRetention() {
     try {
       const r = await apiFetch('/retention/run', { method: 'POST' });
-      setMsg(`기한이 지난 파일 ${r.deleted_count}건을 지우고, 미결 건 사진 ${r.blurred_count}건의 얼굴을 가렸습니다.${r.blur_failed_count ? ` 가리지 못한 사진 ${r.blur_failed_count}건은 다음에 다시 합니다.` : ''}`);
+      setMsg(`기한이 지난 파일 ${r.deleted_count}건을 지우고, 미결 건 사진 ${r.blurred_count}건의 얼굴을 가렸습니다. 기한이 지난 알림 ${r.deleted_events}건과 점검 기록 ${r.deleted_inspections}건을 지웠습니다.${r.blur_failed_count ? ` 가리지 못한 사진 ${r.blur_failed_count}건은 다음에 다시 합니다.` : ''}`);
       load();
     } catch (e: any) {
       setMsg(`오류: ${e.message}`);
@@ -339,7 +370,7 @@ export function AdminPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-slate-900">관리 · 알림 정책 · 감사 로그 (SCR-13 · F-14)</h1>
-        <button onClick={runRetention} className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white">기한이 지난 사진 정리</button>
+        <button onClick={runRetention} className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white">기한이 지난 사진과 기록 정리</button>
       </div>
       {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
 
@@ -376,6 +407,8 @@ export function AdminPage() {
           <dl className="space-y-1 text-xs">{Object.entries(settings).map(([k, v]) => <div key={k} className="flex justify-between gap-2"><dt className="text-slate-600">{k}</dt><dd className="font-medium text-right">{String(v)}</dd></div>)}</dl>
         </div>
       </div>
+
+      {isAdmin && <SiteForm onDone={(m) => { setMsg(m); load(); }} />}
 
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm overflow-x-auto">
         <h2 className="text-sm font-bold text-slate-800 mb-2">감사 로그 (append-only · 수정/삭제 불가)</h2>
