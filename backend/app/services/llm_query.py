@@ -15,11 +15,13 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.services.glossary import OBJECT_NAMES
+
 ALLOWED_TABLES: dict[str, dict[str, Any]] = {
     "events": {
         "view": "v_llm_events",
         "select_cols": ("id", "title", "alert_level", "inspection_verdict", "action_status", "occurrence_count", "opened_at"),
-        "filters": {"alert_level", "action_status", "inspection_verdict", "absence_subtype", "zone_id"},
+        "filters": {"alert_level", "action_status", "inspection_verdict", "absence_subtype", "zone_id", "object_class"},
     },
     "zones": {
         "view": "v_llm_zones",
@@ -39,7 +41,7 @@ LLM_VIEW_DDL: tuple[tuple[str, str], ...] = (
         """
         SELECT id, site_id, zone_id, alert_level, action_status, human_reason,
                inspection_verdict, absence_subtype, title, occurrence_count,
-               opened_at, acknowledged_at, resolved_at
+               opened_at, acknowledged_at, resolved_at, object_classes
         FROM events
         """,
     ),
@@ -152,8 +154,14 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
         if k not in spec["filters"]:
             return {"valid": False, "error": f"허용되지 않는 필터 컬럼입니다: {table}.{k}", "applied_plan": None, "rows": []}
         param_name = f"f_{k}"
-        where_clauses.append(f"{k} = :{param_name}")
-        params[param_name] = v
+        if k == "object_class":  # 한 알림에 물건이 여럿일 수 있다
+            if not isinstance(v, str) or v not in OBJECT_NAMES:
+                return {"valid": False, "error": f"모르는 물건 종류입니다: {v}", "applied_plan": None, "rows": []}
+            where_clauses.append(f"object_classes LIKE :{param_name}")
+            params[param_name] = f"%,{v},%"
+        else:
+            where_clauses.append(f"{k} = :{param_name}")
+            params[param_name] = v
         sanitized_filters[k] = v
 
     limit = max(1, min(100, int(plan.get("limit", 50))))

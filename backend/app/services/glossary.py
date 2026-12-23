@@ -25,6 +25,15 @@ from app.models import GlossaryGap, GlossaryTerm
 
 log = logging.getLogger(__name__)
 NGRAM = "ngram"
+# 같은 물건의 다른 이름 (5.9절). 사업장에서만 쓰는 이름은 여기가 아니라 용어 사전에 등록한다. 첫 이름이 대표다
+OBJECT_NAMES: dict[str, tuple[str, ...]] = {
+    "cardboard_box": ("종이 상자", "상자", "박스", "골판지 상자", "카톤"),
+    "wood_crate": ("나무 상자", "목상자", "나무 박스"),
+    "fire_extinguisher": ("소화기",),
+    "jerrycan": ("말통", "약품통", "제리캔", "석유통"),
+    "hand_cart": ("대차", "끌차", "핸드카트", "손수레", "구루마", "자키", "핸드 자키", "핸드 파렛트"),
+    "person": ("사람", "작업자"),
+}
 _DIM = 256
 # 날짜와 시간 표현은 사전에 넣을 말이 아니다. 조회 조건에 날짜가 없으므로 요약에 적용하지 못했다고 적는다
 _DATE = re.compile(r"(오늘|어제|그제|그저께|금일|작일|최근|방금|이번|지난|저번|올해|작년|\d+(년|월|일|시|분|주|개월|시간))(주|달|월|해|년|\d+|일|동안|간|이내|전)*")
@@ -46,6 +55,22 @@ def _ngram(text: str) -> list[float]:
         for i in range(len(t) - n + 1):
             v[zlib.crc32(t[i : i + n].encode()) % _DIM] += 1.0
     return _unit(v)
+
+
+_CLASS_OF = {norm(name): cls for cls, names in OBJECT_NAMES.items() for name in names}
+
+
+def use_object_names(plan: dict) -> None:
+    """이미 아는 물건 이름을 LLM이 모르는 말로 돌려주면 물건 조건으로 바꾼다. 조건을 잃은 채 조회하지 않게 한다."""
+    reported, filters = plan.get("unknown_terms"), plan.get("filters")
+    if not isinstance(reported, list) or not isinstance(filters, dict) or plan.get("table") != "events":
+        return
+    known = {t: _CLASS_OF[norm(t)] for t in reported if isinstance(t, str) and norm(t) in _CLASS_OF}
+    if len(set(known.values())) != 1:
+        return
+    (cls,) = set(known.values())
+    if filters.setdefault("object_class", cls) == cls:
+        plan["unknown_terms"] = [t for t in reported if t not in known]
 
 
 class Embedder:

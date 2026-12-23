@@ -14,5 +14,7 @@ export const RULE_TYPES: Record<string, string> = {
   ABSENCE_WATCH: '수량 확인',
 };
 
+export const PLANNED: Record<string, string> = { IN_USE: '사용 중', UNDER_REPAIR: '고장 수리 중' };
+
 export const DAYS = ['월', '화', '수', '목', '금', '토', '일'];
 export const ROLES = { PRIMARY: '주 담당자', BACKUP: '부 담당자', CC: '참조' } as const;

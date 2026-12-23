@@ -52,6 +52,7 @@ class ZoneResult:
     items: list[dict[str, Any]]  # 물건마다 상자, 발점, 선까지의 거리
     detected_qty: int
     other_items: list[str] = field(default_factory=list)
+    offenders: list[str] = field(default_factory=list)  # 선을 넘거나 걸친 물건의 이름
 
 
 def _at_other_home(d: DetectionResult, zone: ZoneSpec) -> bool:
@@ -79,7 +80,7 @@ def judge(detections: Iterable[DetectionResult], zone: ZoneSpec) -> ZoneResult:
         item_margins_cm=zone.item_margins_cm,
         allowed_classes=zone.allowed_classes,
     )
-    return ZoneResult(res["verdict"], res["absence_subtype"], res["matched_detections"], res["detected_qty"], res["other_items"])
+    return ZoneResult(res["verdict"], res["absence_subtype"], res["matched_detections"], res["detected_qty"], res["other_items"], res["offenders"])
 
 
 class ZoneInspector(Protocol):

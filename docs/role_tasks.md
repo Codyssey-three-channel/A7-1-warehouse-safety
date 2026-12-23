@@ -46,9 +46,9 @@
 |---|---|---|
 | A2 | 발점과 아랫변으로 위치 판정 | `backend/app/services/geometry.py` |
 | A3 | 걸침은 "주의", 위반 건수에서 제외. 기준값은 cheol이 다시 잰다 | `backend/app/services/geometry.py`, `backend/app/services/inspection_service.py` |
-| A5 | "사용 중" 미리 입력, 일괄 처리, 유효 시간 | `backend/app/api/events_approvals.py`, `frontend/src/pages/AlertPages.tsx` |
+| A5 | "사용 중"·"고장 수리 중" 미리 입력, 일괄 처리, 유효 시간 | `backend/app/api/events_approvals.py`, `frontend/src/pages/AlertPages.tsx` |
 | A6 | 안전 알림 3단계 | `backend/app/services/alert_confirm.py`, `frontend/src/lib/labels.ts` |
-| A9 | "주의"만 자동 종결, 정상 복귀 뒤 사유 입력 대기 | `backend/app/services/inspection_service.py` |
+| A9 | "주의"만 자동 종결, 정상 복귀 뒤 사유 입력 대기, 누가 처리했는지 표시 | `backend/app/services/inspection_service.py` |
 | A12 | 엣지와 중앙 분리, React, PostgreSQL | `edge/`, `docker-compose*.yml` |
 | A13 | 물체·구역 중요도 등록과 결재 | `backend/app/api/registration.py`, `frontend/src/pages/SectorPages.tsx` |
 | B3 | 사진 30일, 보고서 인용 사진 1년, PDF 3년. 법령 원문은 cho가 확인한다 | `backend/app/services/inspection_service.py`, `backend/app/core/config.py` |
@@ -103,7 +103,7 @@
 | A10 | 판정기를 바꿔 끼우는 틀, 기준 사진 비교 | `backend/app/services/zone_inspector.py` |
 | B4 | 중요 구역을 볼 수 없으면 "확인 필요" | `backend/app/services/unseen.py` |
 | B7 | 최소·최대·정해진 수량, 물건마다 따로 셈 | `backend/app/services/geometry.py`, `backend/app/services/zone_inspector.py` |
-| B9 | 30분·5분 재알림, 3회 뒤 상급자 | `backend/app/services/reminders.py` |
+| B9 | "우선 확인"은 5분마다 계속, 나머지는 30분마다 3회까지. 3회 뒤 상급자 | `backend/app/services/reminders.py` |
 | C4 | 지정석의 다른 종류 물건 | `backend/app/services/zone_inspector.py` |
 
 ## 5. 셋이 이어지는 곳
@@ -116,6 +116,8 @@
 | 알릴 이벤트 | cho → cheol, giyeop | `backend/app/services/alert_confirm.py`가 횟수를 채운 것만 이벤트가 된다 |
 
 ## 6. 명세에 없어서 먼저 정해야 하는 것
+
+2026-12-23 회의에서 남은 미정 5개는 [결정 목록 1절](open_questions_2026-12-22.md#1-남은-것)에 있다. 정해지면 12·13·14번은 cheol(재알림)과 giyeop(화면), 19번과 3·23번은 cheol이 반영한다.
 
 | 내용 | 정해지면 맡을 사람 |
 |---|---|

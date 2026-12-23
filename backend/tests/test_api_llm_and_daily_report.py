@@ -154,6 +154,10 @@ def test_daily_report_counts_one_korean_day_and_lists_older_open_cases(demo_clie
     assert then["total_events"] == 1 and ev.id in [c["id"] for c in then["open_cases"]]
     assert ev.id in [c["id"] for c in now["open_cases"]]
     assert ev.id not in [c["id"] for c in before["open_cases"]]
+    ev.action_status, ev.resolved_at, ev.remind_count = "RESOLVED", utcnow(), 5
+    db.commit()
+    (left,) = [c for c in report(today - dt.timedelta(days=3))["open_cases"] if c["id"] == ev.id]  # 그날 처리되지 않은 것은 나중에 처리해도 남는다
+    assert left["remind_count"] == 5 and ev.id not in [c["id"] for c in report(today)["open_cases"]]
     assert demo_client.get("/api/v1/reports/summary?granularity=hourly", headers=headers).status_code == 422
 
 

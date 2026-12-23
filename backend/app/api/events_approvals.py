@@ -281,7 +281,19 @@ def list_events(
                 "resolved_at": e.resolved_at.isoformat() if e.resolved_at else None,
             }
         )
-    return filtered
+    shown = {f["id"] for f in filtered}
+    handled = _handled(db, [e for e in rows if e.id in shown], users)
+    return [f | {"handled": handled.get(f["id"])} for f in filtered]
+
+
+def _handled(db: Session, events: list[Event], users: dict[str, str]) -> dict[str, dict[str, str]]:
+    """누가 언제 처리했나 (A9). 여러 사람이 같은 알림을 받아도 처리됐는지 알 수 있게 한다. 아직 열려 있으면 없다."""
+    rows = db.scalars(
+        select(EventStateHistory)
+        .where(EventStateHistory.event_id.in_([e.id for e in events if e.action_status != "ALERT_OPEN"]))
+        .order_by(EventStateHistory.changed_at)
+    )
+    return {h.event_id: {"by": users.get(h.actor_user_id or "", "시스템"), "at": ensure_utc(h.changed_at).isoformat()} for h in rows}
 
 
 def _overlay_or_raw(db: Session, insp: Inspection) -> str | None:
@@ -328,6 +340,7 @@ def get_event_detail(event_id: str, ctx: AuthContext = Depends(get_current_user)
             "acknowledged_at": e.acknowledged_at.isoformat() if e.acknowledged_at else None,
             "last_seen_at": e.last_seen_at.isoformat(),
             "resolved_at": e.resolved_at.isoformat() if e.resolved_at else None,
+            "handled": _handled(db, [e], users).get(e.id),
         },
         "evidence": {
             "raw_asset_id": insp.raw_asset_id if insp else None,
@@ -483,6 +496,7 @@ def set_event_verdict(
 
     _set_reason(db, e, ctx, reason, body.valid_hours, body.note)
     db.commit()
+    broker.publish(ctx.site_id, "event.updated", {"event_id": e.id, "action_status": e.action_status})
     return {"id": e.id, "human_reason": e.human_reason, "valid_until": ensure_utc(e.valid_until).isoformat() if e.valid_until else None}
 
 
@@ -521,6 +535,7 @@ def add_event_action(event_id: str, body: ActionBody, ctx: AuthContext = Depends
     db.add(act)
     db.add(EventStateHistory(site_id=ctx.site_id, event_id=e.id, from_status=old, to_status=e.action_status, actor_user_id=ctx.user.id, note=body.content[:200]))
     db.commit()
+    broker.publish(ctx.site_id, "event.updated", {"event_id": e.id, "action_status": e.action_status})
     return {"id": act.id, "action_status": e.action_status}
 
 

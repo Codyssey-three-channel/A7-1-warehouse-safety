@@ -3,6 +3,7 @@ import { Link, useOutletContext } from 'react-router-dom';
 import { Activity, AlertOctagon, ArrowRight, CameraOff, CheckSquare } from 'lucide-react';
 import { apiFetch, formatKST } from '../lib/api';
 import { useLiveReload } from '../lib/live';
+import { PLANNED } from '../lib/labels';
 import { AlertBadge, DemoControlBar, StatusBadge } from '../components/Common';
 
 export default function DashboardPage() {
@@ -116,6 +117,8 @@ export default function DashboardPage() {
                           <div className="mt-2.5 flex items-center justify-between text-xs">
                             {zEvs.length > 0 ? (
                               <span className="font-semibold text-red-700">조치 필요 {zEvs.length}건</span>
+                            ) : z.planned ? (
+                              <span className="font-semibold text-slate-600">{PLANNED[z.planned]}</span>
                             ) : (
                               <span className="font-semibold text-emerald-700">정상</span>
                             )}
@@ -154,7 +157,7 @@ export default function DashboardPage() {
                   </div>
                   <div className="text-xs font-bold text-slate-900">{ev.title}</div>
                   <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
-                    <span>{ev.zone_name} · 반복 {ev.occurrence_count}회</span>
+                    <span>{ev.zone_name} · 반복 {ev.occurrence_count}회{ev.remind_count > 0 && ` · 재알림 ${ev.remind_count}회`}</span>
                     <span>{formatKST(ev.last_seen_at)}</span>
                   </div>
                 </Link>

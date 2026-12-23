@@ -258,13 +258,14 @@ class RuleAlertStreak(Base):
 
 
 class PlannedUse(Base):
-    """미리 입력한 '사용 중' (A5). 이 시간에는 일반 구역의 알림을 내지 않고 점검 기록만 남긴다."""
+    """미리 입력한 '사용 중'(IN_USE) 또는 '고장 수리 중'(UNDER_REPAIR) (A5). 이 시간에는 일반 구역의 알림을 내지 않고 점검 기록만 남긴다."""
 
     __tablename__ = "planned_uses"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
     site_id: Mapped[str] = mapped_column(String(36), ForeignKey("sites.id"), nullable=False, index=True)
     zone_id: Mapped[str] = mapped_column(String(36), ForeignKey("zones.id"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="IN_USE", server_default="IN_USE", nullable=False)
     target: Mapped[str] = mapped_column(String(120), nullable=False)
     starts_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ends_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -403,6 +404,7 @@ class Event(Base):
     alert_level: Mapped[str] = mapped_column(String(20), nullable=False)
     inspection_verdict: Mapped[str] = mapped_column(String(32), nullable=False)
     absence_subtype: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    object_classes: Mapped[str] = mapped_column(String(200), default="", server_default="", nullable=False)  # ",hand_cart,person,"
     action_status: Mapped[str] = mapped_column(String(32), default="ALERT_OPEN", nullable=False)
     human_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
     valid_until: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

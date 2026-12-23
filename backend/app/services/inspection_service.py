@@ -6,6 +6,7 @@ import datetime as dt
 import hashlib
 import io
 import logging
+from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageFilter
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -55,7 +56,7 @@ from app.services.alert_confirm import (
 )
 from app.services.change_gate import GateDecision, compare_frames, parse_ignore_rects
 from app.services.pubsub import broker
-from app.services.zone_inspector import CannotInspect, ZoneSpec, get_zone_inspector, judge
+from app.services.zone_inspector import CannotInspect, ZoneResult, ZoneSpec, get_zone_inspector, judge
 from app.services.scene_renderer import render_overlay
 
 KST = ZoneInfo("Asia/Seoul")
@@ -222,12 +223,19 @@ def camera_interval_sec(db: Session, camera: Camera) -> int:
     return max(1, sec or 30)
 
 
+def planned_kinds(db: Session, site_id: str, at: dt.datetime) -> dict[str, str]:
+    """지금 미리 입력한 시간인 구역 -> IN_USE 또는 UNDER_REPAIR. 겹치면 수리 중을 보인다."""
+    rows = db.execute(
+        select(PlannedUse.zone_id, PlannedUse.kind).join(Zone, Zone.id == PlannedUse.zone_id).where(
+            PlannedUse.site_id == site_id, Zone.is_priority_safety.is_(False),
+            PlannedUse.cancelled_at.is_(None), PlannedUse.starts_at <= at, PlannedUse.ends_at > at,
+        ).order_by(PlannedUse.kind)
+    )
+    return {zone_id: kind for zone_id, kind in rows}
+
+
 def has_planned_use(db: Session, zone: Zone, at: dt.datetime) -> bool:
-    return not zone.is_priority_safety and db.scalar(
-        select(PlannedUse.id).where(
-            PlannedUse.zone_id == zone.id, PlannedUse.cancelled_at.is_(None), PlannedUse.starts_at <= at, PlannedUse.ends_at > at
-        ).limit(1)
-    ) is not None
+    return zone.id in planned_kinds(db, zone.site_id, at)
 
 
 def notification_policy(db: Session, event: Event) -> NotificationPolicy | None:
@@ -675,6 +683,7 @@ def ingest_frame_and_evaluate(
                 expected_qty=exp_qty,
                 title=title,
                 summary=summary,
+                object_classes=_object_classes(ev_verdict, res, matched_obj, ctx.target_classes),
                 captured_at=cap_utc,
                 calibration_missing=calibration_missing,
                 note=f"{streak.counts_json[confirmed]}회 연속 관측, 첫 감지 {ensure_utc(streak.first_seen_at).astimezone(KST):%Y-%m-%d %H:%M:%S} KST",
@@ -770,6 +779,15 @@ def open_unseen_event(db: Session, *, zone: Zone, insp: Inspection, verdict: str
     return ev
 
 
+def _object_classes(verdict: str, res: ZoneResult, obj: ObjectProfile | None, targets: Iterable[str]) -> str:
+    """어떤 물건 때문에 알렸는지. 질문 조회에서 물건 이름으로 고를 때 쓴다 (5.9절)."""
+    if verdict == "WRONG_ITEM":
+        names = res.other_items
+    else:
+        names = res.offenders or ([obj.model_class_name] if obj else targets)
+    return f",{','.join(sorted({n.strip().lower() for n in names}))},"[:200] if names else ""
+
+
 def _format_event_text(
     zone: Zone,
     rule: ZoneRule,
@@ -816,6 +834,7 @@ def _open_or_merge_event(
     summary: str,
     captured_at: dt.datetime,
     calibration_missing: bool,
+    object_classes: str = "",
     note: str | None = None,
 ) -> tuple[Event | None, bool]:
     """(이벤트, 이번에 새로 알렸는지). 알림을 억제하면 이벤트는 None이다."""
@@ -853,6 +872,7 @@ def _open_or_merge_event(
         open_ev.absence_subtype = absence_subtype
         open_ev.title = title
         open_ev.summary = summary
+        open_ev.object_classes = object_classes
         open_ev.remind_count, open_ev.escalated_at = 0, None
         old_status = open_ev.action_status
         if reopened:
@@ -901,6 +921,7 @@ def _open_or_merge_event(
         alert_level=alert_level,
         inspection_verdict=verdict,
         absence_subtype=absence_subtype,
+        object_classes=object_classes,
         action_status="ALERT_OPEN",
         is_legal_reference=bool(rule.is_legal_reference) if rule else False,
         calibration_missing=calibration_missing,
@@ -1037,7 +1058,7 @@ def compute_report_summary(
         Event.site_id == site_id,
         Event.opened_at <= end_dt,
         Event.is_legal_reference.is_(data_type == "LEGAL_REF"),
-        Event.action_status.in_(OPEN_STATUSES),
+        or_(Event.action_status.in_(OPEN_STATUSES), Event.resolved_at > end_dt),
     )
     if zone_id:
         open_stmt = open_stmt.where(Event.zone_id == zone_id)
@@ -1069,7 +1090,7 @@ def compute_report_summary(
         "avg_resolve_minutes": round(sum(res_secs) / len(res_secs) / 60.0, 1) if res_secs else None,
         "open_events": len(open_cases),
         "open_cases": [
-            {"id": e.id, "title": e.title, "alert_level": e.alert_level, "action_status": e.action_status, "opened_at": ensure_utc(e.opened_at).isoformat()}
+            {"id": e.id, "title": e.title, "alert_level": e.alert_level, "action_status": e.action_status, "opened_at": ensure_utc(e.opened_at).isoformat(), "remind_count": e.remind_count}
             for e in open_cases[:50]
         ],
         "daily_trend": [{"date": k, "count": v} for k, v in sorted(by_day.items())],

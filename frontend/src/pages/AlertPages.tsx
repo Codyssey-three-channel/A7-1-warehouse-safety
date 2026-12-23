@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiFetch, formatKST } from '../lib/api';
-import { AlertBadge, AuthImage, DemoControlBar, StatusBadge } from '../components/Common';
+import { AlertBadge, AuthImage, DemoControlBar, Handled, StatusBadge } from '../components/Common';
+import { useLiveReload } from '../lib/live';
 
 const VERDICT_LABELS: Record<string, string> = {
   FULL_ABSENCE: '0개',
@@ -42,6 +43,8 @@ export function AlertListPage() {
   useEffect(() => {
     load();
   }, [tab, levelFilter]);
+  // 고르는 중에는 다시 읽지 않는다. 선택이 풀린다
+  useLiveReload(() => load().catch(() => {}), (u) => picked.length === 0 && (u.type.startsWith('event.') || u.type === 'approval.updated'));
 
   return (
     <div className="space-y-4">
@@ -128,7 +131,7 @@ export function AlertListPage() {
                     </div>
                   </td>
                   <td className="px-4 py-2.5">{ev.zone_name}</td>
-                  <td className="px-4 py-2.5"><StatusBadge status={ev.action_status} /></td>
+                  <td className="px-4 py-2.5"><StatusBadge status={ev.action_status} /><div className="mt-0.5 text-[10px]"><Handled ev={ev} /></div></td>
                   <td className="px-4 py-2.5">{ev.primary_assignee || '-'}</td>
                   <td className="px-4 py-2.5 text-slate-500">{formatKST(ev.opened_at)}</td>
                 </tr>
@@ -157,6 +160,7 @@ export function AlertDetailPage() {
   useEffect(() => {
     load();
   }, [eventId]);
+  useLiveReload(() => load().catch(() => {}), (u) => u.data?.event_id === eventId || u.type === 'approval.updated');
 
   async function doPost(path: string, body?: any) {
     setMsg(null);
@@ -182,6 +186,8 @@ export function AlertDetailPage() {
           <h1 className="text-lg font-bold text-slate-900">{ev.title}</h1>
           <StatusBadge status={ev.action_status} />
           {ev.is_provisional_alert && <span className="rounded bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-800">잠정</span>}
+          <span className="text-xs"><Handled ev={ev} /></span>
+          {ev.remind_count > 0 && <span className="rounded bg-orange-50 border border-orange-200 px-1.5 text-[11px] text-orange-700">재알림 {ev.remind_count}회{ev.escalated_at ? ' · 상급자 알림' : ''}</span>}
         </div>
         <Link to="/alerts" className="text-xs font-medium text-sky-600 hover:underline">← 목록으로</Link>
       </div>

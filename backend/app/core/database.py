@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Generator
 from pathlib import Path
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
+from sqlalchemy.schema import CreateColumn
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import get_settings
@@ -90,6 +91,17 @@ def get_llm_ro_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def _add_new_columns() -> None:
+    """예전에 만든 시연용 DB에는 새 열이 없다. create_all은 이미 있는 표를 바꾸지 않으므로 직접 더한다."""
+    have = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            names = {c["name"] for c in have.get_columns(table.name)}
+            for col in table.columns:
+                if col.name not in names and (col.nullable or col.server_default is not None):
+                    conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {CreateColumn(col).compile(dialect=engine.dialect)}"))
+
+
 def init_db() -> None:
     """시연용 SQLite에 표를 만든다. PostgreSQL의 표는 Alembic(migrator)이 만들고, 앱 계정에는 만들 권한이 없다."""
     if engine.dialect.name != "sqlite":
@@ -98,4 +110,5 @@ def init_db() -> None:
     from app.services.llm_query import ensure_llm_ro_views
 
     Base.metadata.create_all(bind=engine)
+    _add_new_columns()
     ensure_llm_ro_views(engine)

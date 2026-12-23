@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertOctagon, AlertTriangle, HelpCircle, ImageOff, Play } from 'lucide-react';
-import { apiFetch, getToken } from '../lib/api';
+import { apiFetch, formatKST, getToken } from '../lib/api';
 import { useRuntime } from '../lib/runtime';
 
 export function AlertBadge({ level }: { level: string }) {
@@ -52,6 +52,13 @@ export function StatusBadge({ status }: { status: string }) {
       {s.label}
     </span>
   );
+}
+
+/** 누가 언제 처리했나. 여러 사람이 같은 알림을 받아도 처리됐는지 알 수 있다. */
+export function Handled({ ev }: { ev: any }) {
+  if (!ev.handled) return <span className="text-slate-500">아직 확인한 사람 없음</span>;
+  const done = ['RESOLVED', 'FALSE_POSITIVE'].includes(ev.action_status);
+  return <span className={done ? 'font-semibold text-emerald-700' : 'text-slate-600'}>{done ? '해결됨 · ' : ''}{ev.handled.by} · {formatKST(ev.handled.at)}</span>;
 }
 
 export function AuthImage({
