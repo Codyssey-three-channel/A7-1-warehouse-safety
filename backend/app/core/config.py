@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     obscured_alert_sec: int = 600  # 가려짐·어두움이 이만큼 이어지면 중요 구역을 알린다 (B4)
     priority_in_use_max_min: int = 30  # 중요 구역의 "사용 중" 최대 시간 (A5)
     repair_max_days: int = 7  # "고장 수리 중"을 한 번에 넣을 수 있는 기간. 팀이 정하지 않은 임시값 (A5)
+    ack_no_action_min: int = 60  # "우선 확인"을 확인만 하고 이만큼 조치 기록이 없으면 다시 알린다. 임시값 (B9)
+    superior_repeat_min: int = 30  # 상급자에게 다시 알리는 간격. 임시값 (B9)
+    daily_digest_hour: int = 8  # 처리되지 않은 알림 목록을 현장 관리자에게 보내는 시각(한국 시간). -1이면 보내지 않는다. 임시값 (A8)
     remind_max_count: int = 3  # "우선 확인"이 아닌 알림을 다시 알리는 횟수. 그 뒤에는 세기만 한다 (B9)
 
     segmenter_backend: str = "mock"  # mock | mobilesam

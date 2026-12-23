@@ -42,6 +42,7 @@ from app.models import (
     Line,
     NotificationPolicy,
     ObjectProfile,
+    PlannedUse,
     Report,
     User,
     UserRole,
@@ -66,6 +67,7 @@ DOC_TYPES_FOR = {
     "LLM_DRAFT": {"LLM_CONFIG"},
     "ASSIGNMENT": {"ASSIGNMENT_CHANGE"},
     "SCHEDULE": {"SCHEDULE_CHANGE"},
+    "PLANNED_REPAIR": {"SCHEDULE_CHANGE"},  # target_id는 구역
 }
 CREATABLE_TARGETS = {"ZONE", "OBJECT_PROFILE", "CAMERA"}  # target_id 없이 새로 만들 수 있는 대상
 
@@ -247,19 +249,21 @@ def _validate_payload(db: Session, site_id: str, target_type: str, target_id: st
     if not payload:
         raise HTTPException(status_code=422, detail="바꿀 값이 없습니다.")
     if target_id:
-        model = {"ZONE": Zone, "ASSIGNMENT": Zone, "SCHEDULE": Zone, "ZONE_RULE": ZoneRule, "OBJECT_PROFILE": ObjectProfile, "CAMERA": Camera, "CALIBRATION": Camera, "NOTIFICATION_POLICY": NotificationPolicy}[target_type]
+        model = {"ZONE": Zone, "ASSIGNMENT": Zone, "SCHEDULE": Zone, "PLANNED_REPAIR": Zone, "ZONE_RULE": ZoneRule, "OBJECT_PROFILE": ObjectProfile, "CAMERA": Camera, "CALIBRATION": Camera, "NOTIFICATION_POLICY": NotificationPolicy}[target_type]
         if not db.scalar(select(model.id).where(model.id == target_id, model.site_id == site_id)):
             raise HTTPException(status_code=404, detail="바꿀 대상을 찾을 수 없습니다.")
     for key, value in payload.items():
         if isinstance(value, (int, float)) and value < 0:
             raise HTTPException(status_code=422, detail=f"{key}은(는) 0보다 작을 수 없습니다.")
-    required = {"ASSIGNMENT": ("assignments",), "SCHEDULE": ("schedules",)}.get(target_type, ())
+    required = {"ASSIGNMENT": ("assignments",), "SCHEDULE": ("schedules",), "PLANNED_REPAIR": ("target", "substitute", "starts_at", "ends_at")}.get(target_type, ())
     if not target_id:
         required = {"ZONE": ("camera_id", "name", "polygon_json"), "OBJECT_PROFILE": ("zone_id", "label"), "CAMERA": ("facility_name", "line_name", "name")}[target_type]
     if missing := [k for k in required if not payload.get(k)]:
         raise HTTPException(status_code=422, detail=f"필요한 값이 없습니다: {', '.join(missing)}")
     if not _well_formed(target_type, payload):
         raise HTTPException(status_code=422, detail="담당자, 운영 시간 또는 규칙의 형식이 올바르지 않습니다.")
+    if target_type == "PLANNED_REPAIR":
+        repair_period(payload)
     if target_type == "ZONE" and payload.get("polygon_json"):
         try:
             validate_polygon(payload["polygon_json"])
@@ -268,6 +272,23 @@ def _validate_payload(db: Session, site_id: str, target_type: str, target_id: st
     if target_type == "OBJECT_PROFILE":
         zone_id = payload.get("zone_id") or db.scalar(select(ObjectProfile.zone_id).where(ObjectProfile.id == target_id))
         check_quantity(db, zone_id, {"model_class_name": "cardboard_box", **before, **payload}, object_id=target_id)
+
+
+def repair_period(payload: dict[str, Any]) -> tuple[dt.datetime, dt.datetime]:
+    """중요 구역의 '고장 수리 중' 시작과 종료 (A5). 상신할 때와 승인할 때 모두 본다."""
+    days = get_settings().repair_max_days
+    try:
+        starts, ends = (dt.datetime.fromisoformat(payload[k]).astimezone(dt.timezone.utc) for k in ("starts_at", "ends_at"))
+        ok = all(isinstance(payload[k], str) and 0 < len(payload[k].strip()) <= 120 for k in ("target", "substitute"))
+    except (KeyError, TypeError, ValueError):
+        ok = False
+    if not ok:
+        raise HTTPException(status_code=422, detail="수리할 물건, 대신 둔 물건, 시작과 종료 시각을 모두 적어야 합니다.")
+    if ends <= starts or ends <= utcnow():
+        raise HTTPException(status_code=422, detail="종료 시각은 시작 시각과 지금보다 뒤여야 합니다.")
+    if ends - starts > dt.timedelta(days=days):
+        raise HTTPException(status_code=422, detail=f"고장 수리 중은 한 번에 최대 {days}일까지 입력할 수 있습니다.")
+    return starts, ends
 
 
 def is_counted_payload(values: dict[str, Any]) -> bool:
@@ -751,6 +772,12 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
     if tt == "ASSIGNMENT":
         _set_assignments(db, req.site_id, req.target_id, payload["assignments"])
         return "ASSIGNMENT", req.target_id
+
+    if tt == "PLANNED_REPAIR":
+        starts, ends = repair_period(payload)
+        # 결재를 기다리는 동안은 알림이 나갔다. 승인한 때부터 멈춘다
+        db.add(PlannedUse(site_id=req.site_id, zone_id=req.target_id, kind="UNDER_REPAIR", target=payload["target"].strip(), substitute=payload["substitute"].strip(), starts_at=max(starts, utcnow()), ends_at=ends, created_by=req.requester_id))
+        return "PLANNED_REPAIR", req.target_id
 
     if tt == "SCHEDULE":
         for old in db.scalars(select(ZoneSchedule).where(ZoneSchedule.zone_id == req.target_id, ZoneSchedule.site_id == req.site_id)):

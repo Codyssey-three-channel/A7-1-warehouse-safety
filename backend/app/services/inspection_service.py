@@ -7,6 +7,7 @@ import hashlib
 import io
 import logging
 from collections.abc import Iterable
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -48,6 +49,7 @@ from app.services.alert_confirm import (
     OPEN_STATUSES,
     RuleContext,
     get_streak,
+    is_important_zone,
     is_late,
     needs_real_detection,
     observe,
@@ -223,19 +225,37 @@ def camera_interval_sec(db: Session, camera: Camera) -> int:
     return max(1, sec or 30)
 
 
-def planned_kinds(db: Session, site_id: str, at: dt.datetime) -> dict[str, str]:
-    """지금 미리 입력한 시간인 구역 -> IN_USE 또는 UNDER_REPAIR. 겹치면 수리 중을 보인다."""
-    rows = db.execute(
-        select(PlannedUse.zone_id, PlannedUse.kind).join(Zone, Zone.id == PlannedUse.zone_id).where(
-            PlannedUse.site_id == site_id, Zone.is_priority_safety.is_(False),
-            PlannedUse.cancelled_at.is_(None), PlannedUse.starts_at <= at, PlannedUse.ends_at > at,
-        ).order_by(PlannedUse.kind)
+@dataclass(frozen=True)
+class PlannedTime:
+    """미리 입력한 시간 하나. 취소했으면 취소한 때 끝난 것으로 본다."""
+
+    zone_id: str
+    kind: str
+    approved: bool
+    starts_at: dt.datetime
+    ends_at: dt.datetime
+
+    def quiets(self, *, important: bool, absence: bool) -> bool:
+        """알리지 않는가 (A5). 중요 구역은 결재받은 수리일 때 물건이 없거나 부족한 것만 멈춘다. 막힘 같은 것은 계속 알린다."""
+        return self.approved and absence if important else True
+
+
+def planned_times(db: Session, site_id: str, start: dt.datetime, end: dt.datetime) -> list[PlannedTime]:
+    """start와 end 사이에 걸친 것. 결재 없이 넣은 뒤 중요 구역으로 바뀐 것은 뺀다. 겹치면 결재받은 것, 수리 중이 뒤에 온다."""
+    rows = db.scalars(
+        select(PlannedUse).join(Zone, Zone.id == PlannedUse.zone_id)
+        .where(PlannedUse.site_id == site_id, PlannedUse.starts_at <= end, PlannedUse.ends_at > start, or_(Zone.is_priority_safety.is_(False), PlannedUse.substitute != ""))
+        .order_by(PlannedUse.substitute != "", PlannedUse.kind)
     )
-    return {zone_id: kind for zone_id, kind in rows}
+    times = [
+        PlannedTime(p.zone_id, p.kind, bool(p.substitute), ensure_utc(p.starts_at), min(ensure_utc(p.ends_at), ensure_utc(p.cancelled_at or p.ends_at)))
+        for p in rows
+    ]
+    return [t for t in times if t.ends_at > max(t.starts_at, start)]
 
 
-def has_planned_use(db: Session, zone: Zone, at: dt.datetime) -> bool:
-    return zone.id in planned_kinds(db, zone.site_id, at)
+def planned_now(db: Session, site_id: str, at: dt.datetime) -> dict[str, PlannedTime]:
+    return {t.zone_id: t for t in planned_times(db, site_id, at, at)}
 
 
 def notification_policy(db: Session, event: Event) -> NotificationPolicy | None:
@@ -452,9 +472,13 @@ def ingest_frame_and_evaluate(
         for rule in db.scalars(select(ZoneRule).where(ZoneRule.zone_id == zone.id, ZoneRule.is_active.is_(True))).all():
             contexts.append(RuleContext.build(zone, rule, objects, interval_sec))
 
-    def may_alert(ctx: RuleContext) -> bool:
-        """일반 구역은 작업 시간 밖이거나 미리 입력한 사용 시간이면 기록만 한다 (Q21, A5)."""
-        return ctx.priority or (is_alert_enabled_for_zone(db, ctx.zone, cap_utc) and not has_planned_use(db, ctx.zone, cap_utc))
+    planned = planned_now(db, site_id, cap_utc)
+
+    def may_alert(ctx: RuleContext, absence: bool = False) -> bool:
+        """일반 구역은 작업 시간 밖이거나 미리 입력한 시간이면 기록만 한다. 중요 구역은 결재받은 수리 중에만 빈 것을 알리지 않는다 (Q21, A5)."""
+        if ctx.zone.id in planned and planned[ctx.zone.id].quiets(important=ctx.priority, absence=absence):
+            return False
+        return ctx.priority or is_alert_enabled_for_zone(db, ctx.zone, cap_utc)
 
     simulated = hint_detections is not None or recheck_detections is not None or force_ambiguous or recheck_fail
     gate, gate_ref = GateDecision(False, None, "OFF"), None
@@ -650,7 +674,7 @@ def ingest_frame_and_evaluate(
                 continue
             if was_clear:
                 first_detection = True
-            if not may_alert(ctx) or (observed == AMBIGUOUS and not ctx.priority):
+            if not may_alert(ctx, verdict == "ABSENCE_CANDIDATE") or (observed == AMBIGUOUS and not ctx.priority):
                 continue
 
             if confirmed != observed:
@@ -986,6 +1010,29 @@ def _handle_resolved_observation(
     return bool(open_evs)
 
 
+PLANNED = "PLANNED"  # 보고서에서 미리 입력한 시간의 점검
+
+
+def _report_verdict(insp: Inspection, zone_id: str | None, planned: dict[str, list[PlannedTime]], important: set[str]) -> str:
+    """보고서에 셀 판정. 미리 입력한 시간의 구역은 빼고, 남는 구역이 없으면 PLANNED다 (A5, A8). 볼 수 없던 것은 그대로 점검 불가다."""
+    by_zone = insp.zone_verdicts_json or {}
+    if zone_id:
+        by_zone = {zone_id: by_zone.get(zone_id, insp.inspection_verdict)}
+    at = ensure_utc(insp.captured_at)
+
+    def is_planned(zid: str, verdict: str) -> bool:
+        return verdict not in ("INSPECTION_UNAVAILABLE", "UNVERIFIABLE") and any(
+            t.starts_at <= at < t.ends_at and t.quiets(important=zid in important, absence=verdict == "ABSENCE_CANDIDATE") for t in planned.get(zid, ())
+        )
+
+    left = {z: v for z, v in by_zone.items() if not is_planned(z, v)}
+    if zone_id:
+        return left.get(zone_id, PLANNED)
+    if len(left) == len(by_zone):
+        return insp.inspection_verdict
+    return max(left.values(), key=lambda v: _VERDICT_RANK.get(v, 1), default=PLANNED)
+
+
 def compute_report_summary(
     db: Session,
     *,
@@ -1027,14 +1074,17 @@ def compute_report_summary(
 
     if zone_id:  # 한 사진에 여러 구역이 있어 이 구역의 판정만 센다. 끊긴 사진은 카메라 전체가 점검 불가다
         insps = [i for i in insps if i.zone_verdicts_json is None or zone_id in i.zone_verdicts_json]
-        verdicts = [(i.zone_verdicts_json or {}).get(zone_id, i.inspection_verdict) for i in insps]
-    else:
-        verdicts = [i.inspection_verdict for i in insps]
+    planned: dict[str, list[PlannedTime]] = {}
+    for t in planned_times(db, site_id, start_dt, end_dt):
+        planned.setdefault(t.zone_id, []).append(t)
+    important = {zid for zid in planned if is_important_zone(db, db.get(Zone, zid))}
+    verdicts = [_report_verdict(i, zone_id, planned, important) for i in insps]
     total_insp = len(insps)
     unavailable_cnt = sum(1 for v in verdicts if v in ("INSPECTION_UNAVAILABLE", "UNVERIFIABLE"))
     boundary_cnt = verdicts.count("BOUNDARY")
     normal_cnt = verdicts.count("NORMAL")
-    denom = total_insp - unavailable_cnt - boundary_cnt
+    planned_cnt = verdicts.count(PLANNED)
+    denom = total_insp - unavailable_cnt - boundary_cnt - planned_cnt
     normal_rate = round((normal_cnt / denom) * 100.0, 2) if denom > 0 else None
 
     provisional_cnt = sum(1 for e in evs if e.is_provisional_alert and e.action_status not in ("RESOLVED", "FALSE_POSITIVE"))
@@ -1079,6 +1129,7 @@ def compute_report_summary(
         "normal_count": normal_cnt,
         "unavailable_count": unavailable_cnt,
         "boundary_count": boundary_cnt,
+        "planned_count": planned_cnt,
         "normal_rate_pct": normal_rate,  # denom == 0 -> None (UI 표시: N/A)
         "total_events": len(evs),
         "provisional_alerts": provisional_cnt,

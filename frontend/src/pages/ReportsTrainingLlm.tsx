@@ -131,7 +131,7 @@ export function ReportsPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold text-slate-900">보고서 (SCR-08 · F-10)</h1>
-          <p className="text-xs text-slate-500">정상률 = 정상 / (총점검 - 점검불가 - 걸침) · 연간 = 달력연도(1~12월, Q31)</p>
+          <p className="text-xs text-slate-500">정상률 = 정상 / (총점검 - 점검불가 - 걸침 - 사용·수리 중) · 연간 = 달력연도(1~12월, Q31)</p>
         </div>
         <div className="no-print flex flex-wrap gap-2 text-xs">
           <select className="rounded border border-slate-300 bg-white px-2.5 py-1.5" value={gran} onChange={(e) => setGran(e.target.value as any)}>
@@ -172,6 +172,7 @@ export function ReportsPage() {
               { k: '정상률 (%)', v: data.normal_rate_pct !== null ? `${data.normal_rate_pct}%` : 'N/A' },
               { k: '걸침 (위반 제외)', v: data.boundary_count },
               { k: '점검 불가 (정상 제외)', v: data.unavailable_count },
+              { k: '사용·수리 중 (정상률 제외)', v: data.planned_count },
               { k: '확정 위반 / 잠정', v: `${data.confirmed_violations} / ${data.provisional_alerts}` },
               { k: '총 이벤트', v: data.total_events },
               { k: '종결 건수', v: data.closed_events },

@@ -87,6 +87,9 @@ export default function Layout() {
           } else if (parsed.type === 'event.reminded') {
             setToast(`[다시 알림] ${parsed.data?.title || '처리되지 않은 알림'}`);
             setTimeout(() => setToast(null), 5000);
+          } else if (parsed.type === 'digest.daily') {
+            setToast(`처리되지 않은 알림이 ${parsed.data?.count}건 있습니다`);
+            setTimeout(() => setToast(null), 5000);
           } else if (parsed.type === 'glossary.missing') {
             setToast(`사전에 없는 말: ${parsed.data?.terms?.join(', ')}. 질문 조회 화면에서 뜻을 추가해 주세요`);
             setTimeout(() => setToast(null), 5000);

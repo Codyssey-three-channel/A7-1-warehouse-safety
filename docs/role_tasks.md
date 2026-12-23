@@ -103,7 +103,7 @@
 | A10 | 판정기를 바꿔 끼우는 틀, 기준 사진 비교 | `backend/app/services/zone_inspector.py` |
 | B4 | 중요 구역을 볼 수 없으면 "확인 필요" | `backend/app/services/unseen.py` |
 | B7 | 최소·최대·정해진 수량, 물건마다 따로 셈 | `backend/app/services/geometry.py`, `backend/app/services/zone_inspector.py` |
-| B9 | "우선 확인"은 5분마다 계속, 나머지는 30분마다 3회까지. 3회 뒤 상급자 | `backend/app/services/reminders.py` |
+| B9 | "우선 확인"은 5분마다 계속, 나머지는 30분마다 3회까지. 3회 뒤 상급자, 그 뒤 30분마다(임시). 확인 뒤 1시간 조치가 없으면 다시 알림(임시) | `backend/app/services/reminders.py` |
 | C4 | 지정석의 다른 종류 물건 | `backend/app/services/zone_inspector.py` |
 
 ## 5. 셋이 이어지는 곳
