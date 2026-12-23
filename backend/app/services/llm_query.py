@@ -12,9 +12,10 @@ import datetime as dt
 import re
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import DateTime, bindparam, text
 from sqlalchemy.orm import Session
 
+from app.services.date_range import Period
 from app.services.glossary import OBJECT_NAMES
 
 ALLOWED_TABLES: dict[str, dict[str, Any]] = {
@@ -22,6 +23,7 @@ ALLOWED_TABLES: dict[str, dict[str, Any]] = {
         "view": "v_llm_events",
         "select_cols": ("id", "title", "alert_level", "inspection_verdict", "action_status", "occurrence_count", "opened_at"),
         "filters": {"alert_level", "action_status", "inspection_verdict", "absence_subtype", "zone_id", "object_class"},
+        "time": ("opened_at", "알림이 생긴 시각 기준"),
     },
     "zones": {
         "view": "v_llm_zones",
@@ -32,6 +34,7 @@ ALLOWED_TABLES: dict[str, dict[str, Any]] = {
         "view": "v_llm_inspections",
         "select_cols": ("id", "camera_id", "is_available", "observation_status", "inspection_verdict", "error_code", "captured_at"),
         "filters": {"is_available", "observation_status", "inspection_verdict", "camera_id"},
+        "time": ("captured_at", "사진을 찍은 시각 기준"),
     },
 }
 
@@ -112,7 +115,18 @@ def _iso_or_none(value: Any) -> str | None:
     return str(value)
 
 
-def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict[str, Any]) -> dict[str, Any]:
+def _without_date_excuse(summary: str, words: str) -> str:
+    """LLM이 적은 "지난주 조건은 적용하지 못함"을 지운다. 날짜는 서버가 거른다. 날짜 말고 다른 조건도 적은 문장은 남긴다."""
+    date = "|".join(re.escape(w) for w in sorted(words.split(), key=len, reverse=True))
+    kept = []
+    for part in re.split(r"(?<=[.)])\s*|(?=\()", summary):
+        rest = re.sub(rf"{date + '|' if date else ''}날짜|기간|이후|이전|부터|까지|동안|조건[은을]?|적용하지 (?:못함|못했습니다|않음)|[\s.,()~]", "", part)
+        if rest or "적용하지" not in part:
+            kept.append(part)
+    return " ".join(p.strip() for p in kept if p.strip())
+
+
+def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict[str, Any], period: Period | None = None) -> dict[str, Any]:
     low_prompt = prompt.lower()
     if any(kw in low_prompt for kw in FORBIDDEN_KEYWORDS):
         return {
@@ -167,7 +181,26 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
     limit = max(1, min(100, int(plan.get("limit", 50))))
     params["limit"] = limit
 
-    sql = text(f"SELECT {select_cols} FROM {view_name} WHERE {' AND '.join(where_clauses)} LIMIT :limit")
+    period = period or Period()
+    summary = _without_date_excuse(str(plan.get("summary_ko") or ""), period.words)
+    not_applied, applied_period = list(period.not_applied), None
+    times = []
+    if period.found and "time" in spec:
+        column, basis = spec["time"]
+        for key, op, value in (("t_from", ">=", period.start), ("t_to", "<", period.end)):
+            if value:
+                where_clauses.append(f"{column} {op} :{key}")
+                params[key] = value.astimezone(dt.timezone.utc)
+                times.append(bindparam(key, type_=DateTime(timezone=True)))
+        applied_period = {"label": period.label(), "basis": basis}
+        summary += f" (기간 {period.label()}, {basis})"
+    elif period.found:
+        not_applied.append(period.words)
+    if not_applied:
+        summary += f" (날짜 조건은 적용하지 못함: {', '.join(not_applied)})"
+
+    order = f"{spec['time'][0]} DESC" if "time" in spec else "name"  # "최근 20건"이 정말 최근 것이 되게 한다
+    sql = text(f"SELECT {select_cols} FROM {view_name} WHERE {' AND '.join(where_clauses)} ORDER BY {order} LIMIT :limit").bindparams(*times)
     rows_raw = list(db.execute(sql, params).mappings().all())
 
     rows: list[dict[str, Any]] = []
@@ -215,8 +248,9 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
             "view": view_name,
             "site_id_enforced": site_id,
             "filters": sanitized_filters,
+            "period": applied_period,
             "limit": limit,
-            "summary_ko": plan.get("summary_ko", ""),
+            "summary_ko": summary.strip(),
         },
         "row_count": len(rows),
         "rows": rows,
