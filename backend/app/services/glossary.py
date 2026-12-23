@@ -35,7 +35,7 @@ OBJECT_NAMES: dict[str, tuple[str, ...]] = {
     "person": ("사람", "작업자"),
 }
 _DIM = 256
-# 날짜와 시간 표현은 사전에 넣을 말이 아니다. 조회 조건에 날짜가 없으므로 요약에 적용하지 못했다고 적는다
+# 날짜와 시간 표현은 사전에 넣을 말이 아니다. 기간은 date_range.py가 읽는다
 _DATE = re.compile(r"(오늘|어제|그제|그저께|금일|작일|최근|방금|이번|지난|저번|올해|작년|\d+(년|월|일|시|분|주|개월|시간))(주|달|월|해|년|\d+|일|동안|간|이내|전)*")
 
 
@@ -187,9 +187,11 @@ def _gap(db: Session, site_id: str, key: str) -> GlossaryGap | None:
     return db.scalar(select(GlossaryGap).where(GlossaryGap.site_id == site_id, GlossaryGap.term_key == key))
 
 
-def date_words(plan: dict) -> list[str]:
+def drop_date_words(plan: dict, words: str) -> None:
+    """날짜는 서버가 따로 읽는다. LLM이 모르는 말이라고 해도 사전을 묻지 않는다."""
     reported = plan.get("unknown_terms")
-    return [t for t in reported if isinstance(t, str) and _DATE.fullmatch(norm(t))] if isinstance(reported, list) else []
+    if isinstance(reported, list):
+        plan["unknown_terms"] = [t for t in reported if not (isinstance(t, str) and (norm(t) in norm(words) or _DATE.fullmatch(norm(t))))]
 
 
 def record_unknown(db: Session, site_id: str, question: str, reported: object) -> list[str]:

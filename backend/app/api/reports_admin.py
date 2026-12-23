@@ -38,6 +38,7 @@ from app.models import (
     ZoneRule,
 )
 from app.services.adapters import get_llm_adapter, get_storage_adapter
+from app.services.date_range import read_period
 from app.services.approval_service import create_and_submit_request, write_audit
 from app.services.inspection_service import PhotoUnavailable, blurred_event_photo, compute_report_summary, run_retention_sweep, save_asset
 from app.services.pdf_builder import find_korean_ttf
@@ -357,8 +358,9 @@ def llm_query(
     adapter = get_llm_adapter()
     external = get_settings().llm_backend.lower() == "api"
     embedder = glossary.get_embedder()
-    names = _names_to_hide(db, ctx.site_id) if external or embedder.backend == "api" else {}
-    aliases = Aliases(names)
+    names = _names_to_hide(db, ctx.site_id)
+    period = read_period(Aliases(names).hide(body.prompt))  # "12월 창고" 같은 이름을 날짜로 읽지 않는다
+    aliases = Aliases(names if external or embedder.backend == "api" else {})
     terms = glossary.find_terms(db, ctx.site_id, body.prompt, embedder, aliases.hide)
     try:
         plan, model_used = adapter.generate_query_plan(aliases.hide(body.prompt), [(aliases.hide(t.term), aliases.hide(t.meaning)) for t in terms])
@@ -366,14 +368,13 @@ def llm_query(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     plan = aliases.restore(plan)
     glossary.use_object_names(plan)
-    if dates := glossary.date_words(plan):
-        plan["summary_ko"] = f"{plan.get('summary_ko', '')} (날짜 조건은 적용하지 못함: {', '.join(dates)})".strip()
+    glossary.drop_date_words(plan, period.words)
     unknown = [] if plan.get("reject") is True else glossary.record_unknown(db, ctx.site_id, body.prompt, plan.get("unknown_terms"))
     if unknown and not body.skip_unknown:
         result = {"valid": False, "error": f"사전에 없는 말이 있어 조회하지 않았습니다: {', '.join(unknown)}", "applied_plan": None, "rows": []}
         broker.publish(ctx.site_id, "glossary.missing", {"terms": unknown})
     else:
-        result = validate_and_execute_plan(ro_db, ctx.site_id, body.prompt, plan)
+        result = validate_and_execute_plan(ro_db, ctx.site_id, body.prompt, plan, period)
     result |= {"unknown_terms": unknown, "used_terms": [t.term for t in terms if glossary.norm(t.term) in glossary.norm(body.prompt)]}
     draft = LLMDraft(
         site_id=ctx.site_id,

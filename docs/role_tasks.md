@@ -77,7 +77,7 @@
 |---|---|---|
 | A1, A4 | 연속 N회 뒤 알림. 중요 구역은 2회 | `backend/app/services/alert_confirm.py` |
 | A8 | 일·주·월·년 보고서, 구역별 집계, 미결 표시. 공식본의 PDF와 결재 부분은 giyeop이 돕는다 | `backend/app/api/reports_admin.py`, `backend/app/services/pdf_builder.py` |
-| C1 | 읽기 전용 조회, 자기 사업장만, 이름을 별칭으로 바꿔 전송. 가짜 서버로 시험했다 | `backend/app/services/llm_query.py`, `backend/app/services/adapters.py` |
+| C1 | 읽기 전용 조회, 자기 사업장만, 날짜로 거르기, 이름을 별칭으로 바꿔 전송. 가짜 서버로 시험했다 | `backend/app/services/llm_query.py`, `backend/app/services/date_range.py`, `backend/app/services/adapters.py` |
 
 ## 4. cheol 작성자
 
