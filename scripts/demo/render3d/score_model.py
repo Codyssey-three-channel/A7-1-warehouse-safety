@@ -64,11 +64,14 @@ def main() -> int:
         spec, dark = zone_spec(truth), truth["key"].startswith("uc07")
         first: list[bytes] = []
         inspectors = {"detector": DetectorInspector(detector, conf), "reference": ReferenceInspector(detector, conf, lambda: first[0])}
+        blind_at = [e["at_sec"] for e in truth["events"][-2:]] if truth["key"].startswith("uc07-1") else [truth["events"][-1]["at_sec"], truth["seconds"]]
+        blind_from, blind_to = blind_at
         row = {"key": truth["key"], "frames": 0, "detector": 0, "reference": 0, "detail": []}
         for t, photo in frames(f, truth["seconds"]):
             first.append(photo)
             real = truth["objects_every_sec"][t]["objects"]
-            want = label(judge([{**o, "confidence": 1.0, "mask_polygon": None} for o in real], spec))
+            blind = dark and blind_from <= t < blind_to
+            want = "점검 불가" if blind else label(judge([{**o, "confidence": 1.0, "mask_polygon": None} for o in real], spec))
             got = {}
             for name, ins in inspectors.items():
                 try:
@@ -84,7 +87,7 @@ def main() -> int:
                             c[1] += 1
                 except CannotInspect as e:
                     got[name] = f"점검 불가({e.code})"
-                row[name] += got[name] == want
+                row[name] += got[name].startswith("점검 불가(") if blind else got[name] == want
             row["frames"] += 1
             row["detail"].append({"at_sec": t, "truth": want, **got})
         rows.append(row)

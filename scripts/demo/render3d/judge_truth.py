@@ -51,7 +51,7 @@ def catalog_entry(truth: dict) -> dict:
     qty, target = rule.pop("expected_qty", None), rule["target_classes_json"][0]
     code = key.split("_")[0]
     entry = {
-        "channel": code, "camera_id": f"virtual-video-{code}", "camera": f"3D {code.upper()} · {truth['title']}", "video": f"{key}.mp4",
+        "channel": code, "camera_id": f"virtual-video-{code}", "camera": f"3D {code.upper()} · {truth['title']}", "video": f"{key}.mp4", "reference": f"{truth['camera']}_{truth['light']}.jpg",
         "zone": ZONE_NAMES[truth["zone"]], "description": f"{truth['scenario']}. 기대: {truth['expect']}",
         "polygon": [[round(v) for v in p] for p in truth["zone_polygon"]], "zone_size_cm": truth["zone_size_cm"],
         "priority": truth["zone"] in ("exit", "extinguisher"), "rule": {"name": ZONE_NAMES[truth["zone"]], **rule},

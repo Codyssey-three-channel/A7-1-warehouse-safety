@@ -245,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
                 if not args.nvr_only:
                     counts = {ch: outbox_counts(db) for ch, db in outboxes.items()}
                     line = "  ".join(f"{ch} 보냄 {sent}장" + (f" (대기 {wait})" if wait > 1 else "") for ch, (sent, wait) in counts.items())
-                    hint = f"  ← 서버가 받지 않습니다. 서버 창의 401(토큰)·404({"DEMO_VIRTUAL_VIDEOS" if videos else "DEMO_VIRTUAL_CCTV"})를 확인하세요" if all(w > 2 for _, w in counts.values()) else ""
+                    hint = f"  ← 서버가 받지 않습니다. 서버 창의 401(토큰)·404({'DEMO_VIRTUAL_VIDEOS' if videos else 'DEMO_VIRTUAL_CCTV'})를 확인하세요" if all(w > 2 for _, w in counts.values()) else ""
                     print(line + hint, flush=True)
         except KeyboardInterrupt:
             print("\n끝냅니다.")

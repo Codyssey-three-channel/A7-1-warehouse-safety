@@ -14,9 +14,11 @@ from sqlalchemy.orm import Session
 from app.models import Assignment, Camera, CameraCalibration, Facility, Line, ObjectProfile, Site, User, UserRole, Zone, ZoneRule
 from app.services.adapters import get_detector_adapter
 from app.services.geometry import compute_homography
+from app.services.inspection_service import save_asset
 
 SCENES = json.loads((Path(__file__).parents[1] / "virtual_cctv.json").read_text(encoding="utf-8"))
 VIDEO_SCENES = json.loads((Path(__file__).parents[1] / "virtual_videos.json").read_text(encoding="utf-8"))
+REFERENCES = Path(__file__).parents[1] / "virtual_refs"
 CHECK_INTERVAL_SEC = 10
 
 
@@ -50,8 +52,11 @@ def _ensure_scenes(db: Session, site: Site, scenes: list[dict], facility: str, l
         for role in ("ZONE_ASSIGNEE", "SAFETY_OFFICER")
     }
     for s in scenes:
-        db.add(Camera(id=s["camera_id"], site_id=site.id, line_id=line.id, name=s["camera"], input_type="MOCK_RTSP", channel=s["channel"]))
+        cam = Camera(id=s["camera_id"], site_id=site.id, line_id=line.id, name=s["camera"], input_type="MOCK_RTSP", channel=s["channel"])
+        db.add(cam)
         db.flush()
+        if name := s.get("reference"):  # 정돈된 처음 화면. ZONE_INSPECTOR=reference일 때 쓴다
+            cam.ref_asset_id = save_asset(db, site_id=site.id, kind="REF", data=(REFERENCES / name).read_bytes(), ext="jpg", mime_type="image/jpeg").id
         if size := s.get("zone_size_cm"):  # 바닥 크기를 아는 장면은 cm로 잰다
             matrix, error = compute_homography(s["polygon"], size["width_cm"], size["height_cm"])
             db.add(CameraCalibration(

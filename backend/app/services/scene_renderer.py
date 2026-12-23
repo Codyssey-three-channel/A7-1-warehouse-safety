@@ -11,9 +11,13 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
+from app.services.pdf_builder import find_korean_ttf
+
 
 def _font(size: int = 16) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
     for candidate in (
+        str(find_korean_ttf() or ""),  # 구역 이름이 한글이다
+        "/System/Library/Fonts/AppleSDGothicNeo.ttc",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ):
