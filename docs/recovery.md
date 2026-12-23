@@ -38,7 +38,7 @@ npm.cmd --prefix frontend run build
 & $py -X utf8 scripts/bench/eval_llm_json.py --validate-only
 ```
 
-Ollama 0.40.24와 qwen3:4b의 실제 평가 결과는 확보하지 못했다. 로컬 Ollama를 설치하고 모델을 준비한 다음 아래 명령으로 평가한다. 모의 평가를 모델 정확도로 기록하지 않는다.
+복구 당시에는 Ollama와 qwen3:4b의 실제 평가 결과가 없었다. 2026-12-23에 잰 결과는 [LLM 연결 5절](llm_connection.md#5-확인한-것)에 있다. 로컬 Ollama를 설치하고 모델을 준비한 다음 아래 명령으로 평가한다. 모의 평가를 모델 정확도로 기록하지 않는다.
 
 ```powershell
 ollama pull qwen3:4b

@@ -149,7 +149,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 </tr>
 </table>
 
-> **아직 미실측(외부 GPU·현장 장비 필요):** CV 모델의 현장 정확도(직접 찍은 평가 사진), 말통·나무상자 탐지(학습 사진 없음), `qwen3:4b` vs `gemma3:4b` 실기 Ollama 정확도·지연(`p90`), 실 RTSP 72시간 소크 테스트. → [외부 실행 런북](docs/external_execution_runbook.md)
+> **아직 미실측(외부 GPU·현장 장비 필요):** CV 모델의 현장 정확도(직접 찍은 평가 사진), 말통·나무상자 탐지(학습 사진 없음), `gemma3:4b`의 정확도와 GPU에서의 로컬 LLM 속도, 실 RTSP 72시간 소크 테스트. → [외부 실행 런북](docs/external_execution_runbook.md)
 
 <br>
 
@@ -165,6 +165,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 | 구역 판정 · 변화 감지 평가 도구 | `.venv/bin/python -m unittest scripts/bench/test_eval_zone_judgment.py scripts/bench/test_q40_manifest.py -v` | **12 passed** · [합성 장면 측정값](docs/change_gate_and_zone_accuracy.md) |
 | LLM Mock 기준선 | `PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode mock` | parse `1.0` · block `1.0` · table `0.90` · filter `0.16` |
 | 실제 GPT로 질문 100개 | `… eval_llm_json.py --mode service` | 조회 46/50, 거절 50/50. [점수를 읽는 법과 한계](docs/llm_connection.md#5-확인한-것) |
+| 로컬 `qwen3:4b`로 질문 100개 | 위와 같음 | 조회 14/50, 거절 29/50. 지금은 GPT를 대신할 수 없다 |
 | 운영 구성 전체 (Docker) | [학습 결과 5절](docs/training_results_2026-12-23.md#5-모델-넣는-법) → [런북 Step 7](docs/external_execution_runbook.md) | 2026-12-23에 한 번 띄워 등록·결재·실제 모델 판정·알림·보고서 PDF·백업·복구·모의 RTSP 끊김까지 확인 |
 | 가상 NVR 시연 도구 | `.venv/bin/python -m unittest scripts/demo/test_virtual_nvr.py -v` | **7 passed** · 실행 방법: [평가 사진](docs/virtual_cctv.md), [3D 평가 영상](docs/eval_videos_3d.md) |
 | 시크릿 스캔 (CI) | `gitleaks v8.30.1` (`--redact`, SHA-256 검증) | **pass** |
