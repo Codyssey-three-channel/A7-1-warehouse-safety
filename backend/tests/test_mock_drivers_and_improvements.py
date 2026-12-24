@@ -301,11 +301,9 @@ def test_ollama_strict_schema_no_think_and_reject_guard(
     req_q = captured[0]
     assert req_q["model"] == "qwen3:4b"
     assert req_q["think"] is False
-    assert req_q["format"] == adapters.LOCAL_QUERY_PLAN_JSON_SCHEMA
-    for branch in req_q["format"]["anyOf"]:  # 표마다 그 표의 조건만 고를 수 있다
-        table = branch["properties"]["table"]["enum"][0]
-        assert set(branch["properties"]["filters"]["properties"]) == (llm_query.ALLOWED_TABLES[table]["filters"] if table else set())
-    assert {b["properties"]["table"]["enum"][0] for b in req_q["format"]["anyOf"]} == {*llm_query.ALLOWED_TABLES, ""}
+    assert req_q["format"] == adapters.QUERY_PLAN_JSON_SCHEMA
+    assert isinstance(req_q["format"], dict)
+    assert set(llm_query.ALLOWED_TABLES).issubset(set(req_q["format"]["properties"]["table"]["enum"]))
     assert req_q["options"]["temperature"] == 0.0
     assert req_q["options"]["num_ctx"] == 4096
 

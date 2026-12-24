@@ -649,17 +649,6 @@ QUERY_PLAN_JSON_SCHEMA: dict[str, Any] = {
     "required": ["reject", "table", "filters", "limit", "summary_ko", "unknown_terms"],
 }
 
-def _plan_schema_for(table: str) -> dict[str, Any]:
-    """그 표에서 쓸 수 있는 조건만 고를 수 있는 형식. table이 빈 문자열이면 거절이다."""
-    props = QUERY_PLAN_JSON_SCHEMA["properties"]
-    allowed = ALLOWED_TABLES[table]["filters"] if table else ()
-    filters = {**props["filters"], "properties": {k: v for k, v in props["filters"]["properties"].items() if k in allowed}}
-    return {**QUERY_PLAN_JSON_SCHEMA, "properties": {**props, "reject": {"type": "boolean", "enum": [not table]}, "table": {"type": "string", "enum": [table]}, "filters": filters}}
-
-
-# 작은 로컬 모델은 다른 표의 조건을 자주 섞는다. 고를 수 없게 표마다 형식을 나눈다
-LOCAL_QUERY_PLAN_JSON_SCHEMA: dict[str, Any] = {"anyOf": [_plan_schema_for(t) for t in (*ALLOWED_TABLES, "")]}
-
 # approval_service.py (_apply_approved_domain_change) 허용 ZoneRule 7개 필드와 100% 정합
 CONFIG_DRAFT_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -919,7 +908,7 @@ class LocalLLMAdapter:
                 try:
                     body = self._call_ollama(
                         f"{system_msg}\nUser: {prompt}",
-                        response_schema=LOCAL_QUERY_PLAN_JSON_SCHEMA,
+                        response_schema=QUERY_PLAN_JSON_SCHEMA,
                     )
                     plan = json.loads(body.get("response", "{}"))
                     if isinstance(plan, dict) and plan.get("reject") is True:
