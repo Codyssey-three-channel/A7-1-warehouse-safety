@@ -384,6 +384,7 @@ def llm_query(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     plan = aliases.restore(plan)
     glossary.use_object_names(plan)
+    glossary.split_other_objects(plan, body.prompt, [t.term for t in terms])
     glossary.drop_date_words(plan, period.words)
     unknown = [] if plan.get("reject") is True else glossary.record_unknown(db, ctx.site_id, body.prompt, plan.get("unknown_terms"))
     if unknown and not body.skip_unknown:

@@ -94,12 +94,13 @@ RF-DETR도 같은 사진으로 학습해 비교한다. 순서는 [YOLO26s와 RF-
 |---|---|---|
 | 말통 | 창고 사진 0장, 공개 사진 16장 | **여전히 모자란다.** Roboflow `jerrycans`([받는 법](kaggle_training_guide.md))와 직접 찍은 학습용 사진 |
 | 소화기 | 촬영분 하나, 공개 사진 66장 | 우리 창고와 비슷한 곳에서 직접 찍은 학습용 사진 |
-| 나무상자 | 창고 사진 0장, 공개 사진 32장 | 점검하기로 정했다. 직접 찍은 학습용 사진을 더한다([이슈 49](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/49)). 나무 팔레트는 다른 물건이라 쓰지 않는다 |
+| 나무상자 | 창고 사진 0장, 공개 사진 68장 | 점검하기로 정했다. 직접 찍은 학습용 사진을 더한다([이슈 49](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/49)) |
+| 나무 팔레트 | 공개 사진 35장 | 찾을 물건이 아니다. **나무상자로 잘못 보지 않게** 가르치는 데만 쓴다 |
 | 손수레 | 촬영분 12개 | 놓치는 비율이 15%로 가장 높다. 4-2로 사진을 되살린 뒤 다시 본다 |
 
 학습용으로 찍은 사진은 평가 사진(Q40)과 **장소와 날짜를 다르게** 한다.
 
-**공개 사진 114장을 모아 두었다(2026-12-24).** 비공개 저장소 [`A7-1-models`](https://github.com/Codyssey-three-channel/A7-1-models/tree/main/photos-2026-12-24)의 `photos-2026-12-24` 폴더에 라벨, 출처, 이용 조건(CC BY 2.0, CC BY-SA 2.0)과 함께 있다. 라벨은 AI가 그리고 고쳤고 사람은 아직 확인하지 않았다. 다음 학습에 넣는 순서는 이렇다.
+**공개 사진 183장을 모아 두었다(2026-12-24).** 비공개 저장소 `A7-1-models`의 [`photos-2026-12-24`](https://github.com/Codyssey-three-channel/A7-1-models/tree/main/photos-2026-12-24)(114장)와 [`photos-pallet-crate-2026-12-24`](https://github.com/Codyssey-three-channel/A7-1-models/tree/main/photos-pallet-crate-2026-12-24)(69장) 폴더에 라벨, 출처, 이용 조건(CC BY 2.0, CC BY-SA 2.0)과 함께 있다. 라벨은 AI가 그리고 고쳤고 사람은 아직 확인하지 않았다. 다음 학습에 넣는 순서는 이렇다.
 
 1. 4-2의 `clip_split.py`로 장소를 나눈 목록을 만든다.
 2. 사진 저장소를 받는다.
@@ -111,10 +112,19 @@ RF-DETR도 같은 사진으로 학습해 비교한다. 순서는 [YOLO26s와 RF-
 3. 목록에 공개 사진을 더한다. 사진이 적어서 한 바퀴에 10번씩 보여 준다(`--repeat`).
 
    ```powershell
-   python scripts/dataset/add_open_photos.py --base "<1의 새 폴더>" --photos "<A7-1-models 폴더>/photos-2026-12-24" --output "<또 다른 새 폴더>"
+   python scripts/dataset/add_open_photos.py --base "<1의 새 폴더>" --photos "<A7-1-models 폴더>/photos-2026-12-24" "<A7-1-models 폴더>/photos-pallet-crate-2026-12-24" --output "<또 다른 새 폴더>"
    ```
 
-4. 새 폴더의 `dataset.yaml`로 학습한다. 창고 검증 사진은 그대로라서 지금 모델과 점수를 견줄 수 있다. 말통, 소화기, 나무상자는 `open_val.yaml`(26장)로 따로 잰다. 장수가 적으니 참고로만 본다.
+4. 새 폴더의 `dataset.yaml`로 학습한다. 창고 검증 사진은 그대로라서 지금 모델과 점수를 견줄 수 있다. 말통, 소화기, 나무상자는 `open_val.yaml`(43장)로 따로 잰다. 장수가 적으니 참고로만 본다.
+5. 팔레트와 나무상자를 헷갈리는지 잰다. 통과하지 못하면 그 모델을 쓰지 않는다.
+
+   ```powershell
+   python scripts/training/check_pallet_confusion.py --weights "<새 모델>.pt" --photos "<A7-1-models 폴더>/photos-2026-12-24" "<A7-1-models 폴더>/photos-pallet-crate-2026-12-24"
+   ```
+
+**팔레트는 모델의 새 물건으로 넣지 않는다.** 지금 창고 학습 사진에는 팔레트가 표시돼 있지 않다. 새 물건으로 넣으면 창고 사진은 "팔레트가 없다", 공개 사진은 "있다"고 서로 다르게 가르친다. 대신 팔레트 사진을 나무상자 라벨 없이 보여 준다. 팔레트 자리는 `pallets.jsonl`에 남겨 두어, 나중에 창고 사진에도 팔레트를 표시하면 새 물건으로 넣을 수 있다.
+
+통과 기준은 팔레트를 상자로 본 비율 5% 이하, 나무상자를 놓친 비율 30% 이하다. **임시값이다.** 검증용 팔레트가 16개뿐이라 하나만 틀려도 통과하지 못한다. 지금 모델(YOLO26s 67번째)은 팔레트 16개를 나무상자나 종이상자로 본 것이 0개지만, 나무상자를 배우지 않아 40개를 모두 놓친다. 그래서 구분할 줄 안다고 말할 수는 없고, 다시 학습한 뒤에 재야 한다.
 
 RF-DETR과 견주는 학습에는 넣지 않는다. 두 모델이 같은 자료로 배워야 하기 때문이다. 부엌이나 거리 사진이 많아 **우리 창고 사진을 대신하지 못한다.** 가르친 뒤 실제 카메라에서 다시 재기 전까지 "점검 불가"로 적는 기준은 그대로 둔다.
 

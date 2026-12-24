@@ -16,7 +16,7 @@ import math
 import re
 import urllib.request
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -36,6 +36,14 @@ OBJECT_NAMES: dict[str, tuple[str, ...]] = {
     "hand_cart": ("대차", "끌차", "핸드카트", "손수레", "구루마", "자키", "핸드 자키", "핸드 파렛트"),
     "person": ("사람", "작업자"),
 }
+# 이름이 비슷하지만 다른 물건 (2026-12-24 결정). 모델이 찾지 않으므로 왼쪽 물건의 개수로 답하면 안 된다
+OTHER_OBJECTS: dict[str, tuple[str, ...]] = {
+    "wood_crate": ("팔레트",),
+    "hand_cart": ("팔레트",),
+    "cardboard_box": ("팔레트",),
+    "jerrycan": ("드럼통", "드럼"),
+}
+_PALLET = re.compile("파레트|파렛트|빠레트|빠렛트|팔렛트|팔렛|파렛|빠렛")
 _DIM = 256
 # 날짜와 시간 표현은 사전에 넣을 말이 아니다. 기간은 date_range.py가 읽는다
 _DATE = re.compile(r"(오늘|어제|그제|그저께|금일|작일|최근|방금|이번|지난|저번|올해|작년|\d+(년|월|일|시|분|주|개월|시간))(주|달|월|해|년|\d+|일|동안|간|이내|전)*")
@@ -73,6 +81,26 @@ def use_object_names(plan: dict) -> None:
     (cls,) = set(known.values())
     if filters.setdefault("object_class", cls) == cls:
         plan["unknown_terms"] = [t for t in reported if t not in known]
+
+
+def split_other_objects(plan: dict, question: str, explained: Iterable[str] = ()) -> None:
+    """팔레트를 나무상자로, 드럼통을 말통으로 바꿔 조회하지 않는다. 모르는 말로 돌려 사용자에게 묻는다."""
+    filters = plan.get("filters")
+    cls = filters.get("object_class") if isinstance(filters, dict) else None
+    if not isinstance(cls, str) or cls not in OTHER_OBJECTS:
+        return
+    words = re.findall(r"\S+", question)
+    q, known = _PALLET.sub("팔레트", norm(question)), [_PALLET.sub("팔레트", norm(n)) for n in OBJECT_NAMES[cls]]
+    if any(n in q for n in known):  # "팔레트 위의 나무 상자", "핸드 파렛트"는 그 물건을 묻는 말이 맞다
+        return
+    other = next((o for o in OTHER_OBJECTS[cls] if o in q), None)
+    if other is None or any(other in _PALLET.sub("팔레트", norm(t)) for t in explained):
+        return
+    del filters["object_class"]
+    said = next((m[0] for w in words if (m := re.search(f"{_PALLET.pattern}|{other}", w))), other)
+    reported = plan.get("unknown_terms")
+    reported = reported if isinstance(reported, list) else []
+    plan["unknown_terms"] = reported if any(isinstance(t, str) and norm(said) in norm(t) for t in reported) else [*reported, said]
 
 
 class Embedder:

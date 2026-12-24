@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """학습 목록에 말통, 소화기, 나무상자의 공개 사진을 더한다. 사진을 옮기지 않고 목록만 새로 만든다.
 
-  1) A7-1-models 저장소의 photos-2026-12-24 폴더를 받는다
+  1) A7-1-models 저장소에서 photos-2026-12-24와 photos-pallet-crate-2026-12-24 폴더를 받는다
   2) clip_split.py로 장소를 나눈 목록을 만든다
-  3) add_open_photos.py --base <2의 폴더> --photos <photos-2026-12-24 폴더> --output <새 폴더>
+  3) add_open_photos.py --base <2의 폴더> --photos <사진 폴더> <사진 폴더> --output <새 폴더>
   4) train_yolo.py --data <새 폴더>/dataset.yaml
 
 검증 목록(val.txt)은 그대로 둔다. 사진을 더하기 전 모델과 같은 사진으로 비교하기 위해서다.
 더한 물건은 open_val.yaml로 따로 잰다.
+팔레트 사진은 나무상자가 아니라는 것을 가르치는 데 쓴다. 헷갈리는지는 check_pallet_confusion.py로 잰다.
 """
 # 참고한 원본 (표: docs/code_origins.md)
 # - 세 저장소를 합치면서 새로 만들었다.
@@ -37,7 +38,7 @@ def check_photos(folder: Path) -> dict[str, list[Path]]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base", type=Path, required=True, help="clip_split.py가 만든 폴더")
-    parser.add_argument("--photos", type=Path, required=True, help="받은 photos-2026-12-24 폴더")
+    parser.add_argument("--photos", type=Path, nargs="+", required=True, help="받은 사진 폴더. 여러 개를 줄 수 있다")
     parser.add_argument("--output", type=Path, required=True, help="목록을 쓸 새 폴더")
     parser.add_argument("--repeat", type=int, default=10, help="공개 사진을 몇 번씩 보여 줄지. 창고 사진 수만 장에 묻히지 않게 한다")
     args = parser.parse_args(argv)
@@ -46,12 +47,16 @@ def main(argv: list[str] | None = None) -> int:
 
     import yaml
 
-    base, photos = args.base.resolve(strict=True), args.photos.resolve(strict=True)
+    base = args.base.resolve(strict=True)
     names = {int(k): v for k, v in yaml.safe_load((base / "dataset.yaml").read_text(encoding="utf-8"))["names"].items()}
-    given = dict(enumerate(yaml.safe_load((photos / "data.yaml").read_text(encoding="utf-8"))["names"]))
-    if names != given:
-        raise ValueError(f"물건 이름이나 순서가 다릅니다. 창고 사진: {names}, 공개 사진: {given}")
-    added = check_photos(photos)
+    added: dict[str, list[Path]] = {"train": [], "val": []}
+    for photos in args.photos:
+        photos = photos.resolve(strict=True)
+        given = dict(enumerate(yaml.safe_load((photos / "data.yaml").read_text(encoding="utf-8"))["names"]))
+        if names != given:
+            raise ValueError(f"물건 이름이나 순서가 다릅니다. 창고 사진: {names}, 공개 사진: {given}")
+        for split, files in check_photos(photos).items():
+            added[split] += files
 
     args.output.mkdir(parents=True, exist_ok=False)
 

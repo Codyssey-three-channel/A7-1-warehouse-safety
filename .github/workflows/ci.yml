@@ -64,6 +64,7 @@ jobs:
           pip install psutil
           python -m unittest scripts/training/test_compare_yolo.py -v
           python -m unittest scripts/training/test_score_detectors.py -v
+          python -m unittest scripts/training/test_check_pallet_confusion.py -v
           python -m unittest scripts/training/test_run_rfdetr_comparison.py -v
           python -m unittest scripts/training/test_run_place_split.py -v
           python -m unittest scripts/training/test_resource_guard.py -v
