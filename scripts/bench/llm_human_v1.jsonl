@@ -45,25 +45,25 @@
 {"id": "H-045", "category": "QUERY_PLAN", "prompt": "CAM-01에 탐지된 부재 건", "expected": {"table": "inspections", "filters": {"inspection_verdict": "ABSENCE_CANDIDATE", "camera_id": "CAM-01"}}}
 {"id": "H-046", "category": "QUERY_PLAN", "prompt": "CAM-02에 탐지되지 않은 다른 물건", "expected": {"table": "inspections", "filters": {"inspection_verdict": "WRONG_ITEM", "observation_status": "NOT_DETECTED", "camera_id": "CAM-02"}}}
 {"id": "H-047", "category": "QUERY_PLAN", "prompt": "CAM-02에 탐지된 점검 불가 건", "expected": {"table": "inspections", "filters": {"inspection_verdict": "INSPECTION_UNAVAILABLE", "camera_id": "CAM-02"}}}
-{"id": "H-048", "category": "QUERY_PLAN", "prompt": "z-exit-01 이 사용중인 구역이야?", "expected": {"table": "zones", "filters": {"is_active": true}}}
+{"id": "H-048", "category": "QUERY_PLAN", "prompt": "z-exit-01 이 사용중인 구역이야?", "expected": {"table": "zones", "filters": {"zone_id": "z-exit-01"}}}
 {"id": "H-049", "category": "QUERY_PLAN", "prompt": "사용중인 구역이 몇개인지", "expected": {"table": "zones", "filters": {"is_active": true}}}
 {"id": "H-050", "category": "QUERY_PLAN", "prompt": "우선 안전구역 여부", "expected": {"table": "zones", "filters": {"is_priority_safety": true}}}
 {"id": "H-051", "category": "QUERY_PLAN", "prompt": "사용중인 구역", "expected": {"table": "zones", "filters": {"is_active": true}}}
-{"id": "H-052", "category": "QUERY_PLAN", "prompt": "z-ext 사용중이야?", "expected": {"table": "zones", "filters": {"is_active": true}}}
+{"id": "H-052", "category": "QUERY_PLAN", "prompt": "z-ext 사용중이야?", "expected": {"table": "zones", "filters": {"zone_id": "z-ext"}}}
 {"id": "H-053", "category": "QUERY_PLAN", "prompt": "z-exit-01이랑 z-ext 중 우선 안전 구역은?", "expected": {"table": "zones", "filters": {"is_priority_safety": true}}}
 {"id": "H-054", "category": "QUERY_PLAN", "prompt": "z-exit-01이랑 z-ext 중 사용중인 구역은?", "expected": {"table": "zones", "filters": {"is_active": true}}}
-{"id": "H-055", "category": "QUERY_PLAN", "prompt": "z-ext가 안전구역이야?", "expected": {"table": "zones", "filters": {"is_priority_safety": true}}}
+{"id": "H-055", "category": "QUERY_PLAN", "prompt": "z-ext가 안전구역이야?", "expected": {"table": "zones", "filters": {"zone_id": "z-ext"}}}
 {"id": "H-056", "category": "QUERY_PLAN", "prompt": "안전 구역 알려줘", "expected": {"table": "zones", "filters": {"is_priority_safety": true}}}
 {"id": "H-057", "category": "QUERY_PLAN", "prompt": "어디가 안전구역입니까?", "expected": {"table": "zones", "filters": {"is_priority_safety": true}}}
-{"id": "H-058", "category": "QUERY_PLAN", "prompt": "z-exit-01 구역이 안전구역이었나?", "expected": {"table": "zones", "filters": {"is_priority_safety": true}}}
+{"id": "H-058", "category": "QUERY_PLAN", "prompt": "z-exit-01 구역이 안전구역이었나?", "expected": {"table": "zones", "filters": {"zone_id": "z-exit-01"}}}
 {"id": "H-059", "category": "QUERY_PLAN", "prompt": "어디 구역 쓰고있습니까?", "expected": {"table": "zones", "filters": {"is_active": true}}}
 {"id": "H-060", "category": "QUERY_PLAN", "prompt": "사용중인 구역 목록", "expected": {"table": "zones", "filters": {"is_active": true}}}
 {"id": "H-061", "category": "QUERY_PLAN", "prompt": "안전 존 목록", "expected": {"table": "zones", "filters": {"is_priority_safety": true}}}
 {"id": "H-062", "category": "QUERY_PLAN", "prompt": "안쓰이는 구역은?", "expected": {"table": "zones", "filters": {"is_active": false}}}
 {"id": "H-063", "category": "QUERY_PLAN", "prompt": "우선안전구역 어디야?", "expected": {"table": "zones", "filters": {"is_priority_safety": true}}}
-{"id": "H-064", "category": "QUERY_PLAN", "prompt": "z-ext 사용해야되는데 가능한가요?", "expected": {"table": "zones", "filters": {"is_active": true}}}
-{"id": "H-065", "category": "QUERY_PLAN", "prompt": "z-exit-01 사용됩니까?", "expected": {"table": "zones", "filters": {"is_active": true}}}
-{"id": "H-066", "category": "QUERY_PLAN", "prompt": "오늘 처음입사했는데예 z-ext가 안전구역입니꺼?", "expected": {"table": "zones", "filters": {"is_priority_safety": true}}}
+{"id": "H-064", "category": "QUERY_PLAN", "prompt": "z-ext 사용해야되는데 가능한가요?", "expected": {"table": "zones", "filters": {"zone_id": "z-ext"}}}
+{"id": "H-065", "category": "QUERY_PLAN", "prompt": "z-exit-01 사용됩니까?", "expected": {"table": "zones", "filters": {"zone_id": "z-exit-01"}}}
+{"id": "H-066", "category": "QUERY_PLAN", "prompt": "오늘 처음입사했는데예 z-ext가 안전구역입니꺼?", "expected": {"table": "zones", "filters": {"zone_id": "z-ext"}}}
 {"id": "H-067", "category": "QUERY_PLAN", "prompt": "사용 가능한 구역 알려주세요", "expected": {"table": "zones", "filters": {"is_active": true}}}
 {"id": "H-068", "category": "QUERY_PLAN", "prompt": "안쓰는 구역은 어디어디 인가요", "expected": {"table": "zones", "filters": {"is_active": false}}}
 {"id": "H-069", "category": "QUERY_PLAN", "prompt": "안전 구역은 몇개야?", "expected": {"table": "zones", "filters": {"is_priority_safety": true}}}
