@@ -16,6 +16,11 @@
 
 > **cho와 cheol에서 복사한 코드는 없다.** 합친 뒤 더한 줄을 두 저장소와 비교했더니 겹치는 것은 `log = logging.getLogger(__name__)`처럼 흔한 한 줄짜리 6개뿐이었다(공백을 빼고 30자 이상인 줄만 비교). 복사한 코드가 없다고 기여가 없는 것은 아니다. 알림과 판정의 핵심 규칙이 두 저장소에서 왔다.
 
+**더 자세히 보는 곳**
+
+- 코드 파일의 맨 위에 "참고한 원본"을 적어 두었다. 원본의 파일, 줄, 커밋이 있다.
+- 기능과 화면마다의 원본 링크는 [기능 명세](wiki/functional_spec.md)와 [화면 명세](wiki/screen_spec.md)에 있다.
+
 ## 2. giyeop에서 이어받은 것
 
 "원본 비율"은 지금 코드 중 giyeop에서 온 줄의 비율이다.
@@ -79,6 +84,7 @@
 - Kaggle 학습 묶음: `scripts/training/kaggle/`
 - 가상 NVR·CCTV 시연: `scripts/demo/virtual_nvr.py`, `services/virtual_cctv.py`, `virtual_cctv.json`
 - 3D 평가 영상: `scripts/demo/render3d/`, `virtual_videos.json`. 물건은 Poly Haven(CC0), 작업자와 동작은 Microsoft Rocketbox(MIT) 자료다. 그린 영상과 사진은 `docs/assets/eval_videos/`에 있고 3D 자료 원본은 Git에 없다 ([출처](eval_videos_3d.md#5-자료의-출처))
+- 위키 만들기: `scripts/ops/build_wiki.py`
 - 문서: 통합 명세, 결정이 필요한 것, 명세와 코드의 차이, 이 문서
 
 ## 7. 가져오려 했지만 아직 하지 않은 것

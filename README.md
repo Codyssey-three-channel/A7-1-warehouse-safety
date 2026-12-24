@@ -1,17 +1,17 @@
 <div align="center">
 
-# A7-1 통합본 · 현장 안전선 CV 점검 시스템
+# 물류창고 안전 점검 · 현장 안전선 CV 점검 시스템
 
-[초기화 후 복구 · Windows 데모 실행 · 데이터 재개](docs/recovery.md)
+[**문서 첫 페이지**](docs/wiki/Home.md) · [**이슈 현황판**](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/1) · [복구와 Windows 데모 실행](docs/recovery.md)
 
 **AI 가중치나 실장비 없이도 E2E 검증이 먼저 돌아가고, 모든 변경·배포·LLM 호출이 결재와 보안 가드를 거치는 온프레미스 안전선 점검 플랫폼 (MVP v1.4)**
 
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](backend/requirements.txt)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)](backend/app/)
 [![React](https://img.shields.io/badge/React%20%2B%20TS-Frontend%201.4.0-61DAFB?logo=react&logoColor=black)](frontend/package.json)
-[![Tests](https://img.shields.io/badge/tests-478%20local-3fb950)](#-검증)
-[![CI](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml/badge.svg)](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml)
-[![Alembic](https://img.shields.io/badge/Alembic-8%20revisions-58a6ff)](backend/alembic/versions/)
+[![Tests](https://img.shields.io/badge/tests-480%20local-3fb950)](#-검증)
+[![CI](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/actions/workflows/ci.yml/badge.svg)](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/actions/workflows/ci.yml)
+[![Alembic](https://img.shields.io/badge/Alembic-11%20revisions-58a6ff)](backend/alembic/versions/)
 [![LLM%20Gold](https://img.shields.io/badge/LLM%20gold%20set-100%20cases-8957e5)](scripts/bench/llm_gold_v1.jsonl)
 [![Docs](https://img.shields.io/badge/docs-38개-58a6ff)](docs/)
 
@@ -23,7 +23,7 @@
 
 > **중요 고지:** 본 시스템의 자동 스냅샷 점검은 **법정 안전 점검 및 사람의 현장 확인을 대체하지 않습니다.**
 
-> **통합본의 상태:** [A7-1-Kim_giyeop](https://github.com/Codyssey-three-channel/A7-1-Kim_giyeop)의 커밋 이력을 이어받아 [통합 명세](docs/team_spec_2026-12-22.md)를 구현하는 저장소입니다. 명세는 2026-12-23에 **확정**했습니다. cho와 cheol의 코드는 아직 옮기지 않았습니다. 구현한 범위는 [차용 계획의 작업 순서](docs/adoption_plan_2026-12-22.md#5-작업-순서)에 있습니다.
+> **통합본의 상태:** [A7-1-Kim_giyeop](https://github.com/Codyssey-three-channel/A7-1-Kim_giyeop)의 커밋 이력을 이어받아 [통합 명세](docs/team_spec_2026-12-22.md)를 구현하는 저장소입니다. 명세는 2026-12-23에 **확정**했습니다. 2026-12-24에 [A7-1-integrated](https://github.com/Codyssey-three-channel/A7-1-integrated)의 이력까지 이 저장소로 옮겼습니다. cho와 cheol에서는 규칙과 생각만 가져왔고 코드는 새로 썼습니다([코드 출처](docs/code_origins.md)). 기능마다의 상태와 원본은 [기능 명세](docs/wiki/functional_spec.md)에 있습니다.
 
 ## 프로젝트 소개
 
@@ -105,7 +105,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 | `scripts/dataset/` | 파이프라인 + **21 passed** | AI-Hub `510` / Roboflow 매핑·병합·혼입 검증, 촬영분·장소로 다시 나누기(`clip_split.py`) |
 | `scripts/training/` | 학습/비교/변환/게이트, Kaggle 묶기 + **26 passed** | `train_yolo.py`, `compare_yolo.py`, `train_rfdetr.py`, `score_detectors.py`, `export_onnx.py`, `eval_on_q40.py` |
 | `scripts/bench/` | 벤치/골드셋 + **19 passed** | `llm_gold_v1.jsonl` (`100건`), `eval_llm_json.py`, `eval_zone_judgment.py`, `benchmark_inference.py` |
-| `scripts/ops/` | 운영 도구 + **2 passed** | `preflight_check.py`(모델 해시 확인 포함), `check_llm.py`, `check_notify.py`, `backup_restore.sh`, `run_training_comparison.py` |
+| `scripts/ops/` | 운영 도구 + **4 passed** | `preflight_check.py`(모델 해시 확인 포함), `check_llm.py`, `check_notify.py`, `backup_restore.sh`, `run_training_comparison.py`, `build_wiki.py`(위키 만들기) |
 | `infra/` | Postgres · Nginx · Systemd | `post_migrate_hardening.sql`, TLS/리버스 프록시, Edge 워치독 |
 | `docs/` | **38개** `.md` | 명세·결정 로그(`Q1~Q42`)·설계 8편·런북·LLM 계획·브랜치 전략 |
 | `01_*.md` ~ `06_*.md` | 6개 | 초기 인수인계 아카이브(`main` 보존본) |
@@ -121,22 +121,22 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 <td width="25%" align="center">
 
 **자동 검증 테스트**
-### 478 passed
-<sub>Backend 383 · FE 20 · Bench/Data/Train/Ops/Demo 75</sub>
+### 480 passed
+<sub>Backend 383 · FE 20 · Bench/Data/Train/Ops/Demo 77</sub>
 
 </td>
 <td width="25%" align="center">
 
 **GitHub Actions CI**
-### [실행 결과 확인](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml)
+### [실행 결과 확인](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/actions/workflows/ci.yml)
 <sub>backend · frontend · gitleaks MIT</sub>
 
 </td>
 <td width="25%" align="center">
 
 **DB 마이그레이션**
-### 8 revisions
-<sub>Alembic 0001~0008 · 테이블 37개</sub>
+### 11 revisions
+<sub>Alembic 0001~0011 · 테이블 37개</sub>
 
 </td>
 <td width="25%" align="center">
@@ -233,6 +233,7 @@ PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode ollama
 
 | 분류 | 문서 | 내용 |
 |---|---|---|
+| **먼저 볼 것** | [**첫 페이지**](docs/wiki/Home.md) · [**기능 명세**](docs/wiki/functional_spec.md) · [**화면 명세**](docs/wiki/screen_spec.md) · [**학습 과정과 결과**](docs/wiki/training.md) | 지금 코드에 맞춘 명세, 담당, 상태, 원본 링크 |
 | **실행 · 운영** | [외부 실행 런북](docs/external_execution_runbook.md) · [데모 런북](docs/demo_runbook.md) · [학습 모델로 하는 가상 CCTV 시연](docs/virtual_cctv.md) · [3D 평가 영상 16편](docs/eval_videos_3d.md) · [LLM 연결(GPT·로컬)](docs/llm_connection.md) | 데이터 → 학습 → 배포 → 롤백 · 로컬 시연 |
 | **LLM · CV** | [LLM 선정·평가·학습 계획](docs/llm_selection_and_training_plan.md) · [파인튜닝 계획](docs/fine_tuning_and_continual_learning_plan.md) · [**YOLO26s와 RF-DETR 비교**](docs/rfdetr_comparison.md) · [**Kaggle 학습 안내**](docs/kaggle_training_guide.md) · [변화 감지 게이트와 구역 판정 정확도](docs/change_gate_and_zone_accuracy.md) · [Q40 촬영 가이드](docs/q40_test_capture_guide.md) | Tier 1 `qwen3:4b` 기준선, `freeze`/단일 파일 배포, 평가셋 규칙 |
 | **기획 · 설계** | [**통합 명세**](docs/team_spec_2026-12-22.md) · [**결정 목록**](docs/open_questions_2026-12-22.md) · [차용 계획과 앞으로 할 일](docs/adoption_plan_2026-12-22.md) · [결정 로그(`Q1~Q42`)](docs/decisions_2026-12-20.md) · [MVP 명세 v1.4](docs/mvp_spec_v1.md) · [설계 문서 8편](docs/design/README.md) | 기능·화면·시스템·네트워크·DB·파이프라인·워크플로우 |

@@ -33,7 +33,7 @@
 - 여럿이 쓰는 브랜치에는 강제 푸시(`--force`)를 하지 않는다.
 - AI 도구가 만드는 브랜치는 `claude/...`, `codex/...`처럼 도구 이름으로 시작한다. **[기존]**
 
-> **지금 상태:** 이 저장소에는 `main`과 작업 브랜치 `claude/ecstatic-euler-rpx6xc`만 있다. `development`와 `release`는 아직 만들지 않았고, 보호 설정도 켜져 있지 않다. 누가 언제 만들지 회의에서 정한다.
+> **지금 상태:** 이 저장소에는 `main`만 있다. `development`와 `release`는 아직 만들지 않았고, 보호 설정도 켜져 있지 않다. 누가 언제 만들지 회의에서 정한다([이슈 52](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/52)).
 
 ## 3. 커밋
 

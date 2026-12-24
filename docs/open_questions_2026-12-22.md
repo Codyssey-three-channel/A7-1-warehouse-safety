@@ -14,7 +14,7 @@
 
 ## 1. 남은 것
 
-**아직 정하지 않은 것** ([이슈 7](https://github.com/Codyssey-three-channel/A7-1-integrated/issues/7))
+**아직 정하지 않은 것** ([모델과 신뢰도](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/47), [자키](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/48))
 
 | # | 정할 것 | 지금 쓰는 값 | 정하려면 |
 |---|---|---|---|

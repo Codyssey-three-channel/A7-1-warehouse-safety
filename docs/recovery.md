@@ -7,8 +7,8 @@
 Windows에서 Git, Python 3.11, Node.js 22, PowerShell 7을 설치하고 아래 명령을 실행한다. 새 클론에서 실행하면 의존성을 설치하고 시연용 SQLite와 로컬 저장소를 만든다. 기존 프로젝트에서 실행하면 npm ci가 frontend/node_modules를 다시 구성한다.
 
 ```powershell
-git clone https://github.com/Codyssey-three-channel/A7-1-integrated.git
-cd A7-1-integrated
+git clone https://github.com/Codyssey-three-channel/A7-1-warehouse-safety.git
+cd A7-1-warehouse-safety
 pwsh -NoProfile -ExecutionPolicy RemoteSigned -File scripts/ops/restore_demo.ps1
 ```
 
