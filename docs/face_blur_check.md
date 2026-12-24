@@ -38,6 +38,21 @@
 
 거절하는 신뢰도는 0.8이다. 창고 사진 191장에서 0.7은 고정된 물건 하나를 얼굴로 잘못 봐 21장을 거절했고 0.8은 한 장도 거절하지 않았다.
 
+### 다른 모델과 비교 (2026-12-24)
+
+같은 사진 400장으로 쟀다. 판정 모델이 찾은 사람의 위쪽 35%를 함께 가린 결과다. **YuNet을 그대로 쓴다**(giyeop 작성자가 정함).
+
+| 모델 | 크기 | 가려진 얼굴 | 얼굴이 아닌데 가린 곳 (장당) | 이용 조건 |
+|---|---:|---:|---:|---|
+| **YuNet (쓰는 것)** | 0.23MB | 94.4% | 2.5곳 | MIT |
+| [YOLO11n-face](https://huggingface.co/AdamCodd/YOLOv11n-face-detection) | 10MB | 93.8% | 0.9곳 | Apache 2.0으로 표시됨. 바탕인 YOLO11은 AGPL |
+| [YOLO26n-face](https://huggingface.co/theminji/yolo26n-face-detection) (int8) | 2.8MB | 92.1% | 1.1곳 | AGPL |
+| [SCRFD-2.5G](https://huggingface.co/RuteNL/SCRFD-face-detection-ONNX) | 3.2MB | 94.7% | 2.5곳 | 올린 곳은 Apache 2.0으로 표시. 원본 모델은 비상업용으로 알려져 확인이 필요하다 |
+
+- 가리는 비율은 거의 같다. 얼굴을 놓치는 것이 더 가리는 것보다 문제라, 작고 이용 조건이 분명한 YuNet을 쓴다.
+- 현장 사진에서 물건까지 자꾸 가려지면 엉뚱한 곳을 덜 가리는 YOLO11n-face를 다시 본다.
+- YuNet은 두 크기(640, 1280)로, 나머지는 640 하나로 쟀다. 여러 모델을 동시에 돌려 속도는 비교하지 못했다. YuNet이 1절의 94.6%와 조금 다른 것은 헛것 수를 맞추려고 신뢰도를 조금 다르게 잡아서다.
+
 ## 3. 넣는 법
 
 1. [모델 파일](https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx)을 받아 저장소의 `models/` 폴더에 넣는다. 이 폴더는 Git에 올라가지 않는다.
