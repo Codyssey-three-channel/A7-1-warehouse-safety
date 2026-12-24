@@ -124,6 +124,7 @@ class Settings(BaseSettings):
 
     enable_demo_seed: bool = True
     enable_demo_endpoints: bool = True
+    demo_video_dir: str = ""  # 기본 시연 카메라가 트는 3D 영상 폴더. 비우면 저장소의 docs/assets/eval_videos
     demo_virtual_cctv: bool = False  # 평가 사진을 트는 가상 CCTV 3대를 시연에 더한다 (docs/virtual_cctv.md)
     demo_virtual_videos: bool = False  # 3D 평가 영상 16편을 트는 가상 CCTV를 시연에 더한다 (docs/eval_videos_3d.md)
     cors_allow_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

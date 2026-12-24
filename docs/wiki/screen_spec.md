@@ -63,12 +63,14 @@
 - 우선 확인, 확인 필요, 주의, 점검 불가 카메라, 결재 대기 개수
 - 구역 카드와 실시간 알림
 - 끊긴 카메라 안내
+- 시연 모드: 카메라 3대의 3D 영상
 
 **할 수 있는 것**
 
 - 구역을 누르면 섹터 상세, 알림을 누르면 알림 상세로 간다
+- 시연 모드: 버튼을 누르면 영상이 사건 장면까지 재생된 뒤 판정한다
 
-**구현한 곳:** [`DashboardPage.tsx`](../../frontend/src/pages/DashboardPage.tsx), [`Layout.tsx`](../../frontend/src/components/Layout.tsx)
+**구현한 곳:** [`DashboardPage.tsx`](../../frontend/src/pages/DashboardPage.tsx), [`DemoCameras.tsx`](../../frontend/src/components/DemoCameras.tsx), [`Layout.tsx`](../../frontend/src/components/Layout.tsx)
 
 **원본에서 참고한 곳**
 

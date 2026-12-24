@@ -53,7 +53,7 @@ from app.services.approval_service import (
 )
 from app.services.inspection_service import PhotoUnavailable, blurred_event_photo, ingest_frame_and_evaluate
 from app.services.pubsub import broker
-from app.services.scene_renderer import render_warehouse_scene
+from app.services.demo_scenes import demo_frame, scene_for
 
 router = APIRouter()
 KST = ZoneInfo("Asia/Seoul")
@@ -107,7 +107,10 @@ def edge_ingest(
         except Exception as exc:
             raise HTTPException(status_code=422, detail="유효한 base64 이미지가 아닙니다.") from exc
     elif settings.is_demo_mode:
-        img = render_warehouse_scene(cam.name, body.scene or "normal")
+        scene = scene_for(cam.name, body.scene or "normal")
+        if scene is None:
+            raise HTTPException(status_code=422, detail=f"없는 시연 장면입니다: {body.scene}")
+        img = demo_frame(scene)
     else:
         raise HTTPException(status_code=422, detail="production 모드에서는 실제 프레임(image_base64)이 필수입니다.")
 

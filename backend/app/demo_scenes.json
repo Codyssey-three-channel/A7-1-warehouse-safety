@@ -1,0 +1,583 @@
+{
+ "cameras": {
+  "exit": {
+   "video": "uc01-3_exit_normal.mp4",
+   "until_sec": 14
+  },
+  "tools": {
+   "video": "uc05-1_cans_empty.mp4",
+   "until_sec": 12
+  },
+  "bay": {
+   "video": "uc06-1_box_straddle.mp4",
+   "until_sec": 12
+  }
+ },
+ "zones": {
+  "exit": {
+   "polygon": [
+    [
+     606.0,
+     354.7
+    ],
+    [
+     861.3,
+     432.3
+    ],
+    [
+     737.8,
+     541.0
+    ],
+    [
+     458.9,
+     426.1
+    ]
+   ],
+   "size_cm": {
+    "width_cm": 260,
+    "height_cm": 185
+   }
+  },
+  "extinguisher": {
+   "polygon": [
+    [
+     313.1,
+     396.7
+    ],
+    [
+     520.9,
+     395.7
+    ],
+    [
+     509.2,
+     451.9
+    ],
+    [
+     279.1,
+     453.2
+    ]
+   ],
+   "size_cm": {
+    "width_cm": 140,
+    "height_cm": 70
+   }
+  },
+  "jerrycan": {
+   "polygon": [
+    [
+     646.6,
+     395.0
+    ],
+    [
+     926.6,
+     393.7
+    ],
+    [
+     968.7,
+     467.8
+    ],
+    [
+     649.0,
+     469.5
+    ]
+   ],
+   "size_cm": {
+    "width_cm": 190,
+    "height_cm": 90
+   }
+  },
+  "material": {
+   "polygon": [
+    [
+     538.7,
+     387.2
+    ],
+    [
+     278.8,
+     460.8
+    ],
+    [
+     344.8,
+     573.2
+    ],
+    [
+     642.1,
+     465.2
+    ]
+   ],
+   "size_cm": {
+    "width_cm": 220,
+    "height_cm": 160
+   }
+  }
+ },
+ "scenes": {
+  "exit_normal": {
+   "camera": "exit",
+   "video": "uc01-3_exit_normal.mp4",
+   "at_sec": 0,
+   "objects": []
+  },
+  "exit_blocked": {
+   "camera": "exit",
+   "video": "uc01-1_exit_box.mp4",
+   "at_sec": 33,
+   "objects": [
+    {
+     "class_name": "cardboard_box",
+     "bbox_xyxy": [
+      639.5,
+      378.5,
+      704.4,
+      448.1
+     ]
+    },
+    {
+     "class_name": "person",
+     "bbox_xyxy": [
+      1039.5,
+      432.3,
+      1279.3,
+      720.0
+     ]
+    }
+   ]
+  },
+  "exit_hazmat": {
+   "camera": "exit",
+   "video": "uc03-2_hazmat_cleared.mp4",
+   "at_sec": 28,
+   "objects": [
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      579.7,
+      375.3,
+      633.2,
+      433.3
+     ]
+    }
+   ]
+  },
+  "exit_cleared": {
+   "camera": "exit",
+   "video": "uc03-2_hazmat_cleared.mp4",
+   "at_sec": 103,
+   "objects": []
+  },
+  "exit_carrying": {
+   "camera": "exit",
+   "video": "uc01-1_exit_box.mp4",
+   "at_sec": 23,
+   "objects": [
+    {
+     "class_name": "cardboard_box",
+     "bbox_xyxy": [
+      640.7,
+      277.1,
+      709.3,
+      344.5
+     ]
+    },
+    {
+     "class_name": "person",
+     "bbox_xyxy": [
+      644.0,
+      216.2,
+      730.6,
+      469.2
+     ]
+    }
+   ]
+  },
+  "exit_person": {
+   "camera": "exit",
+   "video": "uc01-3_exit_normal.mp4",
+   "at_sec": 66,
+   "objects": [
+    {
+     "class_name": "cardboard_box",
+     "bbox_xyxy": [
+      933.3,
+      451.2,
+      1031.3,
+      540.1
+     ]
+    },
+    {
+     "class_name": "person",
+     "bbox_xyxy": [
+      766.8,
+      277.3,
+      849.1,
+      569.6
+     ]
+    }
+   ]
+  },
+  "tools_normal": {
+   "camera": "tools",
+   "video": "uc05-1_cans_empty.mp4",
+   "at_sec": 0,
+   "objects": [
+    {
+     "class_name": "fire_extinguisher",
+     "bbox_xyxy": [
+      327.8,
+      322.8,
+      376.9,
+      413.1
+     ]
+    },
+    {
+     "class_name": "fire_extinguisher",
+     "bbox_xyxy": [
+      433.3,
+      322.4,
+      479.1,
+      412.6
+     ]
+    },
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      685.3,
+      368.9,
+      753.2,
+      436.2
+     ]
+    },
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      762.9,
+      368.5,
+      832.7,
+      435.8
+     ]
+    },
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      839.8,
+      368.1,
+      912.0,
+      435.3
+     ]
+    }
+   ]
+  },
+  "tools_restored": {
+   "camera": "tools",
+   "video": "uc05-2_cans_refilled.mp4",
+   "at_sec": 98,
+   "objects": [
+    {
+     "class_name": "fire_extinguisher",
+     "bbox_xyxy": [
+      327.8,
+      322.8,
+      376.9,
+      413.1
+     ]
+    },
+    {
+     "class_name": "fire_extinguisher",
+     "bbox_xyxy": [
+      433.3,
+      322.4,
+      479.1,
+      412.6
+     ]
+    },
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      685.3,
+      368.9,
+      753.2,
+      436.2
+     ]
+    },
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      764.9,
+      364.7,
+      829.4,
+      443.3
+     ]
+    },
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      839.8,
+      368.1,
+      912.0,
+      435.3
+     ]
+    }
+   ]
+  },
+  "ext_low": {
+   "camera": "tools",
+   "video": "uc04-1_ext_both_gone.mp4",
+   "at_sec": 40,
+   "objects": [
+    {
+     "class_name": "fire_extinguisher",
+     "bbox_xyxy": [
+      327.8,
+      322.8,
+      376.9,
+      413.1
+     ]
+    },
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      685.3,
+      368.9,
+      753.2,
+      436.2
+     ]
+    },
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      762.9,
+      368.5,
+      832.7,
+      435.8
+     ]
+    },
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      839.8,
+      368.1,
+      912.0,
+      435.3
+     ]
+    }
+   ]
+  },
+  "ext_missing": {
+   "camera": "tools",
+   "video": "uc04-1_ext_both_gone.mp4",
+   "at_sec": 89,
+   "objects": [
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      685.3,
+      368.9,
+      753.2,
+      436.2
+     ]
+    },
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      762.9,
+      368.5,
+      832.7,
+      435.8
+     ]
+    },
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      839.8,
+      368.1,
+      912.0,
+      435.3
+     ]
+    }
+   ]
+  },
+  "cans_low": {
+   "camera": "tools",
+   "video": "uc05-1_cans_empty.mp4",
+   "at_sec": 28,
+   "objects": [
+    {
+     "class_name": "fire_extinguisher",
+     "bbox_xyxy": [
+      327.8,
+      322.8,
+      376.9,
+      413.1
+     ]
+    },
+    {
+     "class_name": "fire_extinguisher",
+     "bbox_xyxy": [
+      433.3,
+      322.4,
+      479.1,
+      412.6
+     ]
+    },
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      685.3,
+      368.9,
+      753.2,
+      436.2
+     ]
+    },
+    {
+     "class_name": "jerrycan",
+     "bbox_xyxy": [
+      762.9,
+      368.5,
+      832.7,
+      435.8
+     ]
+    }
+   ]
+  },
+  "cans_empty": {
+   "camera": "tools",
+   "video": "uc05-1_cans_empty.mp4",
+   "at_sec": 91,
+   "objects": [
+    {
+     "class_name": "fire_extinguisher",
+     "bbox_xyxy": [
+      327.8,
+      322.8,
+      376.9,
+      413.1
+     ]
+    },
+    {
+     "class_name": "fire_extinguisher",
+     "bbox_xyxy": [
+      433.3,
+      322.4,
+      479.1,
+      412.6
+     ]
+    }
+   ]
+  },
+  "bay_normal": {
+   "camera": "bay",
+   "video": "uc06-1_box_straddle.mp4",
+   "at_sec": 0,
+   "objects": [
+    {
+     "class_name": "hand_cart",
+     "bbox_xyxy": [
+      710.1,
+      281.9,
+      815.5,
+      387.9
+     ]
+    },
+    {
+     "class_name": "cardboard_box",
+     "bbox_xyxy": [
+      456.0,
+      375.6,
+      535.1,
+      445.5
+     ]
+    },
+    {
+     "class_name": "cardboard_box",
+     "bbox_xyxy": [
+      379.5,
+      393.0,
+      463.7,
+      467.1
+     ]
+    }
+   ]
+  },
+  "bay_straddle": {
+   "camera": "bay",
+   "video": "uc06-1_box_straddle.mp4",
+   "at_sec": 31,
+   "objects": [
+    {
+     "class_name": "hand_cart",
+     "bbox_xyxy": [
+      710.1,
+      281.9,
+      815.5,
+      387.9
+     ]
+    },
+    {
+     "class_name": "cardboard_box",
+     "bbox_xyxy": [
+      456.0,
+      375.6,
+      535.1,
+      445.5
+     ]
+    },
+    {
+     "class_name": "cardboard_box",
+     "bbox_xyxy": [
+      379.5,
+      393.0,
+      463.7,
+      467.1
+     ]
+    },
+    {
+     "class_name": "cardboard_box",
+     "bbox_xyxy": [
+      376.5,
+      448.9,
+      470.2,
+      542.8
+     ]
+    }
+   ]
+  }
+ },
+ "scenarios": {
+  "UC-01": {
+   "scene": "exit_blocked",
+   "start_sec": 21
+  },
+  "UC-03-HAZMAT": {
+   "scene": "exit_hazmat",
+   "start_sec": 15
+  },
+  "UC-03-CLEAR": {
+   "scene": "exit_cleared",
+   "start_sec": 91
+  },
+  "UC-04": {
+   "scene": "ext_missing",
+   "start_sec": 77
+  },
+  "UC-05-LOW": {
+   "scene": "cans_low",
+   "start_sec": 16
+  },
+  "UC-05-ZERO": {
+   "scene": "cans_empty",
+   "start_sec": 79
+  },
+  "UC-06": {
+   "scene": "bay_straddle",
+   "start_sec": 19
+  },
+  "UC-07": {
+   "scene": "exit_carrying",
+   "start_sec": 17
+  },
+  "CLEAR-CAM2": {
+   "scene": "tools_restored",
+   "start_sec": 86
+  }
+ }
+}

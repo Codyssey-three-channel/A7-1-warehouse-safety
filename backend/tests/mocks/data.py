@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from app.services.adapters import DetectionResult
-from app.services.scene_renderer import render_warehouse_scene
+from app.services.demo_scenes import demo_frame
 
 # 기본 합성 프레임 PNG (1280x720)
-MOCK_PNG_NORMAL = render_warehouse_scene("MOCK-CAM-01", "normal")
-MOCK_PNG_EXIT_BLOCKED = render_warehouse_scene("MOCK-CAM-01", "exit_blocked")
-MOCK_PNG_AMBIGUOUS = render_warehouse_scene("MOCK-CAM-01", "ambiguous")
+MOCK_PNG_NORMAL = demo_frame("exit_normal")
+MOCK_PNG_EXIT_BLOCKED = demo_frame("exit_blocked")
+MOCK_PNG_AMBIGUOUS = demo_frame("exit_carrying")
 
 # 바닥 4점 Homography 픽스처 (200cm x 300cm)
 MOCK_HOMOGRAPHY_PTS_CAM1 = [(400.0, 260.0), (800.0, 260.0), (860.0, 610.0), (340.0, 610.0)]

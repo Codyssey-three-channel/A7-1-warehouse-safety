@@ -14,7 +14,7 @@ from app.core import database as db_mod
 from app.main import create_app
 from app.models import Camera, Facility, Line, Site, User
 from app.services.adapters import get_detector_adapter
-from app.services.scene_renderer import render_warehouse_scene
+from app.services.demo_scenes import demo_frame
 
 
 def test_t_mode_01_system_mode_demo(demo_client: TestClient):
@@ -110,7 +110,7 @@ def test_t_mode_06_production_edge_ingest_rejects_mock_fields_and_requires_image
     assert r_no_img.status_code == 422
 
     # 2) 모의 hint_detections / scene 주입 차단 (403)
-    png_b64 = base64.b64encode(render_warehouse_scene("REAL-CAM-01", "normal")).decode()
+    png_b64 = base64.b64encode(demo_frame("exit_normal")).decode()
     r_hint = prod_client.post(
         "/api/v1/edge/ingest",
         headers=hdr,

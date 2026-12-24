@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.services.adapters import get_detector_adapter  # noqa: E402
-from app.services.scene_renderer import render_warehouse_scene  # noqa: E402
+from app.services.demo_scenes import demo_frame  # noqa: E402
 
 
 def pct(vals: list[float], p: float) -> float:
@@ -40,7 +40,7 @@ def pct(vals: list[float], p: float) -> float:
 
 def bench_detector(runs: int) -> dict:
     adapter = get_detector_adapter()
-    frame = render_warehouse_scene("CAM-01 EXIT & 5S", "exit_blocked")
+    frame = demo_frame("exit_blocked")
     # warm-up
     adapter.detect(frame, 0.40)
     ms_list: list[float] = []

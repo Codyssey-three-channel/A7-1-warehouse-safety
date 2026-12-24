@@ -31,9 +31,9 @@ from app.models import (
     ZoneSchedule,
 )
 from app.services.approval_service import create_and_submit_request, write_audit
+from app.services.demo_scenes import DATA, demo_detections, demo_frame
 from app.services.geometry import compute_homography
 from app.services.inspection_service import compute_report_summary, ingest_frame_and_evaluate, save_asset
-from app.services.scene_renderer import render_warehouse_scene
 
 KST = ZoneInfo("Asia/Seoul")
 DEMO_PASSWORD = "Safety2026!"
@@ -69,6 +69,12 @@ def add_default_policies(db: Session, site_id: str) -> None:
                 escalate_after_sec=escalate, escalation_target_role=role,
             )
         )
+
+
+def _around(scene: str, class_name: str) -> list[float]:
+    """그 장면에 있는 같은 물건을 모두 감싸는 네모."""
+    x1, y1, x2, y2 = zip(*(o["bbox_xyxy"] for o in DATA["scenes"][scene]["objects"] if o["class_name"] == class_name))
+    return [min(x1), min(y1), max(x2), max(y2)]
 
 
 def _seed_observations(db: Session, *, first_at: dt.datetime, count: int, key: str, **frame) -> None:
@@ -151,30 +157,27 @@ def ensure_demo_seed(db: Session) -> Site:
     db.add(line)
     db.flush()
 
-    cam1_bytes = render_warehouse_scene("CAM-01 EXIT & 5S", "normal")
-    cam2_bytes = render_warehouse_scene("CAM-02 JERRYCAN & EXT", "normal")
-    ref1 = save_asset(db, site_id=site.id, kind="REF", data=cam1_bytes, is_pinned=True)
-    ref2 = save_asset(db, site_id=site.id, kind="REF", data=cam2_bytes, is_pinned=True)
-
-    cam1 = Camera(site_id=site.id, line_id=line.id, name="CAM-01 비상구·자재 구역", input_type="MOCK_RTSP", channel="ch1", ref_asset_id=ref1.id)
-    cam2 = Camera(site_id=site.id, line_id=line.id, name="CAM-02 말통·소화기 구역", input_type="MOCK_RTSP", channel="ch2", ref_asset_id=ref2.id)
-    db.add_all([cam1, cam2])
+    # 카메라 3대. 화면은 3D 평가 영상의 정상 장면이다
+    cams: dict[str, Camera] = {}
+    for channel, (key, name) in enumerate((("exit", "CAM-01 비상구 구역"), ("tools", "CAM-02 말통·소화기 구역"), ("bay", "CAM-03 자재 보관 구역")), 1):
+        ref = save_asset(db, site_id=site.id, kind="REF", data=demo_frame(f"{key}_normal"), ext="jpg", mime_type="image/jpeg", is_pinned=True)
+        cams[key] = Camera(site_id=site.id, line_id=line.id, name=name, input_type="MOCK_RTSP", channel=f"ch{channel}", ref_asset_id=ref.id)
+    db.add_all(cams.values())
     db.flush()
+    cam1, cam2 = cams["exit"], cams["tools"]
 
-    # 4점 바닥 Homography 보정
-    pts1 = [(400.0, 260.0), (800.0, 260.0), (860.0, 610.0), (340.0, 610.0)]
-    h1, e1 = compute_homography(pts1, 200.0, 300.0)
-    db.add(CameraCalibration(site_id=site.id, camera_id=cam1.id, mode="HOMOGRAPHY", image_points_json=pts1, world_size_cm_json={"width_cm": 200.0, "height_cm": 300.0}, homography_matrix_json=h1, reprojection_error_cm=e1, ref_asset_id=ref1.id))
-
-    pts2 = [(120.0, 320.0), (1180.0, 320.0), (1200.0, 600.0), (100.0, 600.0)]
-    h2, e2 = compute_homography(pts2, 500.0, 240.0)
-    db.add(CameraCalibration(site_id=site.id, camera_id=cam2.id, mode="HOMOGRAPHY", image_points_json=pts2, world_size_cm_json={"width_cm": 500.0, "height_cm": 240.0}, homography_matrix_json=h2, reprojection_error_cm=e2, ref_asset_id=ref2.id))
+    # 카메라마다 바닥 4점 보정. 크기를 아는 바닥 표시를 쓴다
+    for key, mark in (("exit", "exit"), ("tools", "jerrycan"), ("bay", "material")):
+        pts, size = DATA["zones"][mark]["polygon"], DATA["zones"][mark]["size_cm"]
+        matrix, error = compute_homography(pts, size["width_cm"], size["height_cm"])
+        db.add(CameraCalibration(site_id=site.id, camera_id=cams[key].id, mode="HOMOGRAPHY", image_points_json=pts, world_size_cm_json=size, homography_matrix_json=matrix, reprojection_error_cm=error, ref_asset_id=cams[key].ref_asset_id))
 
     # 4개 구역
-    z_exit = Zone(site_id=site.id, line_id=line.id, camera_id=cam1.id, name="비상구-통로-01", description="24시간 상시 확보 대상 비상구 앞 통로", polygon_json=[[400, 260], [800, 260], [860, 610], [340, 610]], is_priority_safety=True)
-    z_5s = Zone(site_id=site.id, line_id=line.id, camera_id=cam1.id, name="자재정위치-04", description="일반 3정5S 박스·대차 정위치 보관선", polygon_json=[[870, 320], [1210, 320], [1235, 615], [890, 615]], is_priority_safety=False)
-    z_jry = Zone(site_id=site.id, line_id=line.id, camera_id=cam2.id, name="말통존-02", description="수량 감소 PoC (말통 3개 기준)", polygon_json=[[120, 320], [620, 320], [650, 600], [100, 600]], is_priority_safety=True)
-    z_ext = Zone(site_id=site.id, line_id=line.id, camera_id=cam2.id, name="소화기존-03", description="소방설비 수량 PoC (소화기 2개 기준, 법정 참고)", polygon_json=[[740, 320], [1180, 320], [1200, 600], [720, 600]], is_priority_safety=True)
+    area = {k: z["polygon"] for k, z in DATA["zones"].items()}
+    z_exit = Zone(site_id=site.id, line_id=line.id, camera_id=cam1.id, name="비상구-통로-01", description="24시간 상시 확보 대상 비상구 앞 통로", polygon_json=area["exit"], is_priority_safety=True)
+    z_5s = Zone(site_id=site.id, line_id=line.id, camera_id=cams["bay"].id, name="자재정위치-04", description="일반 3정5S 박스 정위치 보관선", polygon_json=area["material"], is_priority_safety=False)
+    z_jry = Zone(site_id=site.id, line_id=line.id, camera_id=cam2.id, name="말통존-02", description="수량 감소 PoC (말통 3개 기준)", polygon_json=area["jerrycan"], is_priority_safety=True)
+    z_ext = Zone(site_id=site.id, line_id=line.id, camera_id=cam2.id, name="소화기존-03", description="소방설비 수량 PoC (소화기 2개 기준, 법정 참고)", polygon_json=area["extinguisher"], is_priority_safety=True)
     db.add_all([z_exit, z_5s, z_jry, z_ext])
     db.flush()
 
@@ -185,7 +188,7 @@ def ensure_demo_seed(db: Session) -> Site:
 
     # 규칙
     r_exit = ZoneRule(site_id=site.id, zone_id=z_exit.id, name="비상구 적치 금지", rule_type="KEEP_OUT", target_classes_json=["cardboard_box", "wood_crate", "hand_cart", "jerrycan"], safety_margin_cm=50.0, boundary_tolerance_cm=10.0, check_interval_sec=30, cooldown_sec=0, allow_auto_resolve=False, is_legal_reference=True)
-    r_5s = ZoneRule(site_id=site.id, zone_id=z_5s.id, name="3정5S 정위치 준수", rule_type="KEEP_IN", target_classes_json=["cardboard_box", "wood_crate", "hand_cart"], safety_margin_cm=15.0, boundary_tolerance_cm=10.0, check_interval_sec=30, cooldown_sec=600, allow_auto_resolve=True, is_legal_reference=False)
+    r_5s = ZoneRule(site_id=site.id, zone_id=z_5s.id, name="3정5S 정위치 준수", rule_type="KEEP_IN", target_classes_json=["cardboard_box", "wood_crate"], safety_margin_cm=15.0, boundary_tolerance_cm=10.0, check_interval_sec=30, cooldown_sec=600, allow_auto_resolve=True, is_legal_reference=False)
     r_jry = ZoneRule(site_id=site.id, zone_id=z_jry.id, name="말통 기준 수량 감시", rule_type="ABSENCE_WATCH", target_classes_json=["jerrycan"], safety_margin_cm=10.0, boundary_tolerance_cm=15.0, check_interval_sec=30, cooldown_sec=0, allow_auto_resolve=True, is_legal_reference=False)
     r_ext = ZoneRule(site_id=site.id, zone_id=z_ext.id, name="소화기 비치 감시(법정 참고)", rule_type="ABSENCE_WATCH", target_classes_json=["fire_extinguisher"], safety_margin_cm=10.0, boundary_tolerance_cm=15.0, check_interval_sec=30, cooldown_sec=0, allow_auto_resolve=False, is_legal_reference=True)
     db.add_all([r_exit, r_5s, r_jry, r_ext])
@@ -193,9 +196,9 @@ def ensure_demo_seed(db: Session) -> Site:
 
     # 물체 프로필
     db.add_all([
-        ObjectProfile(site_id=site.id, zone_id=z_jry.id, label="위험물 말통(20L)", model_class_name="jerrycan", importance="HIGH", expected_qty=3, is_hazardous=True, allowed_absence_sec=1800, geometry_json={"bbox": [175, 410, 557, 545]}, memo="수량 PoC 2종 중 하나 (3→2→0 단계 전환)"),
-        ObjectProfile(site_id=site.id, zone_id=z_ext.id, label="분말 소화기(3.3kg)", model_class_name="fire_extinguisher", importance="HIGH", expected_qty=2, allowed_absence_sec=900, geometry_json={"bbox": [835, 398, 1082, 545]}, memo="법정 참고 대상 — 최신 소방법 검증 필요"),
-        ObjectProfile(site_id=site.id, zone_id=z_5s.id, label="포장 박스 적재물", model_class_name="cardboard_box", importance="NORMAL", expected_qty=2, geometry_json={"bbox": [985, 420, 1190, 548]}, memo="황색 구획선 안쪽 정위치 보관"),
+        ObjectProfile(site_id=site.id, zone_id=z_jry.id, label="위험물 말통(20L)", model_class_name="jerrycan", importance="HIGH", expected_qty=3, is_hazardous=True, allowed_absence_sec=1800, geometry_json={"bbox": _around("tools_normal", "jerrycan")}, memo="수량 PoC 2종 중 하나 (3→2→0 단계 전환)"),
+        ObjectProfile(site_id=site.id, zone_id=z_ext.id, label="분말 소화기(3.3kg)", model_class_name="fire_extinguisher", importance="HIGH", expected_qty=2, allowed_absence_sec=900, geometry_json={"bbox": _around("tools_normal", "fire_extinguisher")}, memo="법정 참고 대상 — 최신 소방법 검증 필요"),
+        ObjectProfile(site_id=site.id, zone_id=z_5s.id, label="포장 박스 적재물", model_class_name="cardboard_box", importance="NORMAL", expected_qty=2, geometry_json={"bbox": _around("bay_normal", "cardboard_box")}, memo="황색 구획선 안쪽 정위치 보관"),
     ])
 
     # 담당자 복수 지정
@@ -206,51 +209,15 @@ def ensure_demo_seed(db: Session) -> Site:
 
     # 초기 시연 이벤트 (실시간 대시보드 즉시 활성화). 연속 관측을 채워야 알리므로 30초 간격으로 넣는다
     now = utcnow()
-    # 1) 비상구 막힘 (UC-01 우선 확인)
-    _seed_observations(
-        db,
-        site_id=site.id,
-        camera=cam1,
-        image_bytes=render_warehouse_scene("CAM-01 EXIT & 5S", "exit_blocked"),
-        first_at=now - dt.timedelta(minutes=18),
-        count=3,
-        key="seed-cam1-uc01",
-        hint_detections=[
-            {"class_name": "cardboard_box", "confidence": 0.91, "bbox_xyxy": [500, 360, 670, 515], "mask_polygon": None},
-            {"class_name": "cardboard_box", "confidence": 0.88, "bbox_xyxy": [985, 420, 1075, 540], "mask_polygon": None},
-        ],
-    )
-    # 2) 말통 수량 감소 2/3 (UC-05 주의)
-    _seed_observations(
-        db,
-        site_id=site.id,
-        camera=cam2,
-        image_bytes=render_warehouse_scene("CAM-02 JERRYCAN & EXT", "qty_2"),
-        first_at=now - dt.timedelta(minutes=12),
-        count=2,
-        key="seed-cam2-uc05-low",
-        hint_detections=[
-            {"class_name": "jerrycan", "confidence": 0.89, "bbox_xyxy": [175, 410, 267, 545], "mask_polygon": None},
-            {"class_name": "jerrycan", "confidence": 0.86, "bbox_xyxy": [320, 410, 412, 545], "mask_polygon": None},
-            {"class_name": "fire_extinguisher", "confidence": 0.93, "bbox_xyxy": [835, 398, 907, 545], "mask_polygon": None},
-            {"class_name": "fire_extinguisher", "confidence": 0.92, "bbox_xyxy": [1010, 398, 1082, 545], "mask_polygon": None},
-        ],
-    )
-    # 3) 소화기 1/2 부재(법정 참고)
-    _seed_observations(
-        db,
-        site_id=site.id,
-        camera=cam2,
-        image_bytes=render_warehouse_scene("CAM-02 JERRYCAN & EXT", "ext_missing"),
-        first_at=now - dt.timedelta(minutes=6),
-        count=2,
-        key="seed-cam2-ext-missing",
-        hint_detections=[
-            {"class_name": "jerrycan", "confidence": 0.89, "bbox_xyxy": [175, 410, 267, 545], "mask_polygon": None},
-            {"class_name": "jerrycan", "confidence": 0.86, "bbox_xyxy": [320, 410, 412, 545], "mask_polygon": None},
-            {"class_name": "fire_extinguisher", "confidence": 0.93, "bbox_xyxy": [835, 398, 907, 545], "mask_polygon": None},
-        ],
-    )
+    for key, camera, scene, minutes, count in (
+        ("seed-cam1-uc01", cam1, "exit_blocked", 18, 3),  # 비상구 막힘 (UC-01 우선 확인)
+        ("seed-cam2-ext-low", cam2, "ext_low", 12, 2),  # 소화기 1/2 (법정 참고)
+        ("seed-cam2-uc05-low", cam2, "cans_low", 6, 2),  # 말통 2/3 (UC-05 주의)
+    ):
+        _seed_observations(
+            db, site_id=site.id, camera=camera, image_bytes=demo_frame(scene), hint_detections=demo_detections(scene),
+            first_at=now - dt.timedelta(minutes=minutes), count=count, key=key,
+        )
 
     # 결재 대기 샘플 1건 (RULE_CALIB_CHANGE — 기존 운영본 유지 중!)
     create_and_submit_request(

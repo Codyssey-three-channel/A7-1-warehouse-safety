@@ -18,7 +18,7 @@ from app.main import create_app  # noqa: E402
 from app.models import Camera, EvidenceAsset, Inspection  # noqa: E402
 from app.services import adapters  # noqa: E402
 from app.services.inspection_service import ingest_frame_and_evaluate  # noqa: E402
-from app.services.scene_renderer import render_warehouse_scene  # noqa: E402
+from app.services.demo_scenes import demo_frame  # noqa: E402
 from app.core.security import utcnow  # noqa: E402
 from app.workers import worker_entry  # noqa: E402
 from sqlalchemy import select  # noqa: E402
@@ -109,7 +109,7 @@ def test_worker_cv_passes_bucket_to_storage_driver(demo_client: TestClient) -> N
                 db,
                 site_id=cam.site_id,
                 camera=cam,
-                image_bytes=render_warehouse_scene("CAM-01", "ambiguous"),
+                image_bytes=demo_frame("exit_carrying"),
                 captured_at=utcnow(),
                 idempotency_key="prod-hard:worker-cv-bucket",
                 hint_detections=[

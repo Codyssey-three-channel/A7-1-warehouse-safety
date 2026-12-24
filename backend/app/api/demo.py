@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,7 +16,7 @@ from app.core.database import get_db
 from app.core.security import utcnow
 from app.models import Camera
 from app.services.inspection_service import ingest_frame_and_evaluate
-from app.services.scene_renderer import render_warehouse_scene
+from app.services.demo_scenes import CAMERA_KEYS, DATA, demo_detections, demo_frame, video_path
 from app.services.seed import DEMO_PASSWORD
 
 router = APIRouter()
@@ -37,6 +38,27 @@ def list_demo_accounts() -> dict[str, Any]:
     return {"password": DEMO_PASSWORD, "accounts": DEMO_ACCOUNTS}
 
 
+@router.get("/demo/cameras")
+def list_demo_cameras() -> dict[str, Any]:
+    """화면이 틀 영상. 카메라마다 평소 구간이 있고, 시나리오마다 틀기 시작할 때와 판정하는 때가 있다."""
+    return {
+        "cameras": [{"key": key, "name": name, **DATA["cameras"][key]} for name, key in CAMERA_KEYS.items()],
+        "scenarios": {
+            code: {"start_sec": s["start_sec"], **{k: DATA["scenes"][s["scene"]][k] for k in ("camera", "video", "at_sec")}}
+            for code, s in DATA["scenarios"].items()
+        },
+    }
+
+
+@router.get("/demo/videos/{name}")
+def get_demo_video(name: str) -> FileResponse:
+    """합성 영상이라 로그인을 보지 않는다. <video>는 로그인 토큰을 보내지 못한다."""
+    path = video_path(name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="시연 영상이 없습니다.")
+    return FileResponse(path, media_type="video/mp4")
+
+
 @router.post("/demo/run/{uc_code}")
 def run_demo_scenario(
     uc_code: str,
@@ -46,8 +68,6 @@ def run_demo_scenario(
     cams = list(db.scalars(select(Camera).where(Camera.site_id == ctx.site_id)).all())
     if not cams:
         raise HTTPException(status_code=404, detail="등록된 시연 카메라가 없습니다.")
-    cam1 = next((c for c in cams if "CAM-01" in c.name), cams[0])
-    cam2 = next((c for c in cams if "CAM-02" in c.name), cams[-1])
     code = uc_code.upper()
 
     def shoot(*args: Any, **frame: Any) -> dict[str, Any]:
@@ -63,27 +83,15 @@ def run_demo_scenario(
                 break
         return {**res, "events_created": events, "observations": i + 1}
 
-    if code == "UC-01":
-        res = shoot(db, site_id=ctx.site_id, camera=cam1, image_bytes=render_warehouse_scene("CAM-01 EXIT & 5S", "exit_blocked"), hint_detections=[{"class_name": "cardboard_box", "confidence": 0.92, "bbox_xyxy": [500, 360, 670, 515], "mask_polygon": None}])
-    elif code == "UC-03-CLEAR":
-        res = shoot(db, site_id=ctx.site_id, camera=cam1, image_bytes=render_warehouse_scene("CAM-01 EXIT & 5S", "normal"), hint_detections=[{"class_name": "cardboard_box", "confidence": 0.92, "bbox_xyxy": [985, 420, 1075, 540], "mask_polygon": None}])
-    elif code == "UC-03-HAZMAT":
-        res = shoot(db, site_id=ctx.site_id, camera=cam1, image_bytes=render_warehouse_scene("CAM-01 EXIT & 5S", "exit_blocked"), hint_detections=[{"class_name": "jerrycan", "confidence": 0.91, "bbox_xyxy": [510, 390, 610, 540], "mask_polygon": None}, {"class_name": "cardboard_box", "confidence": 0.90, "bbox_xyxy": [985, 420, 1075, 540], "mask_polygon": None}])
-    elif code == "UC-04":
-        # 소화기 부재 시나리오 분리: 말통 3개 정상 유지 + 소화기 0개
-        res = shoot(db, site_id=ctx.site_id, camera=cam2, image_bytes=render_warehouse_scene("CAM-02 JERRYCAN & EXT", "ext_missing"), hint_detections=[{"class_name": "jerrycan", "confidence": 0.92, "bbox_xyxy": [175, 410, 267, 545], "mask_polygon": None}, {"class_name": "jerrycan", "confidence": 0.91, "bbox_xyxy": [320, 410, 412, 545], "mask_polygon": None}, {"class_name": "jerrycan", "confidence": 0.90, "bbox_xyxy": [465, 410, 557, 545], "mask_polygon": None}])
-    elif code == "UC-05-LOW":
-        res = shoot(db, site_id=ctx.site_id, camera=cam2, image_bytes=render_warehouse_scene("CAM-02 JERRYCAN & EXT", "qty_2"), hint_detections=[{"class_name": "jerrycan", "confidence": 0.89, "bbox_xyxy": [175, 410, 267, 545], "mask_polygon": None}, {"class_name": "jerrycan", "confidence": 0.87, "bbox_xyxy": [320, 410, 412, 545], "mask_polygon": None}, {"class_name": "fire_extinguisher", "confidence": 0.93, "bbox_xyxy": [835, 398, 907, 545], "mask_polygon": None}, {"class_name": "fire_extinguisher", "confidence": 0.92, "bbox_xyxy": [1010, 398, 1082, 545], "mask_polygon": None}])
-    elif code == "UC-05-ZERO":
-        res = shoot(db, site_id=ctx.site_id, camera=cam2, image_bytes=render_warehouse_scene("CAM-02 JERRYCAN & EXT", "qty_0"), hint_detections=[{"class_name": "fire_extinguisher", "confidence": 0.93, "bbox_xyxy": [835, 398, 907, 545], "mask_polygon": None}, {"class_name": "fire_extinguisher", "confidence": 0.92, "bbox_xyxy": [1010, 398, 1082, 545], "mask_polygon": None}])
-    elif code == "UC-06":
-        res = shoot(db, site_id=ctx.site_id, camera=cam1, image_bytes=render_warehouse_scene("CAM-01 EXIT & 5S", "boundary"), hint_detections=[{"class_name": "cardboard_box", "confidence": 0.86, "bbox_xyxy": [1150, 430, 1270, 545], "mask_polygon": None}])
-    elif code == "UC-07":
-        res = shoot(db, site_id=ctx.site_id, camera=cam1, image_bytes=render_warehouse_scene("CAM-01 EXIT & 5S", "ambiguous"), hint_detections=[{"class_name": "cardboard_box", "confidence": 0.34, "bbox_xyxy": [550, 410, 598, 456], "mask_polygon": None}], force_ambiguous=True, recheck_fail=True)
-    elif code == "UC-08":
-        res = shoot(db, site_id=ctx.site_id, camera=cam2, image_bytes=b"", is_available=False, error_code="MOCK_RTSP_DISCONNECTED")
-    elif code == "CLEAR-CAM2":
-        res = shoot(db, site_id=ctx.site_id, camera=cam2, image_bytes=render_warehouse_scene("CAM-02 JERRYCAN & EXT", "normal"), hint_detections=[{"class_name": "jerrycan", "confidence": 0.92, "bbox_xyxy": [175, 410, 267, 545], "mask_polygon": None}, {"class_name": "jerrycan", "confidence": 0.91, "bbox_xyxy": [320, 410, 412, 545], "mask_polygon": None}, {"class_name": "jerrycan", "confidence": 0.90, "bbox_xyxy": [465, 410, 557, 545], "mask_polygon": None}, {"class_name": "fire_extinguisher", "confidence": 0.94, "bbox_xyxy": [835, 398, 907, 545], "mask_polygon": None}, {"class_name": "fire_extinguisher", "confidence": 0.92, "bbox_xyxy": [1010, 398, 1082, 545], "mask_polygon": None}])
+    if code == "UC-08":
+        camera = next((c for c in cams if "CAM-02" in c.name), cams[-1])
+        res = shoot(db, site_id=ctx.site_id, camera=camera, image_bytes=b"", is_available=False, error_code="MOCK_RTSP_DISCONNECTED")
+    elif code in DATA["scenarios"]:
+        scene = DATA["scenarios"][code]["scene"]
+        name = next(n for n, key in CAMERA_KEYS.items() if key == DATA["scenes"][scene]["camera"])
+        camera = next((c for c in cams if name in c.name), cams[0])
+        unsure = {"force_ambiguous": True, "recheck_fail": True} if code == "UC-07" else {}
+        res = shoot(db, site_id=ctx.site_id, camera=camera, image_bytes=demo_frame(scene), hint_detections=demo_detections(scene), **unsure)
     else:
         raise HTTPException(status_code=404, detail=f"지원하지 않는 시나리오 코드입니다: {uc_code}")
     db.commit()

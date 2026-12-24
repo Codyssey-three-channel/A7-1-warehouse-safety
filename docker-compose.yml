@@ -73,10 +73,13 @@ services:
       DATABASE_URL: postgresql+psycopg://app_rw:${POSTGRES_APP_PASSWORD:-app_rw_change_me}@postgres:5432/safety_cv
       LLM_RO_DATABASE_URL: postgresql+psycopg://llm_ro:${POSTGRES_LLM_RO_PASSWORD:-llm_ro_change_me}@postgres:5432/safety_cv
       REDIS_URL: redis://:${REDIS_PASSWORD:-redis_change_me}@redis:6379/0
+      DEMO_VIDEO_DIR: /app/demo_videos
       STORAGE_BACKEND: minio
       MINIO_ENDPOINT: object-storage:8333
       MINIO_BUCKET_EVIDENCE: ${MINIO_BUCKET_EVIDENCE:-evidence}
       MINIO_BUCKET_PERSISTENT: ${MINIO_BUCKET_PERSISTENT:-assets-persistent}
+    volumes:
+      - ./docs/assets/eval_videos:/app/demo_videos:ro  # 시연 카메라가 트는 영상
     expose:
       - "8000"
     depends_on:

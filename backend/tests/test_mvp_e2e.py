@@ -139,8 +139,8 @@ def test_edge_idempotency_and_uc_scenarios(client: TestClient) -> None:
         "camera_id": cam1,
         "idempotency_key": "idem-unique-001",
         "captured_at": utcnow().isoformat(),
-        "scene": "person_in_zone",
-        "hint_detections": [{"class_name": "person", "confidence": 0.94, "bbox_xyxy": [560, 310, 630, 540], "mask_polygon": None}],
+        "scene": "exit_person",
+        "hint_detections": [{"class_name": "person", "confidence": 0.94, "bbox_xyxy": [766, 277, 849, 569], "mask_polygon": None}],
     }
     r1 = client.post("/api/v1/edge/ingest", json=payload, headers={"X-Edge-Token": settings.edge_api_token})
     r2 = client.post("/api/v1/edge/ingest", json=payload, headers={"X-Edge-Token": settings.edge_api_token})

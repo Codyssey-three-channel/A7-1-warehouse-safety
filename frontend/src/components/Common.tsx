@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { AlertOctagon, AlertTriangle, HelpCircle, ImageOff, Play } from 'lucide-react';
 import { apiFetch, formatKST, getToken } from '../lib/api';
 import { useRuntime } from '../lib/runtime';
+import { DemoCameras, type DemoCamera, type DemoPlay, type DemoScenario } from './DemoCameras';
 
 export function AlertBadge({ level }: { level: string }) {
   if (level === 'PRIORITY') {
@@ -133,10 +134,20 @@ export function AuthImage({
   return <img src={url} alt={alt} className={className} />;
 }
 
-export function DemoControlBar({ onRan }: { onRan: () => void }) {
+/** 시연 버튼. showCameras면 카메라 영상을 함께 틀고, 사건이 일어난 장면에서 판정한다. */
+export function DemoControlBar({ onRan, showCameras = false }: { onRan: () => void; showCameras?: boolean }) {
   const runtime = useRuntime();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [demo, setDemo] = useState<{ cameras: DemoCamera[]; scenarios: Record<string, DemoScenario> } | null>(null);
+  const [plays, setPlays] = useState<Record<string, DemoPlay & { id: number }>>({});
+  const [lost, setLost] = useState<string | null>(null);
+  const on = runtime.demo_features_enabled && showCameras;
+
+  useEffect(() => {
+    if (on) apiFetch<any>('/demo/cameras').then((d) => setDemo(d?.cameras ? d : null), () => {});
+  }, [on]);
+
   if (!runtime.demo_features_enabled) {
     return null;
   }
@@ -152,6 +163,19 @@ export function DemoControlBar({ onRan }: { onRan: () => void }) {
     { code: 'UC-08', label: 'UC-08 카메라 장애', cls: 'bg-slate-700 hover:bg-slate-800 text-white' },
     { code: 'CLEAR-CAM2', label: 'CAM-02 정상 복구', cls: 'bg-emerald-600 hover:bg-emerald-700 text-white' },
   ];
+
+  function start(code: string) {
+    const scenario = demo?.scenarios[code];
+    if (!scenario) {
+      if (code === 'UC-08') setLost('tools');
+      trigger(code);
+      return;
+    }
+    setBusy(code);
+    setMsg('영상을 틀고 있습니다. 사건이 일어난 장면에서 판정합니다.');
+    setLost((c) => (c === scenario.camera ? null : c));
+    setPlays((p) => ({ ...p, [scenario.camera]: { ...scenario, code, id: (p[scenario.camera]?.id ?? 0) + 1 } }));
+  }
 
   async function trigger(code: string) {
     setBusy(code);
@@ -170,6 +194,7 @@ export function DemoControlBar({ onRan }: { onRan: () => void }) {
 
   return (
     <div className="no-print rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+      {on && demo && <DemoCameras cameras={demo.cameras} plays={plays} lost={lost} onReached={trigger} />}
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 mr-2">
           <Play className="h-3.5 w-3.5 text-sky-600" /> 시연 시나리오 트리거:
@@ -178,7 +203,7 @@ export function DemoControlBar({ onRan }: { onRan: () => void }) {
           <button
             key={s.code}
             disabled={busy !== null}
-            onClick={() => trigger(s.code)}
+            onClick={() => start(s.code)}
             className={`rounded-md px-2.5 py-1 text-xs font-medium transition disabled:opacity-50 ${s.cls}`}
           >
             {busy === s.code ? '실행 중...' : s.label}

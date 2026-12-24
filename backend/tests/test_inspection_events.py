@@ -11,7 +11,7 @@ from sqlalchemy import select
 from app.core import database as db_mod
 from app.models import Camera, Event, Inspection, Zone
 from app.services.inspection_service import ingest_frame_and_evaluate, is_alert_enabled_for_zone
-from app.services.scene_renderer import render_warehouse_scene
+from app.services.demo_scenes import demo_frame
 from conftest import get_demo_user_headers, get_first_camera
 
 KST = ZoneInfo("Asia/Seoul")
@@ -123,7 +123,7 @@ def test_t_insp_09_dedup_merge_increments_occurrence(demo_client: TestClient):
             db,
             site_id=cam1.site_id,
             camera=cam1,
-            image_bytes=render_warehouse_scene("CAM-01 EXIT & 5S", "exit_blocked"),
+            image_bytes=demo_frame("exit_blocked"),
             captured_at=dt.datetime.now(dt.timezone.utc),
             idempotency_key="merge-test-1",
             hint_detections=[{"class_name": "cardboard_box", "confidence": 0.91, "bbox_xyxy": [500, 360, 670, 515]}],

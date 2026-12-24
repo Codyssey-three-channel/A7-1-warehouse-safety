@@ -25,9 +25,9 @@ from app.models import (
 from app.services import adapters
 from app.services.alert_confirm import RuleContext, observe
 from app.services.inspection_service import ingest_frame_and_evaluate
-from app.services.scene_renderer import render_warehouse_scene
+from app.services.demo_scenes import demo_frame
 
-IMAGE = render_warehouse_scene("CAM-01", "normal")
+IMAGE = demo_frame("exit_normal")
 OUT, STRADDLE, INSIDE = [100, 100, 200, 200], [560, 100, 660, 200], [400, 100, 500, 200]
 
 

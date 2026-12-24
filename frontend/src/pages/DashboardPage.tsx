@@ -51,7 +51,7 @@ export default function DashboardPage() {
         </button>
       </div>
 
-      <DemoControlBar onRan={load} />
+      <DemoControlBar onRan={load} showCameras />
 
       {offlineCams.length > 0 && (
         <div className="rounded-xl bg-slate-800 text-amber-200 border border-amber-400/50 px-4 py-3 flex items-center gap-3 text-sm">

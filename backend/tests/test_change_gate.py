@@ -18,15 +18,15 @@ from app.models import Camera, Event, Inspection, Zone
 from app.services import adapters
 from app.services.change_gate import compare_frames, is_usable_photo, parse_ignore_rects
 from app.services.inspection_service import ingest_frame_and_evaluate
-from app.services.scene_renderer import render_warehouse_scene
+from app.services.demo_scenes import demo_frame
 from tests.conftest import get_demo_user_headers
 
 EXIT_BOX = {"class_name": "cardboard_box", "confidence": 0.92, "bbox_xyxy": [500.0, 360.0, 670.0, 515.0], "mask_polygon": None}
 
 
-def frame(scene: str = "normal", *, seed: int = 0, gain: float = 1.0, roll: int = 0, edit=None) -> bytes:
-    """렌더 장면에 센서 잡음을 얹은 JPEG."""
-    a = np.asarray(Image.open(io.BytesIO(render_warehouse_scene("CAM-01", scene))).convert("RGB"), dtype=np.float32).copy()
+def frame(scene: str = "exit_normal", *, seed: int = 0, gain: float = 1.0, roll: int = 0, edit=None) -> bytes:
+    """3D 시연 장면에 센서 잡음을 얹은 JPEG."""
+    a = np.asarray(Image.open(io.BytesIO(demo_frame(scene))).convert("RGB"), dtype=np.float32).copy()
     if edit:
         edit(a)
     a = np.roll(a, roll, axis=1) * gain + np.random.default_rng(seed).normal(0, 3, a.shape)
@@ -43,7 +43,7 @@ def test_noise_and_global_brightness_are_not_change(gain):
     assert compare_frames(frame(seed=1), frame(seed=2, gain=gain)).unchanged
 
 
-@pytest.mark.parametrize("scene", ["exit_blocked", "person_in_zone", "ambiguous"])
+@pytest.mark.parametrize("scene", ["exit_blocked", "exit_person", "exit_carrying"])
 def test_new_object_is_change_in_both_directions(scene):
     assert compare_frames(frame(seed=1), frame(scene, seed=2)).reason == "CHANGED"
     assert compare_frames(frame(scene, seed=1), frame(seed=2)).reason == "CHANGED"
