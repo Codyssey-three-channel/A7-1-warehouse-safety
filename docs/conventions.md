@@ -152,7 +152,7 @@ cd frontend && npx tsc --noEmit && npm test && npm run build
 - 사진은 `data/raw/`, `data/processed/`, `data/q40/`에, 모델은 `models/`, 학습 결과는 `runs/`에 둔다. 이 폴더들은 Git에서 빠져 있다. `data/` 아래에 다른 폴더를 만들면 `.gitignore`에 먼저 더한다. **[기존]**
 - 학습과 검증은 **장소나 촬영분 단위로** 나눈다. 같은 촬영분이 양쪽에 있으면 점수가 부풀려진다. `scripts/dataset/clip_split.py`로 나눈다. **[제안]**
 - 새 모델을 쓰려면 `backend/app/model_cards.json`에 파일 이름, SHA-256, 물건별 학습 개수를 적는다. **[제안]**
-- 모델은 팀 드라이브로 주고받고, 받은 뒤 SHA-256을 확인한다. **[기존]**
+- 학습한 모델은 비공개 저장소 [`A7-1-models`](https://github.com/Codyssey-three-channel/A7-1-models)로 주고받고, 받은 뒤 SHA-256을 확인한다. **[기존]**
 - 자료마다 출처와 이용 조건을 적는다. **[기존]**
 
 ## 9. 문서

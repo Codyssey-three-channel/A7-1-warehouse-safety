@@ -101,7 +101,7 @@ RF-DETR도 같은 사진으로 학습해 비교한다. 순서는 [YOLO26s와 RF-
 
 ## 5. 모델 넣는 법
 
-1. 팀 드라이브의 `A7-1_trained_models.zip`을 받아 `yolo26s_best_epoch67_run87.pt`를 저장소의 `models/` 폴더에 넣는다. 이 폴더는 Git에 올라가지 않는다.
+1. 비공개 저장소 [`A7-1-models`](https://github.com/Codyssey-three-channel/A7-1-models)의 `yolo-2026-12-23` 폴더에서 `yolo26s_best_epoch67_run87.pt`를 받아 이 저장소의 `models/` 폴더에 넣는다. 이 폴더는 Git에 올라가지 않는다.
 2. `.env.prod`를 확인한다. 예시 파일에 이미 적혀 있다.
 
    ```
@@ -124,7 +124,7 @@ RF-DETR도 같은 사진으로 학습해 비교한다. 순서는 [YOLO26s와 RF-
 
 **얼굴 찾기 모델(YuNet)**은 보고서에 넣는 사진의 얼굴을 가릴 때 쓴다. 같은 `models/` 폴더에 넣는다. [받는 곳과 확인 방법](face_blur_check.md#3-넣는-법)
 
-**새 모델을 만들면** `backend/app/model_cards.json`에 파일 이름, 해시, 물건별 학습 개수를 더한다. 개수가 0인 물건은 모델이 모르는 것으로 처리한다. 기록이 없는 모델은 이름이 있는 물건을 모두 배웠다고 보므로 주의한다.
+**새 모델을 만들면** `A7-1-models`에 새 폴더로 올리고 `backend/app/model_cards.json`에 파일 이름, 해시, 물건별 학습 개수를 더한다. 개수가 0인 물건은 모델이 모르는 것으로 처리한다. 기록이 없는 모델은 이름이 있는 물건을 모두 배웠다고 보므로 주의한다.
 
 ## 6. 근거와 확인한 것
 

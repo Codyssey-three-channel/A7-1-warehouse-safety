@@ -28,7 +28,7 @@
 
 | 준비물 | 넣는 곳 |
 |---|---|
-| 모델 `yolo26s_best_epoch67_run87.pt` (팀 드라이브의 `A7-1_trained_models.zip`) | 저장소의 `models/` |
+| 모델 `yolo26s_best_epoch67_run87.pt` (비공개 저장소 [`A7-1-models`](https://github.com/Codyssey-three-channel/A7-1-models)) | 저장소의 `models/` |
 | 위 촬영분 3개의 사진 186장 | `data/raw/virtual_cctv/` (3절) |
 | mediamtx, ffmpeg | 맥은 아래 명령. 윈도우는 `winget install Gyan.FFmpeg`와 [mediamtx 내려받기](https://github.com/bluenviron/mediamtx/releases) 뒤 PATH에 추가 |
 
