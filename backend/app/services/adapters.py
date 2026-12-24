@@ -30,7 +30,7 @@ from typing import Any, Protocol, TypedDict
 
 from app.core.config import get_settings
 from app.services.glossary import OBJECT_NAMES
-from app.services.llm_query import ALLOWED_TABLES
+from app.services.llm_query import ALLOWED_TABLES, listed_filters
 
 log = logging.getLogger(__name__)
 
@@ -654,7 +654,7 @@ QUERY_PLAN_JSON_SCHEMA: dict[str, Any] = {
 }
 
 def _local_filter_keys(table: str) -> list[str]:
-    return [k for k in QUERY_PLAN_JSON_SCHEMA["properties"]["filters"]["properties"] if table and k in ALLOWED_TABLES[table]["filters"]]
+    return [k for k in QUERY_PLAN_JSON_SCHEMA["properties"]["filters"]["properties"] if table and k in listed_filters(table)]
 
 
 def _local_plan_schema(table: str) -> dict[str, Any]:
@@ -718,6 +718,19 @@ def _term_values() -> list[tuple[str, str]]:
 _TERM_VALUES = _term_values()
 
 
+def use_status_words(plan: dict[str, Any]) -> None:
+    """"다른물건"처럼 이미 아는 상태 이름을 LLM이 모르는 말로 돌려주면 조건으로 바꾼다. 조건으로 쓸 수 없으면 그대로 두고 묻는다."""
+    reported, filters = plan.get("unknown_terms"), plan.get("filters")
+    if not isinstance(reported, list) or not isinstance(filters, dict) or plan.get("table") not in ALLOWED_TABLES:
+        return
+    meanings, left = dict(_TERM_VALUES), []
+    for term in reported:
+        column, _, value = meanings.get("".join(term.split()), "").partition("=") if isinstance(term, str) else ("", "", "")
+        if column not in ALLOWED_TABLES[plan["table"]]["filters"] or filters.setdefault(column, value) != value:
+            left.append(term)
+    plan["unknown_terms"] = left
+
+
 def _word_hints(question: str) -> str:
     """질문에 나온 낱말의 뜻을 질문 바로 옆에 적어 준다. 작은 모델은 긴 지시문 속의 뜻을 놓친다."""
     text, found = question.replace(" ", "").replace("비상구", ""), []
@@ -726,6 +739,26 @@ def _word_hints(question: str) -> str:
             text = text.replace(word, " ")
             found.append(f"{word} means {meaning}")
     return f"\nHint: {'; '.join(found)}." if found else ""
+
+
+
+def _zone_hint(question: str) -> str:
+    """구역의 상태를 묻는 말의 뜻. 늘 붙이면 다른 질문의 답이 나빠져서 그런 질문에만 붙인다."""
+    text = question.replace(" ", "")
+    if "구역" not in text or "알림" in text:
+        return ""
+    hint = ""
+    if ("안전구역" in text or "중요구역" in text) and not re.search(r"비우선|아닌", text):
+        hint = "안전구역·중요 구역 means is_priority_safety=true"
+    elif re.search(r"안쓰|안쓴|안사용|미사용|꺼둔|꺼진|사용하지않|쓰지않", text):
+        hint = "안 쓰는 구역 means is_active=false"
+    elif re.search(r"사용중|사용하|사용되|쓰고|쓰는|쓰이", text):
+        hint = "쓰는 구역 means is_active=true"
+    if not hint:
+        return ""
+    if len(set(re.findall(r"구역\d+", text))) == 1:  # 구역 하나를 물으면 켜졌는지로 거르지 않는다. 꺼진 구역이면 빈 결과가 나온다
+        hint = "the question asks about one zone, so set only zone_id, which zones also accepts"
+    return f"\nHint: use table zones; {hint}."
 
 
 def _example(question: str, table: str, filters: dict[str, Any], summary: str, limit: int = 50, unknown: tuple[str, ...] = (), reject: bool = False) -> str:
@@ -768,7 +801,7 @@ _API_HINT = "If a condition such as a date cannot be expressed, leave it out and
 
 def _query_system_msg(terms: list[tuple[str, str]], *, local: bool = False) -> str:
     """외부 API와 로컬 LLM이 함께 쓰는 지시문. 예시(_EXAMPLES)와 _LOCAL_HINT는 작은 로컬 모델에만 붙인다. gpt-5.4-mini는 이것이 있으면 오히려 더 틀렸다."""
-    allowed = "; ".join(f"{table}({', '.join(sorted(spec['filters']))})" for table, spec in ALLOWED_TABLES.items())
+    allowed = "; ".join(f"{table}({', '.join(sorted(listed_filters(table)))})" for table in ALLOWED_TABLES)
     return (
         "Convert a Korean warehouse-safety question into one JSON object that follows the JSON Schema. "
         "Zone and camera names were replaced by aliases such as 구역1 or 카메라1; use the alias as zone_id or camera_id. "
@@ -924,7 +957,7 @@ class LocalLLMAdapter:
             return json.loads(resp.read().decode("utf-8"))
 
     def _api_query_plan(self, prompt: str, terms: list[tuple[str, str]]) -> tuple[dict[str, Any], str]:
-        system_msg = f"{_query_system_msg(terms)} JSON Schema: {json.dumps(QUERY_PLAN_JSON_SCHEMA, ensure_ascii=False)}"
+        system_msg = f"{_query_system_msg(terms)} JSON Schema: {json.dumps(QUERY_PLAN_JSON_SCHEMA, ensure_ascii=False)}{_zone_hint(prompt)}"
         last_err: Exception | None = None
         for _ in range(max(1, self.settings.llm_max_retries + 1)):
             try:

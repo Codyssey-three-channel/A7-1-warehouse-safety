@@ -45,6 +45,7 @@ OTHER_OBJECTS: dict[str, tuple[str, ...]] = {
 }
 _PALLET = re.compile("파레트|파렛트|빠레트|빠렛트|팔렛트|팔렛|파렛|빠렛")
 _DIM = 256
+_BATCH = 32  # 한 번에 임베딩할 글 수. 용어 500개를 한꺼번에 보내면 CPU에서 30초가 넘어 시간 초과로 실패한다
 # 날짜와 시간 표현은 사전에 넣을 말이 아니다. 기간은 date_range.py가 읽는다
 _DATE = re.compile(r"(오늘|어제|그제|그저께|금일|작일|최근|방금|이번|지난|저번|올해|작년|\d+(년|월|일|시|분|주|개월|시간))(주|달|월|해|년|\d+|일|동안|간|이내|전)*")
 
@@ -123,7 +124,7 @@ class Embedder:
             return []
         if self.backend != NGRAM:
             try:
-                return self._remote(texts)
+                return [v for i in range(0, len(texts), _BATCH) for v in self._remote(texts[i : i + _BATCH])]
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 log.warning("임베딩 모델을 쓰지 못해 글자 모양으로 찾습니다: %s: %s", type(exc).__name__, exc)
                 self.backend = NGRAM  # 이 요청 동안은 다시 부르지 않는다
