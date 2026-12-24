@@ -17,9 +17,17 @@ GitHub 위키는 저장소와 따로 관리된다. 문서는 `docs/`에서만 �
 1. 저장소의 **Settings → General → Features**에서 **Wikis**를 켠다.
 2. **Wiki** 탭에서 **Create the first page**를 누르고 아무 글이나 저장한다. 첫 페이지가 있어야 아래의 받기가 된다.
 
-## 2. 페이지 올리기
+## 2. 자동으로 갱신된다
 
-저장소 폴더에서 차례로 실행한다.
+`main`의 `docs/`가 바뀌면 GitHub Actions([`wiki.yml`](../.github/workflows/wiki.yml))가 위키를 다시 만들어 올린다. 바로 돌리려면 저장소의 **Actions → 위키 갱신 → Run workflow**를 누른다.
+
+- **위키에서 직접 고치지 않는다.** 다음 갱신 때 덮이고, 위키에서 새로 만든 페이지는 지워진다.
+- 새 문서를 위키에 넣으려면 `scripts/ops/build_wiki.py`의 `GROUPS`에 한 줄을 더한다.
+- `Checkout wiki`에서 실패하면 위키가 꺼져 있거나 첫 페이지가 없는 것이다. 1절을 한다.
+
+## 3. 손으로 올리기
+
+Actions를 쓸 수 없을 때만 한다. 저장소 폴더에서 차례로 실행한다.
 
 ```bash
 git clone https://github.com/Codyssey-three-channel/A7-1-warehouse-safety.wiki.git ../a7-1-wiki
@@ -33,4 +41,4 @@ python3 scripts/ops/build_wiki.py --repo Codyssey-three-channel/A7-1-warehouse-s
 git -C ../a7-1-wiki add -A && git -C ../a7-1-wiki commit -m "문서 갱신" && git -C ../a7-1-wiki push
 ```
 
-문서를 고친 뒤에는 둘째와 셋째만 다시 한다. 위키에서 직접 고친 내용은 다음에 덮인다.
+다음부터는 둘째와 셋째만 다시 한다.
