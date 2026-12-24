@@ -83,6 +83,7 @@
 - 모델이 배운 물건 목록: `model_cards.json`과 `adapters.py`의 `TrainedClassesOnly`
 - 사진 백업·복구: `storage_backup.py`
 - 평가 사진 정답표 도구: `scripts/bench/q40_manifest.py`, `q40_boxes.py`
+- 용어집, 새 평가 질문과 재는 도구: `scripts/bench/glossary_terms_v1.csv`, `llm_human_v1.jsonl`, `eval_glossary.py`. 용어와 질문은 cho 작성자가 새로 썼다
 - 촬영분·장소로 다시 나누기: `scripts/dataset/clip_split.py`
 - 공개 사진을 학습 목록에 더하기: `scripts/dataset/add_open_photos.py`
 - 팔레트와 나무상자를 헷갈리는지 재기: `scripts/training/check_pallet_confusion.py`
