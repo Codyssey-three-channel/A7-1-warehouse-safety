@@ -815,6 +815,11 @@ def _query_system_msg(terms: list[tuple[str, str]], *, local: bool = False) -> s
     )
 
 
+def local_query_prompt(question: str, terms: list[tuple[str, str]] = ()) -> str:
+    """로컬 LLM에 보내는 글 전체. 파인튜닝 자료(scripts/training/qwen)도 이 함수로 만든다. 다르면 학습한 효과가 화면에서 나오지 않는다."""
+    return f"{_query_system_msg(terms, local=True)}{_word_hints(question)}\nUser: {question}"
+
+
 def _is_valid_query_plan_shape(plan: Any) -> bool:
     return (
         isinstance(plan, dict)
@@ -982,13 +987,13 @@ class LocalLLMAdapter:
         if backend == "api":
             return self._api_query_plan(prompt, terms)
         if backend == "ollama":
-            system_msg = _query_system_msg(terms, local=True)  # 형식은 response_schema가 강제한다
+            text = local_query_prompt(prompt, terms)  # 형식은 response_schema가 강제한다
             last_err: Exception | None = None
             attempts = max(1, self.settings.llm_max_retries + 1)
             for _ in range(attempts):
                 try:
                     body = self._call_ollama(
-                        f"{system_msg}{_word_hints(prompt)}\nUser: {prompt}",
+                        text,
                         response_schema=LOCAL_QUERY_PLAN_JSON_SCHEMA,
                     )
                     plan = json.loads(body.get("response", "{}"))
