@@ -41,6 +41,21 @@ class ModelFileTests(unittest.TestCase):
             with mock.patch.object(preflight_check, "SEGMENTER_SHA256", "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"):
                 self.assertEqual(errors(), [])
 
+    def test_face_model_is_required(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"MODELS_DIR": tmp}
+
+            def errors():
+                return [e for e in preflight_check.check_prod_env(env) if "얼굴" in e]
+
+            self.assertIn("비어", errors()[0])
+            env["FACE_MODEL_PATH"] = "/models/f.onnx"
+            self.assertIn("없습니다", errors()[0])
+            (Path(tmp) / "f.onnx").write_bytes(b"foo")
+            self.assertIn("SHA-256", errors()[0])
+            with mock.patch.object(preflight_check, "FACE_SHA256", "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"):
+                self.assertEqual(errors(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

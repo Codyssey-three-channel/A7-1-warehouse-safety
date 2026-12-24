@@ -17,7 +17,7 @@
 | `Q7` 합성/`test` 혼입 하드 차단 | DB `CHECK (NOT (is_synthetic AND split='test'))`, API `422`, `remap_and_merge.py`, `validate_splits.py` | ✅ 완료 | 4중 가드 |
 | 가중치 무결성·추적 | `inspections`에 `model_id`, `model_version`, `weights_sha256`, `conf_threshold` 기록 | ✅ 완료 | `adapters.py` SHA-256 계산 및 fail-closed 로더 |
 | `custom-datasets` API (`F-13`) | `GET/POST /custom-datasets`, `POST /samples`(`asset_id` 연동), `GET /export`, `POST /from-false-positives` (`auth_hierarchy.py`) | ✅ 완료 | `Q7` 검증 내장, `FALSE_POSITIVE` 승인 건 `retrain_pool` 추출 완료 |
-| `custom-datasets` UI (`SCR-05`) | `SectorPages.tsx` 내 간단 샘플 등록 연동 | 🟡 부분 구현 | 다각도 업로드·박스 검수·버전 비교 UI는 P2 현장 연동 시 확장 |
+| `custom-datasets` UI (`SCR-05`) | `DatasetUpload.tsx`에서 사진 여러 장 올리기 | 🟡 부분 구현 | 박스 검수·버전 비교 UI는 P2 현장 연동 시 확장 |
 | 추론 벤치마크 CLI | `scripts/bench/benchmark_inference.py` | ✅ 완료 | 실서버 GPU/Ollama 실행 대기 |
 | **학습·평가·ONNX 변환 스크립트** | `scripts/training/{train_yolo,eval_on_q40,export_onnx,build_retrain_pool}.py` + `configs/train/baseline_6class.yaml` | ✅ 골격·검증 완료 | `4/4` 단위 테스트 통과 (실학습만 외부 GPU+데이터 확보 시 실행) |
 

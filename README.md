@@ -100,12 +100,12 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 |---|---|---|
 | `backend/app/` | 34개 `.py` · DB 37개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
 | `backend/alembic/versions/` | 11개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` → `0008_object_margin` → … → `0011_repair_substitute` |
-| `backend/tests/` | 24개 파일 · **388 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
+| `backend/tests/` | 27개 파일 · **421 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
 | `frontend/src/` | 29개 TS/TSX · **23 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
 | `scripts/dataset/` | 파이프라인 + **21 passed** | AI-Hub `510` / Roboflow 매핑·병합·혼입 검증, 촬영분·장소로 다시 나누기(`clip_split.py`) |
 | `scripts/training/` | 학습/비교/변환/게이트, Kaggle 묶기 + **26 passed** | `train_yolo.py`, `compare_yolo.py`, `train_rfdetr.py`, `score_detectors.py`, `export_onnx.py`, `eval_on_q40.py` |
 | `scripts/bench/` | 벤치/골드셋 + **19 passed** | `llm_gold_v1.jsonl` (`100건`), `eval_llm_json.py`, `eval_zone_judgment.py`, `benchmark_inference.py` |
-| `scripts/ops/` | 운영 도구 + **4 passed** | `preflight_check.py`(모델 해시 확인 포함), `check_llm.py`, `check_notify.py`, `backup_restore.sh`, `run_training_comparison.py`, `build_wiki.py`(위키 만들기) |
+| `scripts/ops/` | 운영 도구 + **5 passed** | `preflight_check.py`(모델 해시 확인 포함), `check_llm.py`, `check_notify.py`, `backup_restore.sh`, `run_training_comparison.py`, `build_wiki.py`(위키 만들기) |
 | `infra/` | Postgres · Nginx · Systemd | `post_migrate_hardening.sql`, TLS/리버스 프록시, Edge 워치독 |
 | `docs/` | **38개** `.md` | 명세·결정 로그(`Q1~Q42`)·설계 8편·런북·LLM 계획·브랜치 전략 |
 | `01_*.md` ~ `06_*.md` | 6개 | 초기 인수인계 아카이브(`main` 보존본) |
@@ -122,7 +122,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 
 **자동 검증 테스트**
 ### 488 passed
-<sub>Backend 388 · FE 23 · Bench/Data/Train/Ops/Demo 77</sub>
+<sub>Backend 421 · FE 34 · Bench/Data/Train/Ops/Demo 82</sub>
 
 </td>
 <td width="25%" align="center">
@@ -157,7 +157,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 
 | 검사 | 명령 | 결과 |
 |---|---|---|
-| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **388 passed** |
+| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **421 passed** |
 | Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **23 passed** · 0 error |
 | Dataset 파이프라인 | `for t in scripts/dataset/test_*.py; do .venv/bin/python -m unittest $t; done` | **21 passed** |
 | 학습 · 승격 게이트 | `for t in scripts/training/test_*.py scripts/training/kaggle/test_*.py; do .venv/bin/python -m unittest $t; done` | **27 passed** (4개는 `ultralytics`가 있을 때만 실행) |

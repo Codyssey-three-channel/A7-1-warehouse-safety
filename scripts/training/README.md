@@ -26,6 +26,9 @@ python scripts/ops/run_training_comparison.py --data <dataset.yaml> --output <�
 # 7) 학습과 검증이 같은 촬영분을 나눠 갖지 않게 목록을 다시 나누기
 python scripts/dataset/clip_split.py --dataset <폴더> --output <새 폴더> --holdout-places F02,G03,G05
 
+# 7-1) 처음 보는 사진으로 채점하고, 장소를 나눠 다시 학습해 채점하기까지 한 번에
+python scripts/training/run_place_split.py --filtered <filtered_dataset> --full <거르기 전 폴더>
+
 # 8) RF-DETR 학습과 YOLO26s와의 비교: docs/rfdetr_comparison.md
 
 # 9) Qwen3.5 파인튜닝(윈도우): docs/qwen_windows_guide.md

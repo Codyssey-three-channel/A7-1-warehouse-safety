@@ -204,7 +204,7 @@ def test_06_reference_photo_is_changed_by_approval(demo_client, db):  # noqa: F8
     cam = db.scalar(select(Camera).order_by(Camera.name))
     adapters.get_detector_adapter()
     detector_people = []
-    import app.api.registration as reg
+    import app.services.photos as reg
 
     class Fake:
         def detect(self, *_a, **_k):

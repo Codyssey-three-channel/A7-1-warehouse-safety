@@ -16,15 +16,15 @@
 | SCR-02 | 대시보드 | `/` | 됨 | [이슈 18](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/18) |
 | SCR-03 | 섹터 상세 | `/sectors/:zoneId` | 됨 | [이슈 19](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/19) |
 | SCR-04 | 카메라와 바닥 거리 보정 | `/cameras/:cameraId/calibration` | 됨 | [이슈 20](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/20) |
-| SCR-05 | 물체 등록 | `/zones/:zoneId/register` | 구현 남음 | [이슈 21](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/21) |
-| SCR-06 | 알림 목록 | `/alerts` | 구현 남음 | [이슈 22](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/22) |
-| SCR-07 | 알림 상세 | `/alerts/:eventId` | 구현 남음 | [이슈 23](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/23) |
+| SCR-05 | 물체 등록 | `/zones/:zoneId/register` | 됨 | [이슈 21](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/21) |
+| SCR-06 | 알림 목록 | `/alerts` | 됨 | [이슈 22](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/22) |
+| SCR-07 | 알림 상세 | `/alerts/:eventId` | 됨 | [이슈 23](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/23) |
 | SCR-08 | 보고서 | `/reports` | 됨 | [이슈 24](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/24) |
-| SCR-09 | 교육과 개선 | `/training` | 구현 남음 | [이슈 25](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/25) |
+| SCR-09 | 교육과 개선 | `/training` | 됨 | [이슈 25](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/25) |
 | SCR-10 | 질문 조회 | `/assistant` | 됨 | [이슈 26](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/26) |
 | SCR-11 | 전자결재함 | `/approvals` | 됨 | [이슈 27](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/27) |
-| SCR-12 | 결재선과 대리 결재 | `/approvals/admin` | 구현 남음 | [이슈 28](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/28) |
-| SCR-13 | 관리와 감사 기록 | `/admin` | 구현 남음 | [이슈 29](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/29) |
+| SCR-12 | 결재선과 대리 결재 | `/approvals/admin` | 됨 | [이슈 28](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/28) |
+| SCR-13 | 관리와 감사 기록 | `/admin` | 됨 | [이슈 29](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/29) |
 
 구역 등록 화면(`/zones/new`)은 통합하면서 더했고 번호가 없다. 섹터 상세의 [구역 등록]으로 들어간다.
 
@@ -136,7 +136,7 @@
 
 ## SCR-05 물체 등록
 
-**담당:** giyeop 작성자 · **상태:** 구현 남음 (설계에 있는 것 중 아직 만들지 않은 것이 있다) · **주소:** `/zones/:zoneId/register` · **기능:** F-04, F-13
+**담당:** giyeop 작성자 · **상태:** 됨 (코드와 자동 시험이 있다) · **주소:** `/zones/:zoneId/register` · **기능:** F-04, F-13
 
 ![물체 등록 화면](../assets/screens/scr-05.jpg)
 
@@ -148,12 +148,9 @@
 
 - 사진에서 물건을 누르면 윤곽이 나온다. 점을 끌어 고친다
 - 수량을 넣으면 수량 규칙도 함께 만든다
+- 학습 사진을 한 번에 20장까지 올린다. 사람이 보이거나 이미 올린 사진은 빼고 이유를 알려 준다
 
-**남은 것**
-
-- [ ] 학습 자료 탭에서 사진 파일을 올릴 수 없다 (F-13)
-
-**구현한 곳:** [`SectorPages.tsx`](../../frontend/src/pages/SectorPages.tsx), [`PointPicker.tsx`](../../frontend/src/components/PointPicker.tsx)
+**구현한 곳:** [`SectorPages.tsx`](../../frontend/src/pages/SectorPages.tsx), [`PointPicker.tsx`](../../frontend/src/components/PointPicker.tsx), [`DatasetUpload.tsx`](../../frontend/src/components/DatasetUpload.tsx)
 
 **원본에서 참고한 곳**
 
@@ -163,7 +160,7 @@
 
 ## SCR-06 알림 목록
 
-**담당:** giyeop 작성자 · **상태:** 구현 남음 (설계에 있는 것 중 아직 만들지 않은 것이 있다) · **주소:** `/alerts` · **기능:** F-07, F-08
+**담당:** giyeop 작성자 · **상태:** 됨 (코드와 자동 시험이 있다) · **주소:** `/alerts` · **기능:** F-07, F-08
 
 ![알림 목록 화면](../assets/screens/scr-06.jpg)
 
@@ -174,12 +171,8 @@
 
 **할 수 있는 것**
 
-- 단계로 거른다
-- 여러 건을 골라 '사용 중'으로 처리한다. '우선 확인'은 고를 수 없다
-
-**남은 것**
-
-- [ ] 구역, 담당자, 기간으로 거르는 칸이 없다
+- 단계, 구역, 주 담당자, 발생일로 거른다
+- 여러 건을 골라 '사용 중'으로 처리한다. '우선 확인'과 맡지 않은 구역의 알림은 고를 수 없다
 
 **구현한 곳:** [`AlertPages.tsx`](../../frontend/src/pages/AlertPages.tsx)
 
@@ -193,7 +186,7 @@
 
 ## SCR-07 알림 상세
 
-**담당:** giyeop 작성자 · **상태:** 구현 남음 (설계에 있는 것 중 아직 만들지 않은 것이 있다) · **주소:** `/alerts/:eventId` · **기능:** F-06, F-07, F-08
+**담당:** giyeop 작성자 · **상태:** 됨 (코드와 자동 시험이 있다) · **주소:** `/alerts/:eventId` · **기능:** F-06, F-07, F-08
 
 ![알림 상세 화면](../assets/screens/scr-07.jpg)
 
@@ -201,14 +194,12 @@
 
 - 표시한 사진, 원본, 다시 본 사진
 - 상태가 바뀐 기록, 보낸 알림
+- 조치 기록과 조치한 뒤의 사진
 
 **할 수 있는 것**
 
-- 확인, 사유 저장, 조치 기록, 다시 보기, 종결 결재
-
-**남은 것**
-
-- [ ] 조치한 사진을 붙이는 칸이 없다
+- 확인, 사유 저장, 조치 기록과 사진 붙이기, 다시 보기, 종결 결재
+- 구역 담당자가 맡지 않은 구역의 알림은 보기만 한다
 
 **구현한 곳:** [`AlertPages.tsx`](../../frontend/src/pages/AlertPages.tsx)
 
@@ -249,21 +240,17 @@
 
 ## SCR-09 교육과 개선
 
-**담당:** giyeop 작성자 · **상태:** 구현 남음 (설계에 있는 것 중 아직 만들지 않은 것이 있다) · **주소:** `/training` · **기능:** F-11
+**담당:** giyeop 작성자 · **상태:** 됨 (코드와 자동 시험이 있다) · **주소:** `/training` · **기능:** F-11
 
 ![교육과 개선 화면](../assets/screens/scr-09.jpg)
 
 **보이는 것**
 
-- 교육한 날, 대상, 내용, 참석자
+- 교육한 날, 대상, 내용, 관련 알림, 참석자
 
 **할 수 있는 것**
 
-- 교육을 등록하면 바로 반영된다
-
-**남은 것**
-
-- [ ] 관련 알림과 교육 날짜를 고르는 칸이 없다 (F-11)
+- 교육한 날과 관련 알림(최근 100건)을 골라 등록하면 바로 반영된다
 
 **구현한 곳:** [`ReportsTrainingLlm.tsx`](../../frontend/src/pages/ReportsTrainingLlm.tsx)
 
@@ -325,25 +312,21 @@
 
 ## SCR-12 결재선과 대리 결재
 
-**담당:** giyeop 작성자 · **상태:** 구현 남음 (설계에 있는 것 중 아직 만들지 않은 것이 있다) · **주소:** `/approvals/admin` · **기능:** F-15
+**담당:** giyeop 작성자 · **상태:** 됨 (코드와 자동 시험이 있다) · **주소:** `/approvals/admin` · **기능:** F-15
 
 ![결재선과 대리 결재 화면](../assets/screens/scr-12.jpg)
 
 **보이는 것**
 
 - 문서 11가지의 결재 순서
-- 지금 유효한 대리인
+- 대리인과 기간, 문서 종류, 적용 중인지
 
 **할 수 있는 것**
 
-- 대리인을 '지금부터 3일'로 등록한다
+- 결재선의 단계, 역할, 기한을 고쳐 결재로 올린다 (사업장 관리자, 현장 관리자). 이미 올린 문서는 올릴 때의 결재선을 쓴다
+- 기간과 문서 종류를 골라 대리인을 등록하고 일찍 끝낸다
 
-**남은 것**
-
-- [ ] 결재선을 고칠 수 없다. 보기만 된다
-- [ ] 대리 기간과 문서 종류를 고를 수 없다
-
-**구현한 곳:** [`ApprovalAdminPages.tsx`](../../frontend/src/pages/ApprovalAdminPages.tsx)
+**구현한 곳:** [`ApprovalAdminPages.tsx`](../../frontend/src/pages/ApprovalAdminPages.tsx), [`AdminEditors.tsx`](../../frontend/src/pages/AdminEditors.tsx)
 
 **원본에서 참고한 곳**
 
@@ -353,7 +336,7 @@
 
 ## SCR-13 관리와 감사 기록
 
-**담당:** giyeop 작성자 · **상태:** 구현 남음 (설계에 있는 것 중 아직 만들지 않은 것이 있다) · **주소:** `/admin` · **기능:** F-14
+**담당:** giyeop 작성자 · **상태:** 됨 (코드와 자동 시험이 있다) · **주소:** `/admin` · **기능:** F-14
 
 ![관리와 감사 기록 화면](../assets/screens/scr-13.jpg)
 
@@ -365,13 +348,10 @@
 
 - 사용자와 사업장을 추가하고 사용자를 정지한다
 - 기한이 지난 자료를 지금 정리한다
+- 알림 정책의 채널, 간격, 상급자를 고쳐 결재로 올린다. 화면 알림과 '우선 확인'은 끌 수 없다
+- 감사 기록을 기간과 사람으로 거르고 바뀌기 전과 뒤의 값을 본다
 
-**남은 것**
-
-- [ ] 알림 정책을 고칠 수 없다. 서버의 결재 반영은 있고 화면만 없다
-- [ ] 감사 기록을 기간이나 사람으로 거르거나 전후 값을 볼 수 없다
-
-**구현한 곳:** [`ApprovalAdminPages.tsx`](../../frontend/src/pages/ApprovalAdminPages.tsx)
+**구현한 곳:** [`ApprovalAdminPages.tsx`](../../frontend/src/pages/ApprovalAdminPages.tsx), [`AdminEditors.tsx`](../../frontend/src/pages/AdminEditors.tsx)
 
 **원본에서 참고한 곳**
 

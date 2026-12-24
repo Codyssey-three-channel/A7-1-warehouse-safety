@@ -1,8 +1,8 @@
 // 참고한 원본 (표: docs/code_origins.md)
 // - giyeop frontend/src/pages/AlertPages.tsx (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 A7-1-integrated의 git blame으로 본다.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { apiFetch, formatKST } from '../lib/api';
+import { apiFetch, formatKST, query } from '../lib/api';
 import { AlertBadge, AuthImage, DemoControlBar, Handled, StatusBadge } from '../components/Common';
 import { useLiveReload } from '../lib/live';
 
@@ -19,11 +19,17 @@ const VERDICT_LABELS: Record<string, string> = {
 export function AlertListPage() {
   const [tab, setTab] = useState<'action_required' | 'today_closed'>('action_required');
   const [levelFilter, setLevelFilter] = useState('');
+  const [filters, setFilters] = useState({ zone_id: '', assignee_id: '', date_from: '', date_to: '' });
+  const [zones, setZones] = useState<any[]>([]);
+  const [users, setUsers] = useState<any[]>([]);
   const [rows, setRows] = useState<any[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   const [hours, setHours] = useState(2);
   const [msg, setMsg] = useState<string | null>(null);
-  const canPick = (ev: any) => tab === 'action_required' && ev.alert_level !== 'PRIORITY' && !ev.is_priority_zone && ['ALERT_OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'].includes(ev.action_status);
+  const lastLoad = useRef(0);
+  const setFilter = (key: string) => (e: { target: { value: string } }) => setFilters({ ...filters, [key]: e.target.value });
+  const box = 'rounded border border-slate-300 bg-white px-2 py-1';
+  const canPick = (ev: any) => tab === 'action_required' && ev.can_handle !== false && ev.alert_level !== 'PRIORITY' && !ev.is_priority_zone && ['ALERT_OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'].includes(ev.action_status);
 
   async function markInUse() {
     try {
@@ -37,14 +43,19 @@ export function AlertListPage() {
 
   async function load() {
     setPicked([]);
-    const q = new URLSearchParams({ tab });
-    if (levelFilter) q.set('alert_level', levelFilter);
-    setRows(await apiFetch<any[]>(`/events?${q.toString()}`));
+    const id = ++lastLoad.current;
+    const list = await apiFetch<any[]>(`/events?${query({ tab, alert_level: levelFilter, ...filters })}`);
+    if (id === lastLoad.current) setRows(list); // 조건을 빨리 바꾸면 먼저 보낸 요청이 늦게 올 수 있다
   }
 
   useEffect(() => {
-    load();
-  }, [tab, levelFilter]);
+    setMsg(null);
+    load().catch((e) => setMsg(`오류: ${e.message}`));
+  }, [tab, levelFilter, filters]);
+  useEffect(() => {
+    apiFetch<any[]>('/zones').then(setZones).catch(() => {});
+    apiFetch<any[]>('/users').then(setUsers).catch(() => {});
+  }, []);
   // 고르는 중에는 다시 읽지 않는다. 선택이 풀린다
   useLiveReload(() => load().catch(() => {}), (u) => picked.length === 0 && (u.type.startsWith('event.') || u.type === 'approval.updated'));
 
@@ -67,7 +78,7 @@ export function AlertListPage() {
 
       <DemoControlBar onRan={load} />
 
-      <div className="flex gap-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
         {[['', '전체'], ['PRIORITY', '우선 확인'], ['NEEDS_REVIEW', '확인 필요'], ['CAUTION', '주의']].map(([val, lbl]) => (
           <button
             key={val}
@@ -77,6 +88,21 @@ export function AlertListPage() {
             {lbl}
           </button>
         ))}
+        <select aria-label="구역" className={box} value={filters.zone_id} onChange={setFilter('zone_id')}>
+          <option value="">모든 구역</option>
+          {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+        </select>
+        <select aria-label="주 담당자" className={box} value={filters.assignee_id} onChange={setFilter('assignee_id')}>
+          <option value="">모든 담당자</option>
+          {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+        </select>
+        <span className="flex items-center gap-1">
+          발생일
+          <input type="date" aria-label="발생일 시작" className={box} value={filters.date_from} max={filters.date_to || undefined} onChange={setFilter('date_from')} />
+          ~
+          <input type="date" aria-label="발생일 끝" className={box} value={filters.date_to} min={filters.date_from || undefined} onChange={setFilter('date_to')} />
+        </span>
+        {Object.values(filters).some(Boolean) && <button onClick={() => setFilters({ zone_id: '', assignee_id: '', date_from: '', date_to: '' })} className="text-sky-700 hover:underline">조건 지우기</button>}
       </div>
 
       {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
@@ -151,6 +177,8 @@ export function AlertDetailPage() {
   const [data, setData] = useState<any | null>(null);
   const [imgTab, setImgTab] = useState<'overlay' | 'raw' | 'recheck'>('overlay');
   const [actionText, setActionText] = useState('');
+  const [photo, setPhoto] = useState<File | null>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
   const [reason, setReason] = useState('IN_USE');
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -167,17 +195,31 @@ export function AlertDetailPage() {
   async function doPost(path: string, body?: any) {
     setMsg(null);
     try {
-      const r = await apiFetch(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined });
+      const r = await apiFetch(path, { method: 'POST', body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined });
       setMsg(r.message || '처리 완료되었습니다.');
       setActionText('');
       load();
+      return true;
     } catch (e: any) {
       setMsg(`오류: ${e.message}`);
+      return false;
+    }
+  }
+
+  async function saveAction() {
+    if (!photo) return doPost(`/events/${eventId}/actions`, { content: actionText || '현장 정리 조치 진행' });
+    const form = new FormData();
+    form.append('content', actionText);
+    form.append('file', photo);
+    if (await doPost(`/events/${eventId}/action-photo`, form)) {
+      setPhoto(null);
+      if (photoInput.current) photoInput.current.value = '';
     }
   }
 
   if (!data) return <div className="text-xs text-slate-500">불러오는 중...</div>;
   const ev = data.event;
+  const locked = ev.can_handle === false;
   const assetId = imgTab === 'overlay' ? data.evidence.overlay_asset_id : imgTab === 'raw' ? data.evidence.raw_asset_id : data.evidence.recheck_asset_id;
 
   return (
@@ -205,7 +247,7 @@ export function AlertDetailPage() {
                   <button key={k} onClick={() => setImgTab(k)} className={`px-2.5 py-1 rounded font-medium ${imgTab === k ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}`}>{lbl}</button>
                 ))}
               </div>
-              <button onClick={() => doPost(`/events/${ev.id}/recheck`)} className="rounded border border-slate-300 px-2.5 py-1 font-medium hover:bg-slate-50">수동 재확인 요청</button>
+              <button disabled={locked} onClick={() => doPost(`/events/${ev.id}/recheck`)} className="rounded border border-slate-300 px-2.5 py-1 font-medium hover:bg-slate-50 disabled:opacity-40">수동 재확인 요청</button>
             </div>
             <AuthImage assetId={assetId} alt={ev.title} />
             <div className="text-xs text-slate-600">{ev.summary}</div>
@@ -227,6 +269,8 @@ export function AlertDetailPage() {
         <div className="space-y-3">
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5 text-xs">
             <h2 className="text-sm font-bold text-slate-800">확인 · 원인 · 조치 · 결재 종결</h2>
+            {locked && <p className="text-slate-600">맡은 구역의 알림이 아니어서 보기만 할 수 있습니다. 처리할 일이 있으면 구역 담당자나 관리자에게 알려 주세요.</p>}
+            {!locked && <>
             <div className="flex gap-2">
               <button onClick={() => doPost(`/events/${ev.id}/ack`)} className="flex-1 rounded-lg bg-sky-600 py-2 font-semibold text-white">알림 확인 (ACK)</button>
             </div>
@@ -245,12 +289,31 @@ export function AlertDetailPage() {
 
             <div className="pt-2 border-t border-slate-100 space-y-1.5">
               <textarea rows={2} className="w-full rounded border border-slate-300 px-2 py-1.5" placeholder="조치 내용 및 사후 처리 입력" value={actionText} onChange={(e) => setActionText(e.target.value)} />
-              <button onClick={() => doPost(`/events/${ev.id}/actions`, { content: actionText || '현장 정리 조치 진행' })} className="w-full rounded border border-slate-300 py-1.5 font-semibold">조치 기록 저장</button>
+              <label className="block text-slate-700">조치한 뒤의 사진 (선택)
+                <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" className="mt-0.5 block w-full" onChange={(e) => setPhoto(e.target.files?.[0] || null)} />
+              </label>
+              <button onClick={saveAction} className="w-full rounded border border-slate-300 py-1.5 font-semibold">조치 기록 저장</button>
               <button onClick={() => doPost(`/events/${ev.id}/resolve`, { note: actionText || '조치 완료 후 종결 요청' })} className="w-full rounded bg-emerald-600 py-1.5 font-semibold text-white">
                 {ev.alert_level === 'PRIORITY' ? '우선 확인 종결 결재 상신 (F-15)' : '종결 처리'}
               </button>
             </div>
+            </>}
           </div>
+
+          {data.actions.some((a: any) => a.action_type !== 'ACK') && (
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <h2 className="text-sm font-bold text-slate-800 mb-2">조치 기록</h2>
+              <div className="space-y-3 text-xs">
+                {data.actions.filter((a: any) => a.action_type !== 'ACK').map((a: any) => (
+                  <div key={a.id} className="space-y-1">
+                    <div className="text-slate-800">{a.content}</div>
+                    <div className="text-[10px] text-slate-500">{a.actor} · {formatKST(a.created_at)}</div>
+                    {a.photo_asset_id && <AuthImage assetId={a.photo_asset_id} alt="조치한 뒤의 사진" />}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <h2 className="text-sm font-bold text-slate-800 mb-2">상태 전이 타임라인</h2>

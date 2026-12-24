@@ -74,6 +74,7 @@ class Settings(BaseSettings):
 
     segmenter_backend: str = "mock"  # mock | mobilesam
     segmenter_weights_path: str = ""
+    face_model_path: str = ""  # 얼굴 찾기 모델(YuNet). 비우면 실제 탐지기로는 보고서에 사진을 넣을 수 없다 (B2)
 
     llm_backend: str = "mock"  # mock | ollama | api
     # 외부 API (C1, 5.6절). OpenAI 호환 chat/completions 형식. 질문 문장, 표 구조, 상태값만 보낸다

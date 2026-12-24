@@ -6,6 +6,7 @@ import { apiFetch, formatKST, getSavedUser } from '../lib/api';
 import { useLiveReload } from '../lib/live';
 import { className, DAYS, OBJECT_CLASSES, PLANNED, ROLES, RULE_TYPES } from '../lib/labels';
 import { AuthImage } from '../components/Common';
+import DatasetUpload from '../components/DatasetUpload';
 import PointPicker, { addPoint, Point } from '../components/PointPicker';
 import { AssignmentEditor, CameraCreateForm, ObjectEditor, RuleEditor, ScheduleEditor, useObjectFields, ZoneEditor } from './ZoneEditors';
 
@@ -395,8 +396,6 @@ export function RegisterObjectPage() {
   const [segPoly, setSegPoly] = useState<number[][] | null>(null);
   const [label, setLabel] = useState('');
   const [clsName, setClsName] = useState('cardboard_box');
-  const [dsSplit, setDsSplit] = useState<'train' | 'val' | 'test'>('train');
-  const [isSyn, setIsSyn] = useState(true);
   const { values, fields } = useObjectFields();
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -446,19 +445,6 @@ export function RegisterObjectPage() {
     }
   }
 
-  async function addSample() {
-    try {
-      const ds = await apiFetch('/custom-datasets', { method: 'POST', body: JSON.stringify({ name: `${clsName} 맞춤셋` }) });
-      const s = await apiFetch(`/custom-datasets/${ds.id}/samples`, {
-        method: 'POST',
-        body: JSON.stringify({ split: dsSplit, is_synthetic: isSyn, annotation_json: { label: clsName } }),
-      });
-      setMsg(`샘플 적재 성공: split=${s.split}, is_synthetic=${s.is_synthetic}`);
-    } catch (err: any) {
-      setMsg(`차단됨: ${err.message}`);
-    }
-  }
-
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -501,21 +487,7 @@ export function RegisterObjectPage() {
               <button className="w-full rounded-lg bg-sky-600 py-2 font-semibold text-white hover:bg-sky-700">등록 결재 올리기</button>
             </form>
           ) : (
-            <div className="space-y-3 text-xs">
-              <h2 className="text-sm font-bold text-slate-800">맞춤 데이터셋 분리 가드 (Q7)</h2>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={isSyn} onChange={(e) => { setIsSyn(e.target.checked); if (e.target.checked && dsSplit === 'test') setDsSplit('train'); }} />
-                합성 데이터(is_synthetic)
-              </label>
-              <label className="block">Split 선택
-                <select className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={dsSplit} onChange={(e) => setDsSplit(e.target.value as any)}>
-                  <option value="train">train (학습 전용)</option>
-                  <option value="val">val (검증 전용)</option>
-                  <option value="test" disabled={isSyn}>test (실촬영 전용 — 합성 금지)</option>
-                </select>
-              </label>
-              <button onClick={addSample} className="w-full rounded-lg bg-slate-800 py-2 font-semibold text-white">샘플 적재 테스트</button>
-            </div>
+            <DatasetUpload />
           )}
         </div>
       </div>

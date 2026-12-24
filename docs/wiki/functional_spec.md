@@ -20,9 +20,9 @@
 | F-08 | 이탈, 사용 중, 수량 | giyeop | 확인 필요 | [이슈 9](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/9) |
 | F-09 | 안전 알림, 재알림, 상급자 알림 | cheol | 확인 필요 | [이슈 10](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/10) |
 | F-10 | 보고서 | cho | 확인 필요 | [이슈 11](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/11) |
-| F-11 | 교육과 개선 기록 | giyeop | 구현 남음 | [이슈 12](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/12) |
+| F-11 | 교육과 개선 기록 | giyeop | 됨 | [이슈 12](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/12) |
 | F-12 | 질문 조회와 용어 사전 | cho | 확인 필요 | [이슈 13](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/13) |
-| F-13 | 학습용 사진 모으기 | giyeop | 구현 남음 | [이슈 14](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/14) |
+| F-13 | 학습용 사진 모으기 | giyeop | 됨 | [이슈 14](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/14) |
 | F-14 | 로그인, 권한, 기록 보관 | giyeop | 확인 필요 | [이슈 15](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/15) |
 | F-15 | 전자결재 | giyeop | 됨 | [이슈 16](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/16) |
 
@@ -295,6 +295,7 @@
 - 확인만 하고 1시간 동안 조치가 없으면 다시 연다
 - 중요 구역이 10분 가려지거나 90초 끊기면 '확인 필요'로 알린다
 - 메신저와 메일은 글자만 보낸다
+- 구역 담당자는 맡은 구역의 알림만 처리한다. 담당자가 없는 구역은 모든 구역 담당자가 처리한다 (임시)
 
 **끝난 기준**
 
@@ -307,7 +308,7 @@
 
 **구현한 곳:** [`alert_confirm.py`](../../backend/app/services/alert_confirm.py), [`reminders.py`](../../backend/app/services/reminders.py), [`unseen.py`](../../backend/app/services/unseen.py), [`adapters.py`](../../backend/app/services/adapters.py)
 
-**시험:** [`test_alert_confirm.py`](../../backend/tests/test_alert_confirm.py), [`test_team_decisions.py`](../../backend/tests/test_team_decisions.py)
+**시험:** [`test_alert_confirm.py`](../../backend/tests/test_alert_confirm.py), [`test_team_decisions.py`](../../backend/tests/test_team_decisions.py), [`test_zone_permission.py`](../../backend/tests/test_zone_permission.py)
 
 **원본에서 참고한 곳**
 
@@ -336,7 +337,8 @@
 **끝난 기준**
 
 - [x] 화면, CSV, 공식본의 숫자가 같다
-- [ ] **실제 사진**이 들어간 PDF에서 얼굴이 보이지 않는다
+- [x] 실제 사진 400장으로 얼굴이 가려지는 비율을 쟀다 ([94.6%](../face_blur_check.md))
+- [ ] **현장 사진**이 들어간 PDF에서 얼굴이 보이지 않는다
 
 **남은 것**
 
@@ -356,28 +358,24 @@
 
 ## F-11 교육과 개선 기록
 
-**담당:** giyeop 작성자 · **상태:** 구현 남음 (설계에 있는 것 중 아직 만들지 않은 것이 있다) · **통합 명세:** C3
+**담당:** giyeop 작성자 · **상태:** 됨 (코드와 자동 시험이 있다) · **통합 명세:** C3
 
 반복되는 위반을 근거로 한 교육을 기록한다.
 
 **규칙**
 
 - 저장하면 바로 반영하고 감사 기록을 남긴다
+- 교육한 날과 관련 알림을 고른다. 앞으로 할 교육은 등록하지 않는다
 - 교육의 효과를 모델이 판단하지 않는다
 
 **끝난 기준**
 
 - [x] 교육을 등록하면 목록에 보인다
-- [ ] 화면에서 관련 알림을 골라 붙일 수 있다
-
-**남은 것**
-
-- 서버는 관련 알림(`related_event_id`)을 받지만 화면에서 고르는 칸이 없다
-- 교육 날짜를 고르는 칸이 없어 등록한 시각이 들어간다
+- [x] 화면에서 관련 알림을 골라 붙일 수 있다
 
 **구현한 곳:** [`reports_admin.py`](../../backend/app/api/reports_admin.py), [`ReportsTrainingLlm.tsx`](../../frontend/src/pages/ReportsTrainingLlm.tsx)
 
-**시험:** [`test_llm_reports_admin.py`](../../backend/tests/test_llm_reports_admin.py)
+**시험:** [`test_llm_reports_admin.py`](../../backend/tests/test_llm_reports_admin.py), [`test_admin_screens.py`](../../backend/tests/test_admin_screens.py)
 
 **원본에서 참고한 곳**
 
@@ -423,28 +421,24 @@
 
 ## F-13 학습용 사진 모으기
 
-**담당:** giyeop 작성자 · **상태:** 구현 남음 (설계에 있는 것 중 아직 만들지 않은 것이 있다) · **통합 명세:** A11
+**담당:** giyeop 작성자 · **상태:** 됨 (코드와 자동 시험이 있다) · **통합 명세:** A11
 
 현장 물건의 사진을 모아 다음 학습 자료로 쓴다.
 
 **규칙**
 
 - 합성 사진은 평가용(`test`)에 넣지 못한다
-- 평가 사진은 학습에 쓰지 않는다
+- 평가 사진은 학습에 쓰지 않는다. 이미 올린 사진은 다른 쪽에 다시 넣을 수 없다
+- 기한 없이 두므로 사람이 보이는 사진은 저장하지 않는다. 촬영 정보는 지운다
 
 **끝난 기준**
 
 - [x] 합성 사진을 평가용으로 넣으면 거부한다
-- [ ] 화면에서 사진 여러 장을 올릴 수 있다
-
-**남은 것**
-
-- 화면에서는 이름과 구분만 저장한다. **사진 파일을 올리는 기능이 없다**
-- 직접 찍은 사진은 지금은 학습 PC의 폴더에 바로 넣는다
+- [x] 화면에서 사진 여러 장을 올릴 수 있다
 
 **구현한 곳:** [`auth_hierarchy.py`](../../backend/app/api/auth_hierarchy.py), [`SectorPages.tsx`](../../frontend/src/pages/SectorPages.tsx), [`build_retrain_pool.py`](../../scripts/training/build_retrain_pool.py)
 
-**시험:** [`test_improvements_wave2.py`](../../backend/tests/test_improvements_wave2.py), [`test_wave3_hardening.py`](../../backend/tests/test_wave3_hardening.py)
+**시험:** [`test_improvements_wave2.py`](../../backend/tests/test_improvements_wave2.py), [`test_wave3_hardening.py`](../../backend/tests/test_wave3_hardening.py), [`test_admin_screens.py`](../../backend/tests/test_admin_screens.py)
 
 **원본에서 참고한 곳**
 
@@ -500,19 +494,16 @@
 - 바꾸기 전과 뒤의 값을 함께 보여 준다
 - 끝난 문서는 해시를 남겨 바뀌지 않았는지 확인한다
 - 반려할 때는 사유를 적는다
+- 결재선을 바꾸는 것도 결재를 받는다. 맡은 사용자가 없는 역할은 넣을 수 없다
 
 **끝난 기준**
 
 - [x] 본인 승인은 서버에서 막힌다
 - [x] 결재 사이에 값이 바뀌었으면 반영하지 않고 알린다
 
-**남은 것**
-
-- 결재선을 고치는 화면은 SCR-12 이슈에 있다
-
 **구현한 곳:** [`approval_service.py`](../../backend/app/services/approval_service.py), [`events_approvals.py`](../../backend/app/api/events_approvals.py), [`ApprovalDiff.tsx`](../../frontend/src/components/ApprovalDiff.tsx)
 
-**시험:** [`test_approvals_f15.py`](../../backend/tests/test_approvals_f15.py)
+**시험:** [`test_approvals_f15.py`](../../backend/tests/test_approvals_f15.py), [`test_admin_screens.py`](../../backend/tests/test_admin_screens.py)
 
 **원본에서 참고한 곳**
 

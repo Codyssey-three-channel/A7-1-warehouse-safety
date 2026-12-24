@@ -234,6 +234,7 @@ def test_phase_a_compose_preflight_vite_and_ci() -> None:
         "DATABASE_URL": "postgresql+psycopg://app_rw:strongpw@postgres:5432/safety_cv",
         "LLM_RO_DATABASE_URL": "postgresql+psycopg://llm_ro:strongro@postgres:5432/safety_cv",
         "DETECTOR_BACKEND": "onnx",
+        "FACE_MODEL_PATH": "/opt/face.onnx",
         "LLM_BACKEND": "ollama",
         "STORAGE_BACKEND": "minio",
         **{k: "d" * 24 for k in ("POSTGRES_ADMIN_PASSWORD", "POSTGRES_APP_PASSWORD", "POSTGRES_LLM_RO_PASSWORD", "REDIS_PASSWORD", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY")},

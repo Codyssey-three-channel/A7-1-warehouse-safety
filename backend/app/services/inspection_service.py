@@ -59,6 +59,7 @@ from app.services.alert_confirm import (
     verdict_of,
 )
 from app.services.change_gate import GateDecision, compare_frames, parse_ignore_rects
+from app.services.faces import BLUR_SCORE, FaceModelMissing, find_faces
 from app.services.pubsub import broker
 from app.services.zone_inspector import CannotInspect, ZoneResult, ZoneSpec, get_zone_inspector, judge
 from app.services.scene_renderer import render_overlay
@@ -86,16 +87,16 @@ def _hash_file(path: str, _mtime_ns: int, _size: int) -> str:
     return h.hexdigest()
 
 
-def _apply_person_face_blur(image_bytes: bytes, detections: list[DetectionResult]) -> tuple[bytes, bool]:
-    """face_blur_enabled=true 시 person 탐지 상단 35%(안면 영역)에 Pillow GaussianBlur 적용."""
-    person_boxes = [
-        d["bbox_xyxy"]
+def _apply_person_face_blur(image_bytes: bytes, detections: list[DetectionResult], faces: list[list[float]] | None = None) -> tuple[bytes, bool]:
+    """찾은 사람의 위쪽 35%와 얼굴 모델이 찾은 네모(faces)를 흐리게 한다."""
+    regions = [
+        [d["bbox_xyxy"][0], d["bbox_xyxy"][1], d["bbox_xyxy"][2], d["bbox_xyxy"][1] + (d["bbox_xyxy"][3] - d["bbox_xyxy"][1]) * 0.35]
         for d in detections
         if str(d.get("class_name", "")).strip().lower() == "person"
         and isinstance(d.get("bbox_xyxy"), list)
         and len(d["bbox_xyxy"]) == 4
-    ]
-    if not person_boxes or not image_bytes:
+    ] + (faces or [])
+    if not regions or not image_bytes:
         return image_bytes, False
     try:
         img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
@@ -103,12 +104,12 @@ def _apply_person_face_blur(image_bytes: bytes, detections: list[DetectionResult
         return image_bytes, False
     w, h = img.size
     applied = False
-    for bx in person_boxes:
+    for bx in regions:
         x1, y1, x2, y2 = map(float, bx)
         ix1 = max(0, min(w - 1, int(x1)))
         iy1 = max(0, min(h - 1, int(y1)))
         ix2 = max(ix1 + 1, min(w, int(x2)))
-        iy2 = max(iy1 + 1, min(h, int(y1 + (y2 - y1) * 0.35)))
+        iy2 = max(iy1 + 1, min(h, int(y2)))
         if ix2 > ix1 and iy2 > iy1:
             # 가까이 찍힌 큰 얼굴은 고정된 세기로는 알아볼 수 있어 크기에 맞춘다
             crop = img.crop((ix1, iy1, ix2, iy2)).filter(ImageFilter.GaussianBlur(radius=max(10, (ix2 - ix1) / 6)))
@@ -133,7 +134,11 @@ def blurred_event_photo(db: Session, event: Event) -> bytes:
     if not data:
         raise PhotoUnavailable("알림 사진이 없거나 보관 기간이 지났습니다.")
     # 흐릿한 사람도 가리도록 점검 때보다 낮은 신뢰도로 다시 찾는다
-    blurred, _ = _apply_person_face_blur(data, detector.detect(data, 0.10))
+    try:
+        faces = find_faces(data, BLUR_SCORE)
+    except FaceModelMissing as exc:
+        raise PhotoUnavailable(str(exc)) from exc
+    blurred, _ = _apply_person_face_blur(data, detector.detect(data, 0.10), faces)
     return blurred
 
 
@@ -166,7 +171,7 @@ def save_asset(
     expires_at = None
     if kind.upper() in ("RAW", "OVERLAY", "RECHECK") and not is_pinned:
         expires_at = now + dt.timedelta(minutes=settings.routine_photo_retention_min)
-    if kind.upper() == "REPORT_PHOTO" and not is_pinned:  # 승인되면 고정된다
+    if kind.upper() in ("REPORT_PHOTO", "ACTION") and not is_pinned:  # 보고서 사진은 승인되면 고정된다
         expires_at = now + dt.timedelta(days=settings.evidence_retention_days)
     if kind.upper() == "REPORT_PDF":
         expires_at = now + dt.timedelta(days=settings.report_pdf_retention_days)
@@ -511,7 +516,12 @@ def ingest_frame_and_evaluate(
     stored_raw_bytes = image_bytes
     blur_applied = False
     if settings.face_blur_enabled:
-        stored_raw_bytes, blur_applied = _apply_person_face_blur(image_bytes, dets)
+        try:
+            faces = find_faces(image_bytes, BLUR_SCORE)
+        except Exception as exc:  # 점검은 멈추지 않는다. 사람의 위쪽은 그대로 가린다
+            log.warning("저장할 사진에서 얼굴을 찾지 못했습니다: %s", exc)
+            faces = []
+        stored_raw_bytes, blur_applied = _apply_person_face_blur(image_bytes, dets, faces)
     raw_asset = save_asset(db, site_id=site_id, kind="RAW", data=stored_raw_bytes, blur_applied=blur_applied)
     obs_status = _classify_observation(dets, force_ambiguous=force_ambiguous or bool(cannot_inspect))
 
@@ -1234,7 +1244,7 @@ def run_retention_sweep(db: Session, *, site_id: str, actor_user_id: str | None 
             select(EvidenceAsset).where(
                 EvidenceAsset.site_id == site_id,
                 EvidenceAsset.deleted_at.is_(None),
-                EvidenceAsset.kind.in_(("RAW", "OVERLAY", "RECHECK", "REPORT_PHOTO", "REPORT_PDF"))
+                EvidenceAsset.kind.in_(("RAW", "OVERLAY", "RECHECK", "ACTION", "REPORT_PHOTO", "REPORT_PDF"))
                 | ((EvidenceAsset.kind == "REF") & EvidenceAsset.is_pinned.is_(False)),  # 승인되지 않았거나 바꾸기 전의 기준 사진
             )
         ).all()
