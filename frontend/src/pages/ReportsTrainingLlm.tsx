@@ -1,6 +1,6 @@
 // 참고한 원본 (표: docs/code_origins.md)
 // - giyeop frontend/src/pages/ReportsTrainingLlm.tsx (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 A7-1-integrated의 git blame으로 본다.
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, PointerEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bot, Download, Printer } from 'lucide-react';
 import { apiFetch, formatKST, getToken, kstDate } from '../lib/api';
@@ -8,9 +8,67 @@ import { useRuntime } from '../lib/runtime';
 import { AlertBadge, AuthImage, StatusBadge } from '../components/Common';
 
 const MAX_PHOTOS = 6;
+const MAX_BOXES = 20;
 
-/** 보고서에 넣을 알림 사진을 고른다. 얼굴을 가린 사본만 보여 주고, 사람이 확인해야 상신할 수 있다. */
-function PhotoPicker({ picked, onPick, checked, onCheck }: { picked: string[]; onPick: (ids: string[]) => void; checked: boolean; onCheck: (v: boolean) => void }) {
+type Box = [number, number, number, number];
+type Boxes = Record<string, Box[]>;
+
+/** 보고서에 넣을 사진 한 장. 버튼을 누르고 얼굴 위를 끌면 그 자리를 더 가린 사진을 서버에서 다시 받는다. */
+function ReportPhoto({ id, title, boxes, onBoxes }: { id: string; title: string; boxes: Box[]; onBoxes: (boxes: Box[]) => void }) {
+  const [drawing, setDrawing] = useState(false);
+  const [drag, setDrag] = useState<Box | null>(null);
+  const [size, setSize] = useState({ w: 1280, h: 720 });
+  const start = useRef<[number, number] | null>(null);
+  const query = boxes.map((b) => `box=${b.join(',')}`).join('&');
+  const button = 'rounded border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50 disabled:opacity-50';
+
+  function at(e: PointerEvent<SVGSVGElement>): [number, number] {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const inside = (v: number, max: number) => Math.min(max, Math.max(0, Math.round(v * max)));
+    return [inside((e.clientX - rect.left) / rect.width, size.w), inside((e.clientY - rect.top) / rect.height, size.h)];
+  }
+
+  function boxTo(e: PointerEvent<SVGSVGElement>): Box | null {
+    if (!start.current) return null;
+    const [x, y] = at(e);
+    const [sx, sy] = start.current;
+    return [Math.min(x, sx), Math.min(y, sy), Math.max(x, sx), Math.max(y, sy)];
+  }
+
+  function finish(e: PointerEvent<SVGSVGElement>) {
+    const box = boxTo(e);
+    start.current = null;
+    setDrag(null);
+    // 살짝 눌린 것은 네모로 보지 않는다
+    if (box && boxes.length < MAX_BOXES && box[2] - box[0] >= size.w / 200 && box[3] - box[1] >= size.h / 200) onBoxes([...boxes, box]);
+  }
+
+  return (
+    <div className="space-y-1">
+      <div className="relative overflow-hidden rounded-lg border border-slate-200" onLoadCapture={(e) => { const img = e.target as HTMLImageElement; if (img.naturalWidth) setSize({ w: img.naturalWidth, h: img.naturalHeight }); }}>
+        <AuthImage path={`/events/${id}/blurred-photo${query && `?${query}`}`} alt={`얼굴을 가린 알림 사진: ${title}`} className="block w-full" />
+        {drawing && (
+          <svg data-testid={`face-draw-${id}`} viewBox={`0 0 ${size.w} ${size.h}`} className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
+            onPointerDown={(e) => { start.current = at(e); e.currentTarget.setPointerCapture?.(e.pointerId); }}
+            onPointerMove={(e) => setDrag(boxTo(e))} onPointerUp={finish} onPointerCancel={() => { start.current = null; setDrag(null); }}>
+            {[...boxes, ...(drag ? [drag] : [])].map((b, i) => (
+              <rect key={i} x={b[0]} y={b[1]} width={b[2] - b[0]} height={b[3] - b[1]} fill={i < boxes.length ? 'none' : 'rgba(15,23,42,0.6)'} stroke="#f59e0b" strokeWidth={size.w / 300} />
+            ))}
+          </svg>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" aria-pressed={drawing} disabled={!drawing && boxes.length >= MAX_BOXES} onClick={() => setDrawing(!drawing)} className={button}>{drawing ? '가리기 마침' : '얼굴 직접 가리기'}</button>
+        {boxes.length > 0 && <button type="button" onClick={() => onBoxes(boxes.slice(0, -1))} className={button}>마지막 것 취소</button>}
+        {boxes.length > 0 && <span className="text-slate-600">직접 가린 곳 {boxes.length}</span>}
+      </div>
+      {drawing && <p className="text-slate-600">{boxes.length < MAX_BOXES ? '보이는 얼굴 위를 끌어 네모를 그리세요.' : `한 장에 ${MAX_BOXES}곳까지 가릴 수 있습니다.`}</p>}
+    </div>
+  );
+}
+
+/** 보고서에 넣을 알림 사진을 고른다. 얼굴을 가린 사본만 보여 주고, 못 가린 얼굴은 직접 가린다. 사람이 확인해야 상신할 수 있다. */
+function PhotoPicker({ picked, onPick, boxes, onBoxes, checked, onCheck }: { picked: string[]; onPick: (ids: string[]) => void; boxes: Boxes; onBoxes: (boxes: Boxes) => void; checked: boolean; onCheck: (v: boolean) => void }) {
   const [events, setEvents] = useState<any[] | null>(null);
 
   async function open() {
@@ -33,7 +91,7 @@ function PhotoPicker({ picked, onPick, checked, onCheck }: { picked: string[]; o
                 type="checkbox"
                 checked={picked.includes(ev.id)}
                 disabled={!picked.includes(ev.id) && picked.length >= MAX_PHOTOS}
-                onChange={(e) => { onCheck(false); onPick(e.target.checked ? [...picked, ev.id] : picked.filter((id) => id !== ev.id)); }}
+                onChange={(e) => { onCheck(false); onPick(e.target.checked ? [...picked, ev.id] : picked.filter((id) => id !== ev.id)); onBoxes(Object.fromEntries(Object.entries(boxes).filter(([id]) => id !== ev.id))); }}
               />
               {ev.title} <span className="text-slate-500">{formatKST(ev.opened_at)}</span>
             </label>
@@ -42,12 +100,15 @@ function PhotoPicker({ picked, onPick, checked, onCheck }: { picked: string[]; o
       )}
       {picked.length > 0 && (
         <>
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
-            {picked.map((id) => <AuthImage key={id} path={`/events/${id}/blurred-photo`} alt="얼굴을 가린 알림 사진" />)}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {picked.map((id) => (
+              <ReportPhoto key={id} id={id} title={events?.find((ev) => ev.id === id)?.title ?? id} boxes={boxes[id] ?? []}
+                onBoxes={(b) => { onCheck(false); onBoxes({ ...boxes, [id]: b }); }} />
+            ))}
           </div>
           <label className="flex items-center gap-2 font-semibold">
             <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} />
-            모든 사진에서 얼굴이 보이지 않는 것을 확인했습니다. 보이면 그 사진을 빼 주세요.
+            모든 사진에서 얼굴이 보이지 않는 것을 확인했습니다. 보이면 직접 가리거나 그 사진을 빼 주세요.
           </label>
         </>
       )}
@@ -57,6 +118,7 @@ function PhotoPicker({ picked, onPick, checked, onCheck }: { picked: string[]; o
 
 export function ReportsPage() {
   const [photos, setPhotos] = useState<string[]>([]);
+  const [faceBoxes, setFaceBoxes] = useState<Boxes>({});
   const [facesChecked, setFacesChecked] = useState(false);
   const [gran, setGran] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('weekly');
   const [day, setDay] = useState(() => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }));
@@ -117,9 +179,10 @@ export function ReportsPage() {
     try {
       const r = await apiFetch('/reports/submit-official', {
         method: 'POST',
-        body: JSON.stringify({ granularity: gran.toUpperCase(), year, date: gran === 'daily' ? day : undefined, data_type: dataType, zone_id: zoneId || undefined, photo_event_ids: photos, faces_checked: facesChecked }),
+        body: JSON.stringify({ granularity: gran.toUpperCase(), year, date: gran === 'daily' ? day : undefined, data_type: dataType, zone_id: zoneId || undefined, photo_event_ids: photos, faces_checked: facesChecked, photo_boxes: faceBoxes }),
       });
       setPhotos([]);
+      setFaceBoxes({});
       setFacesChecked(false);
       setMsg(`공식 보고서 결재 상신 완료 (${r.approval_request_id.slice(0, 8)}…) — 승인 시 SHA-256 불변 잠금`);
       load();
@@ -164,7 +227,7 @@ export function ReportsPage() {
       )}
       {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
 
-      <PhotoPicker picked={photos} onPick={setPhotos} checked={facesChecked} onCheck={setFacesChecked} />
+      <PhotoPicker picked={photos} onPick={setPhotos} boxes={faceBoxes} onBoxes={setFaceBoxes} checked={facesChecked} onCheck={setFacesChecked} />
 
       {data && (
         <>

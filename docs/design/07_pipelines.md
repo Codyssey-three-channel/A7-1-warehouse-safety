@@ -114,7 +114,7 @@
 | `fire_extinguisher` | Roboflow `Projet 3A` (`fire-extinguisher-detection`) | 580장 | **CC BY 4.0 확인 (2026-12-20)** · `version=3` |
 | `jerrycan` | Roboflow `Jerrycans` (`ansfer/jerrycans-uaog4`) | 원본 36장 / 증강 86장 (소량) | **CC BY 4.0 확인 (2026-12-20)** · `version=2` · **합성 보강(`train` 전용) + 직접 촬영 필수** |
 | `hand_cart` | Roboflow `Cart Detection` (`smart-factory/cart-detection`) | 102장 (`Person`, `Cart`) | **CC BY 4.0 확인 (2026-12-20)** · Export UI 버전 확인 필요 · 대차 추가 촬영 권장 |
-| `cardboard_box` / `wood_crate` | Roboflow `Warehouse` / `wood pallet` 검색군 | 다수 (수백~수천 장) | 프로젝트별 CC BY 4.0 확인 후 사용 |
+| `cardboard_box` / `wood_crate` | Roboflow `Warehouse` / `wooden crate` 검색군(팔레트는 다른 물건이라 쓰지 않는다) | 다수 (수백~수천 장) | 프로젝트별 CC BY 4.0 확인 후 사용 |
 
 - **3정5S/3정5행 시각 참고 기준 (`Q42`):** 황색 안전선/통로선(`10~15cm`), 이동 물품(대차·소화기·보관대) 정위치 코너선, 최소(황색)/최대(적색) 재고 표시; 대표 위반 사례는 대차 구획 이탈, 출입문 입구 적치, 공박스 대기장소 무질서.
 - **저작권·분리 원칙:** 웹 검색 참고 이미지(예: `image-search/`)는 **Git 커밋 및 학습/평가 사용 금지**. 평가셋(`test`)은 반드시 **`Q40` 연구소 겸 소형 창고** 직접 촬영본만 사용.

@@ -128,6 +128,14 @@ def _aihub_510_json(
 
 
 class DatasetPipelineTest(unittest.TestCase):
+    def test_pallet_is_not_a_wood_crate(self) -> None:
+        """팔레트를 나무상자로 배우면 빈 팔레트를 상자로 센다."""
+        manifest = json.loads(Path(remap_and_merge.__file__).with_name("manifest.json").read_text(encoding="utf-8"))
+        _, lookup = remap_and_merge.build_alias_lookup(manifest)
+        self.assertEqual(lookup[remap_and_merge.normalize_label("Wooden Crate")], 2)
+        for name in ("pallet", "Wood Pallet", "wooden-pallet"):
+            self.assertNotIn(remap_and_merge.normalize_label(name), lookup)
+
     def test_download_dry_run_all_and_aihub(self) -> None:
         self.assertEqual(download_datasets.main(["--source", "all"]), 0)
         self.assertEqual(download_datasets.main(["--source", "all_aihub", "--aihub-filekeys", "111,222"]), 0)

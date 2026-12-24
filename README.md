@@ -100,10 +100,10 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 |---|---|---|
 | `backend/app/` | 34개 `.py` · DB 37개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
 | `backend/alembic/versions/` | 11개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` → `0008_object_margin` → … → `0011_repair_substitute` |
-| `backend/tests/` | 27개 파일 · **421 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
-| `frontend/src/` | 29개 TS/TSX · **23 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
-| `scripts/dataset/` | 파이프라인 + **21 passed** | AI-Hub `510` / Roboflow 매핑·병합·혼입 검증, 촬영분·장소로 다시 나누기(`clip_split.py`) |
-| `scripts/training/` | 학습/비교/변환/게이트, Kaggle 묶기 + **26 passed** | `train_yolo.py`, `compare_yolo.py`, `train_rfdetr.py`, `score_detectors.py`, `export_onnx.py`, `eval_on_q40.py` |
+| `backend/tests/` | 27개 파일 · **431 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
+| `frontend/src/` | 29개 TS/TSX · **24 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
+| `scripts/dataset/` | 파이프라인 + **24 passed** | AI-Hub `510` / Roboflow 매핑·병합·혼입 검증, 촬영분·장소로 다시 나누기(`clip_split.py`), 공개 사진 더하기(`add_open_photos.py`) |
+| `scripts/training/` | 학습/비교/변환/게이트, Kaggle 묶기 + **29 passed** | `train_yolo.py`, `compare_yolo.py`, `train_rfdetr.py`, `score_detectors.py`, `check_pallet_confusion.py`, `export_onnx.py`, `eval_on_q40.py` |
 | `scripts/bench/` | 벤치/골드셋 + **19 passed** | `llm_gold_v1.jsonl` (`100건`), `eval_llm_json.py`, `eval_zone_judgment.py`, `benchmark_inference.py` |
 | `scripts/ops/` | 운영 도구 + **5 passed** | `preflight_check.py`(모델 해시 확인 포함), `check_llm.py`, `check_notify.py`, `backup_restore.sh`, `run_training_comparison.py`, `build_wiki.py`(위키 만들기) |
 | `infra/` | Postgres · Nginx · Systemd | `post_migrate_hardening.sql`, TLS/리버스 프록시, Edge 워치독 |
@@ -122,7 +122,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 
 **자동 검증 테스트**
 ### 488 passed
-<sub>Backend 421 · FE 34 · Bench/Data/Train/Ops/Demo 82</sub>
+<sub>Backend 431 · FE 34 · Bench/Data/Train/Ops/Demo 85</sub>
 
 </td>
 <td width="25%" align="center">
@@ -157,9 +157,9 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 
 | 검사 | 명령 | 결과 |
 |---|---|---|
-| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **421 passed** |
-| Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **23 passed** · 0 error |
-| Dataset 파이프라인 | `for t in scripts/dataset/test_*.py; do .venv/bin/python -m unittest $t; done` | **21 passed** |
+| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **431 passed** |
+| Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **24 passed** · 0 error |
+| Dataset 파이프라인 | `for t in scripts/dataset/test_*.py; do .venv/bin/python -m unittest $t; done` | **24 passed** |
 | 학습 · 승격 게이트 | `for t in scripts/training/test_*.py scripts/training/kaggle/test_*.py; do .venv/bin/python -m unittest $t; done` | **27 passed** (4개는 `ultralytics`가 있을 때만 실행) |
 | LLM 골드셋 무결성 · 스코어러 | `python3 scripts/bench/eval_llm_json.py --validate-only && .venv/bin/python -m unittest scripts/bench/test_eval_llm_json.py -v` | **100건 valid · 7 passed** |
 | 구역 판정 · 변화 감지 평가 도구 | `.venv/bin/python -m unittest scripts/bench/test_eval_zone_judgment.py scripts/bench/test_q40_manifest.py scripts/bench/test_q40_boxes.py -v` | **20 passed** · [합성 장면 측정값](docs/change_gate_and_zone_accuracy.md) |
@@ -234,7 +234,7 @@ PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode ollama
 | 분류 | 문서 | 내용 |
 |---|---|---|
 | **먼저 볼 것** | [**첫 페이지**](docs/wiki/Home.md) · [**기능 명세**](docs/wiki/functional_spec.md) · [**화면 명세**](docs/wiki/screen_spec.md) · [**학습 과정과 결과**](docs/wiki/training.md) | 지금 코드에 맞춘 명세, 담당, 상태, 원본 링크 |
-| **실행 · 운영** | [외부 실행 런북](docs/external_execution_runbook.md) · [데모 런북](docs/demo_runbook.md) · [학습 모델로 하는 가상 CCTV 시연](docs/virtual_cctv.md) · [3D 평가 영상 16편](docs/eval_videos_3d.md) · [LLM 연결(GPT·로컬)](docs/llm_connection.md) | 데이터 → 학습 → 배포 → 롤백 · 로컬 시연 |
+| **실행 · 운영** | [외부 실행 런북](docs/external_execution_runbook.md) · [데모 런북](docs/demo_runbook.md) · [학습 모델로 하는 가상 CCTV 시연](docs/virtual_cctv.md) · [핸드폰을 카메라로 쓰기](docs/phone_camera.md) · [3D 평가 영상 16편](docs/eval_videos_3d.md) · [LLM 연결(GPT·로컬)](docs/llm_connection.md) | 데이터 → 학습 → 배포 → 롤백 · 로컬 시연 |
 | **LLM · CV** | [LLM 선정·평가·학습 계획](docs/llm_selection_and_training_plan.md) · [파인튜닝 계획](docs/fine_tuning_and_continual_learning_plan.md) · [**YOLO26s와 RF-DETR 비교**](docs/rfdetr_comparison.md) · [**Kaggle 학습 안내**](docs/kaggle_training_guide.md) · [변화 감지 게이트와 구역 판정 정확도](docs/change_gate_and_zone_accuracy.md) · [Q40 촬영 가이드](docs/q40_test_capture_guide.md) | Tier 1 `qwen3:4b` 기준선, `freeze`/단일 파일 배포, 평가셋 규칙 |
 | **기획 · 설계** | [**통합 명세**](docs/team_spec_2026-12-22.md) · [**결정 목록**](docs/open_questions_2026-12-22.md) · [차용 계획과 앞으로 할 일](docs/adoption_plan_2026-12-22.md) · [결정 로그(`Q1~Q42`)](docs/decisions_2026-12-20.md) · [MVP 명세 v1.4](docs/mvp_spec_v1.md) · [설계 문서 8편](docs/design/README.md) | 기능·화면·시스템·네트워크·DB·파이프라인·워크플로우 |
 | **검증 · 감사** | [TDD 테스트 계획](docs/test_plan_tdd.md) · [운영 권장안 감사](docs/production_readiness_recommendations.md) · [법령 참고표](docs/legal_reference_table.md) | 추적성 매트릭스, 16건 감사, 법령 참고 고지 |
