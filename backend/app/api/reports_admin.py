@@ -41,7 +41,7 @@ from app.models import (
     ZoneRule,
 )
 from app.services.adapters import get_llm_adapter, get_storage_adapter
-from app.services.date_range import read_period
+from app.services.date_range import kst_days, read_period
 from app.services.approval_service import create_and_submit_request, write_audit
 from app.services.inspection_service import PhotoUnavailable, blurred_event_photo, compute_report_summary, run_retention_sweep, save_asset
 from app.services.pdf_builder import find_korean_ttf
@@ -289,7 +289,7 @@ def list_training(ctx: AuthContext = Depends(get_current_user), db: Session = De
             "target_group": r.target_group,
             "related_event_id": r.related_event_id,
             "related_event_title": evs.get(r.related_event_id or "", None),
-            "trained_at": r.trained_at.isoformat(),
+            "trained_at": ensure_utc(r.trained_at).isoformat(),
             "summary": r.summary,
             "attendees_json": r.attendees_json,
         }
@@ -302,6 +302,7 @@ class TrainingCreateBody(BaseModel):
     summary: str
     related_event_id: str | None = None
     attendees_json: list[str] = []
+    trained_on: dt.date | None = Field(default=None, description="교육한 날(한국 시간). 비우면 오늘")
 
 
 @router.post("/training-records")
@@ -310,17 +311,24 @@ def create_training(
     ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    today = utcnow().astimezone(KST).date()
+    if body.trained_on and body.trained_on > today:
+        raise HTTPException(status_code=422, detail="아직 하지 않은 교육은 등록할 수 없습니다.")
+    if body.related_event_id and not db.scalar(select(Event.id).where(Event.id == body.related_event_id, Event.site_id == ctx.site_id)):
+        raise HTTPException(status_code=404, detail="관련 알림을 찾을 수 없습니다.")
+    past = body.trained_on and body.trained_on != today
     rec = TrainingRecord(
         site_id=ctx.site_id,
         target_group=body.target_group,
         summary=body.summary,
         related_event_id=body.related_event_id or None,
         attendees_json=body.attendees_json,
-        trained_at=utcnow(),
+        trained_at=dt.datetime.combine(body.trained_on, dt.time(), KST).astimezone(dt.timezone.utc) if past else utcnow(),
         acknowledged_by=ctx.user.id,
     )
     db.add(rec)
-    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="TRAINING_RECORD_NOTIFY_ONLY", resource_type="TRAINING_RECORD", resource_id=rec.id, after_json={"target_group": body.target_group})
+    db.flush()
+    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="TRAINING_RECORD_NOTIFY_ONLY", resource_type="TRAINING_RECORD", resource_id=rec.id, after_json={"target_group": body.target_group, "trained_at": rec.trained_at.isoformat(), "related_event_id": rec.related_event_id})
     db.commit()
     return {"id": rec.id, "policy_mode": "NOTIFY_ONLY"}
 
@@ -573,9 +581,19 @@ def get_settings_all(ctx: AuthContext = Depends(get_current_user), db: Session =
 
 
 @router.get("/audit-logs")
-def list_audit_logs(ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def list_audit_logs(
+    date_from: dt.date | None = None,
+    date_to: dt.date | None = None,
+    actor_id: str | None = Query(default=None, description="사용자 ID. system이면 사람이 하지 않은 일"),
+    ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """조건에 맞는 최근 100건."""
+    where = [AuditLog.site_id == ctx.site_id, *kst_days(AuditLog.created_at, date_from, date_to)]
+    if actor_id:
+        where.append(AuditLog.actor_user_id.is_(None) if actor_id == "system" else AuditLog.actor_user_id == actor_id)
     users = {u.id: u.name for u in db.scalars(select(User).where(User.site_id == ctx.site_id)).all()}
-    rows = db.scalars(select(AuditLog).where(AuditLog.site_id == ctx.site_id).order_by(AuditLog.created_at.desc()).limit(100)).all()
+    rows = db.scalars(select(AuditLog).where(*where).order_by(AuditLog.created_at.desc()).limit(100)).all()
     return [
         {
             "id": r.id,

@@ -100,7 +100,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 |---|---|---|
 | `backend/app/` | 34개 `.py` · DB 37개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
 | `backend/alembic/versions/` | 11개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` → `0008_object_margin` → … → `0011_repair_substitute` |
-| `backend/tests/` | 24개 파일 · **388 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
+| `backend/tests/` | 25개 파일 · **412 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
 | `frontend/src/` | 29개 TS/TSX · **23 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
 | `scripts/dataset/` | 파이프라인 + **21 passed** | AI-Hub `510` / Roboflow 매핑·병합·혼입 검증, 촬영분·장소로 다시 나누기(`clip_split.py`) |
 | `scripts/training/` | 학습/비교/변환/게이트, Kaggle 묶기 + **26 passed** | `train_yolo.py`, `compare_yolo.py`, `train_rfdetr.py`, `score_detectors.py`, `export_onnx.py`, `eval_on_q40.py` |
@@ -122,7 +122,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 
 **자동 검증 테스트**
 ### 488 passed
-<sub>Backend 388 · FE 23 · Bench/Data/Train/Ops/Demo 77</sub>
+<sub>Backend 412 · FE 33 · Bench/Data/Train/Ops/Demo 77</sub>
 
 </td>
 <td width="25%" align="center">
@@ -157,7 +157,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 
 | 검사 | 명령 | 결과 |
 |---|---|---|
-| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **388 passed** |
+| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **412 passed** |
 | Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **23 passed** · 0 error |
 | Dataset 파이프라인 | `for t in scripts/dataset/test_*.py; do .venv/bin/python -m unittest $t; done` | **21 passed** |
 | 학습 · 승격 게이트 | `for t in scripts/training/test_*.py scripts/training/kaggle/test_*.py; do .venv/bin/python -m unittest $t; done` | **27 passed** (4개는 `ultralytics`가 있을 때만 실행) |

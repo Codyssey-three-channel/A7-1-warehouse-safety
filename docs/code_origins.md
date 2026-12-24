@@ -77,6 +77,7 @@
 ## 6. 통합 저장소에서 새로 만든 것
 
 - 처음 등록: `api/registration.py`, 화면 `ZoneEditors.tsx`, `PointPicker.tsx`, `ApprovalDiff.tsx`
+- 사진 올리기와 관리 화면의 고치기: `services/photos.py`, 화면 `DatasetUpload.tsx`, `AdminEditors.tsx`
 - 모델이 배운 물건 목록: `model_cards.json`과 `adapters.py`의 `TrainedClassesOnly`
 - 사진 백업·복구: `storage_backup.py`
 - 평가 사진 정답표 도구: `scripts/bench/q40_manifest.py`, `q40_boxes.py`
@@ -103,7 +104,30 @@
 
 세 저장소 모두 라이선스 파일이 없다. giyeop을 바탕으로 쓰는 것과 각 저장소의 코드를 쓰는 것에 대한 **작성자 동의를 아직 받지 못했다**([확인 문구](open_questions_2026-12-22.md#1-남은-것)). 앞으로 cho나 cheol의 코드를 직접 옮기게 되면 먼저 동의를 받고 이 문서에 파일과 커밋을 적는다.
 
-## 9. 다시 확인하는 법
+## 9. 커밋 기록
+
+이 저장소로 옮길 때 과거 커밋이 하나로 합쳐졌다. 2026-12-24에 원본 저장소들의 실제 커밋을 `main`에 다시 이었다. **작성자와 날짜는 원본 그대로다.**
+
+| 기록 | 커밋 | 만든 사람 | 원본과 다른 점 |
+|---|---|---|---|
+| cho 원본 | 5개 (12/19~12/20) | `0802222` | 없음. 커밋 번호도 같다 |
+| cheol 원본 | 104개 (12/20~12/22) | `feelosophysics` | 없음. 커밋 번호도 같다 |
+| giyeop 원본과 통합 저장소 | 96개 (12/20~12/24) | `giyeop-cody` 41, Claude 46, Codex 8, Arena 1 | 옛 문서의 사람 이름을 담당 이름으로, 개인 메일을 GitHub의 비공개 주소로 바꿨고 옛 PR 번호의 `#`을 뺐다. AI 커밋에는 공동 작성자를 더했다. 그래서 커밋 번호가 다르다 |
+
+- 기록만 이었다. cho와 cheol의 파일이 지금 코드에 들어온 것은 아니다. 무엇을 참고했는지는 3절과 4절에 있다
+- 통합한 뒤의 커밋은 대부분 AI(Claude)로 만들었고 작성자도 그렇게 남겼다
+- **AI가 만든 커밋 55개에는 결정하고 지시한 사람을 `Co-authored-by`(공동 작성자)로 적었다.** 2026-12-24에 나중에 넣은 것이다. 각 영역을 그 담당이 결정하고 지시했다는 `giyeop-cody`의 설명을 따랐고, [역할](roles.md)의 영역별 담당으로 나눴다
+  - `giyeop-cody`: 55개 모두. AI에게 지시한 계정이거나 원본 저장소의 주인이다
+  - `0802222`: 19개. 연속 관측 뒤 알림, 질문 조회와 LLM, 일간 보고서, YOLO26s
+  - `feelosophysics`: 12개. 판정기, 변화 감지, 재알림, 채점 도구, 컨벤션
+  - 두 사람 본인의 확인은 이 기록을 올린 PR의 검토로 받는다. 틀린 것이 있으면 병합하기 전에 고친다
+- 병합할 때 **Squash나 Rebase를 쓰면 기록이 다시 사라진다.** `Create a merge commit`을 쓴다
+
+```bash
+git shortlog -sn --no-merges
+```
+
+## 10. 다시 확인하는 법
 
 이 저장소의 이력은 2026-12-24부터다. 어떤 줄이 giyeop에서 왔는지는 [A7-1-integrated](https://github.com/Codyssey-three-channel/A7-1-integrated)의 커밋 이력에 남아 있다. 아래 명령도 그 저장소에서 실행한다. `12d669b`와 그 앞의 커밋이면 giyeop 원본이다.
 

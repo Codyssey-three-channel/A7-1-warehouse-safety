@@ -106,13 +106,19 @@ export async function apiFetch<T = any>(
     let msg = `HTTP ${resp.status}`;
     try {
       const err = await resp.json();
-      msg = err.detail || msg;
+      if (typeof err.detail === 'string') msg = err.detail;
+      else if (Array.isArray(err.detail)) msg = '입력한 값이 올바르지 않습니다.';
     } catch {
       // ignore
     }
     throw new Error(msg);
   }
   return resp.json() as Promise<T>;
+}
+
+/** 시간대가 없는 시각은 UTC다. SQLite를 쓰면 서버가 시간대 없이 보낸다. */
+function toDate(iso: string): Date {
+  return new Date(/T.*(Z|[+-]\d\d:?\d\d)$/.test(iso) || !iso.includes('T') ? iso : `${iso}Z`);
 }
 
 export function formatKST(iso?: string | null): string {
@@ -127,10 +133,20 @@ export function formatKST(iso?: string | null): string {
       minute: '2-digit',
       second: '2-digit',
       hour12: false,
-    }).format(new Date(iso));
+    }).format(toDate(iso));
   } catch {
     return iso;
   }
+}
+
+/** 한국 시간의 날짜 (YYYY-MM-DD). 날짜 입력 칸에 넣는다. */
+export function kstDate(at: Date | string = new Date()): string {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(typeof at === 'string' ? toDate(at) : at);
+}
+
+/** 값이 있는 조건만 주소에 붙인다. */
+export function query(params: Record<string, string>): string {
+  return new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
 }
 
 export const ROLE_LABELS: Record<string, string> = {
@@ -149,7 +165,7 @@ export const DOC_TYPE_LABELS: Record<string, string> = {
   OBJECT_CHANGE: '물체 등록·변경',
   RULE_CALIB_CHANGE: '규칙·보정 변경',
   SCHEDULE_CHANGE: '운영 시간표 변경',
-  POLICY_CHANGE: '알림 정책 변경',
+  POLICY_CHANGE: '알림 정책·결재선 변경',
   CAMERA_CHANGE: '카메라 설정 변경',
   ASSIGNMENT_CHANGE: '담당자 지정 변경',
   LLM_CONFIG: 'LLM 설정 초안',

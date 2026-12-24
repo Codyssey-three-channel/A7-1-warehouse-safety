@@ -166,7 +166,7 @@ def save_asset(
     expires_at = None
     if kind.upper() in ("RAW", "OVERLAY", "RECHECK") and not is_pinned:
         expires_at = now + dt.timedelta(minutes=settings.routine_photo_retention_min)
-    if kind.upper() == "REPORT_PHOTO" and not is_pinned:  # 승인되면 고정된다
+    if kind.upper() in ("REPORT_PHOTO", "ACTION") and not is_pinned:  # 보고서 사진은 승인되면 고정된다
         expires_at = now + dt.timedelta(days=settings.evidence_retention_days)
     if kind.upper() == "REPORT_PDF":
         expires_at = now + dt.timedelta(days=settings.report_pdf_retention_days)
@@ -1234,7 +1234,7 @@ def run_retention_sweep(db: Session, *, site_id: str, actor_user_id: str | None 
             select(EvidenceAsset).where(
                 EvidenceAsset.site_id == site_id,
                 EvidenceAsset.deleted_at.is_(None),
-                EvidenceAsset.kind.in_(("RAW", "OVERLAY", "RECHECK", "REPORT_PHOTO", "REPORT_PDF"))
+                EvidenceAsset.kind.in_(("RAW", "OVERLAY", "RECHECK", "ACTION", "REPORT_PHOTO", "REPORT_PDF"))
                 | ((EvidenceAsset.kind == "REF") & EvidenceAsset.is_pinned.is_(False)),  # 승인되지 않았거나 바꾸기 전의 기준 사진
             )
         ).all()

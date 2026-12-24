@@ -7,7 +7,10 @@ from __future__ import annotations
 import datetime as dt
 import re
 from dataclasses import dataclass, field
+from typing import Any
 from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException
 
 KST = ZoneInfo("Asia/Seoul")
 Span = tuple[dt.datetime, dt.datetime]  # 시작 이상, 끝 미만
@@ -72,6 +75,21 @@ class Period:
 
         a, b = show(self.start, False), show(self.end, True)
         return a if a == b else f"{a}~{b}"
+
+
+def kst_days(column: Any, first: dt.date | None, last: dt.date | None) -> list[Any]:
+    """한국 시간의 날짜로 거르는 조건. 마지막 날도 넣는다."""
+    if first and last and first > last:
+        raise HTTPException(status_code=422, detail="시작 날짜는 끝 날짜보다 늦을 수 없습니다.")
+    out = []
+    try:
+        if first:
+            out.append(column >= dt.datetime.combine(first, dt.time(), KST).astimezone(dt.timezone.utc))
+        if last:
+            out.append(column < dt.datetime.combine(last + dt.timedelta(days=1), dt.time(), KST).astimezone(dt.timezone.utc))
+    except OverflowError as exc:
+        raise HTTPException(status_code=422, detail="날짜가 올바르지 않습니다.") from exc
+    return out
 
 
 def _months(day: dt.date, n: int) -> dt.date:
