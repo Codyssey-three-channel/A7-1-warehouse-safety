@@ -1,0 +1,22 @@
+fastapi>=0.115
+uvicorn[standard]>=0.32
+sqlalchemy>=2.0
+pydantic>=2.9
+pydantic-settings>=2.5
+python-multipart>=0.0.12
+pyjwt>=2.9
+pillow>=10.4
+numpy>=1.26
+alembic>=1.13
+httpx>=0.27
+psycopg[binary]>=3.2
+minio>=7.2
+reportlab>=4.2  # 공식 보고서 PDF
+pytest>=8.3
+tzdata; sys_platform == "win32"
+# 운영 확장 패키지 (선택 설치):
+# redis>=5.0
+# celery>=5.4
+# ultralytics>=8.3
+# onnxruntime>=1.19
+

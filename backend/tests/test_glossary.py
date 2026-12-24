@@ -1,0 +1,191 @@
+"""용어 사전 (통합 명세 5.9)."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from sqlalchemy import func, select
+
+from app.core import config as cfg_mod
+from app.models import AuditLog, Event, GlossaryTerm, Zone
+from app.services import adapters, glossary
+from app.services.adapters import LocalLLMAdapter
+from tests.conftest import get_demo_user_headers
+from tests.test_alert_confirm import db  # noqa: F401
+from tests.test_api_llm_and_daily_report import api  # noqa: F401
+
+URL = "/api/v1/llm/glossary"
+
+
+@pytest.fixture(autouse=True)
+def _reset():
+    yield
+    glossary.set_embedder_factory(None)
+    cfg_mod.get_settings.cache_clear()
+
+
+def _headers(api, user="manager@local"):  # noqa: F811
+    return get_demo_user_headers(api.client, user)
+
+
+def _system(api) -> str:  # noqa: F811
+    return json.loads(api.sent[-1][1])["messages"][0]["content"]
+
+
+def _add(api, term, meaning, user="manager@local"):  # noqa: F811
+    r = api.client.post(URL, headers=_headers(api, user), json={"term": term, "meaning": meaning})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_unknown_word_stops_the_query_until_the_user_explains_it(api, db):  # noqa: F811
+    zone = db.scalar(select(Zone).order_by(Zone.id))
+    api.plan = {**api.plan, "unknown_terms": ["뒷문"]}
+    r = api.ask("뒷문 알림 보여줘").json()
+    assert not r["valid"] and r["rows"] == [] and r["unknown_terms"] == ["뒷문"]
+    (gap,) = api.client.get(URL, headers=_headers(api)).json()["gaps"]
+    assert (gap["term"], gap["question"], gap["asked_count"]) == ("뒷문", "뒷문 알림 보여줘", 1)
+
+    _add(api, "뒷문", f"{zone.name}을 부르는 말")
+    assert api.client.get(URL, headers=_headers(api)).json()["gaps"] == []
+    api.plan = {**api.plan, "unknown_terms": [], "filters": {"zone_id": "구역1"}}
+    r = api.ask("뒷문 알림 보여줘").json()
+    assert r["valid"] and r["used_terms"] == ["뒷문"] and r["applied_plan"]["filters"] == {"zone_id": zone.id}
+    # 사전의 뜻도 이름을 별칭으로 바꿔 내보낸다
+    assert '"뒷문": "구역1을 부르는 말"' in _system(api) and zone.name not in api.sent[-1][1]
+
+
+def test_user_can_skip_or_dismiss_the_word(api):  # noqa: F811
+    api.plan = {**api.plan, "unknown_terms": ["뒷문"]}
+    api.ask("뒷문 알림")
+    r = api.client.post("/api/v1/llm/query", headers=_headers(api), json={"prompt": "뒷문 알림", "skip_unknown": True}).json()
+    assert r["valid"] and r["unknown_terms"] == ["뒷문"]
+    (gap,) = api.client.get(URL, headers=_headers(api)).json()["gaps"]
+    assert gap["asked_count"] == 2
+    assert api.client.post(f"{URL}/gaps/{gap['id']}/dismiss", headers=_headers(api)).status_code == 200
+    r = api.ask("뒷문 알림").json()
+    assert r["valid"] and r["unknown_terms"] == []
+
+
+def test_words_the_llm_made_up_are_ignored(api):  # noqa: F811
+    api.plan = {**api.plan, "unknown_terms": ["창고 뒤", 3, "", None]}
+    assert api.ask("알림 보여줘").json()["valid"]
+    api.plan = {**api.plan, "unknown_terms": "알림"}
+    assert api.ask("알림 보여줘").json()["valid"]
+
+
+def test_dates_are_not_dictionary_words(api):  # noqa: F811
+    api.plan = {**api.plan, "unknown_terms": ["오늘", "지난 주", "최근 3일"]}
+    r = api.ask("오늘, 지난 주, 최근 3일 알림").json()
+    assert r["valid"] and r["unknown_terms"] == [] and "오늘, 지난 주, 최근 3일" in r["applied_plan"]["summary_ko"]
+    api.plan = {**api.plan, "unknown_terms": ["오늘식당"]}
+    assert api.ask("오늘식당 알림").json()["unknown_terms"] == ["오늘식당"]
+
+
+def test_same_word_is_updated_and_everything_is_audited(api, db):  # noqa: F811
+    first = _add(api, "A 라인", "예전 뜻", "viewer@local")
+    assert _add(api, "a라인", "새 뜻")["id"] == first["id"]
+    assert db.scalar(select(func.count()).select_from(GlossaryTerm)) == 1
+    url = f"{URL}/{first['id']}"
+    assert api.client.delete(url, headers=_headers(api, "viewer@local")).status_code == 403
+    assert api.client.delete(url, headers=_headers(api)).status_code == 200
+    assert api.client.delete(url, headers=_headers(api)).status_code == 404
+    actions = list(db.scalars(select(AuditLog.action).where(AuditLog.resource_type == "GLOSSARY_TERM").order_by(AuditLog.created_at)))
+    assert sorted(actions) == ["GLOSSARY_TERM_DELETED", "GLOSSARY_TERM_SAVED", "GLOSSARY_TERM_SAVED"]
+
+
+@pytest.mark.parametrize("body", [{"term": " ", "meaning": "뜻"}, {"term": "말", "meaning": ""}, {"term": "가" * 61, "meaning": "뜻"}])
+def test_empty_or_long_input_is_refused(api, body):  # noqa: F811
+    assert api.client.post(URL, headers=_headers(api), json=body).status_code == 422
+
+
+def test_closest_terms_are_chosen_when_the_dictionary_is_large(api, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("GLOSSARY_TOP_K", "2")
+    monkeypatch.setenv("EMBEDDING_BACKEND", "ollama")
+    cfg_mod.get_settings.cache_clear()
+    calls = []
+
+    def fake_model(url, payload):
+        body = json.loads(payload)
+        calls.append((url, body))
+        # 소화기와 불 끄는 통은 글자가 다르지만 뜻이 같다
+        return {"embeddings": [[1.0, 0.1] if ("소화기" in t or "불 끄는" in t) else [0.1, 1.0] for t in body["input"]]}
+
+    glossary.set_embedder_factory(lambda: glossary.Embedder(http_post_json=fake_model))
+    for term, meaning in (("가", "소화기 자리"), ("나", "휴게실"), ("다", "하역장"), ("라", "사무실")):
+        assert _add(api, term, meaning)["embedding_model"] == "ollama:bge-m3"
+    assert calls[0][0].endswith("/api/embed")
+    calls.clear()
+    api.ask("불 끄는 통이랑 라 알림")
+    sent = _system(api)
+    assert '"가"' in sent and '"라"' in sent and '"나"' not in sent and '"다"' not in sent
+    assert len(calls) == 1 and len(calls[0][1]["input"]) == 1  # 저장한 임베딩을 다시 쓴다
+
+
+def test_query_works_when_embedding_model_is_off_or_changed(api, db, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("GLOSSARY_TOP_K", "1")
+    monkeypatch.setenv("EMBEDDING_BACKEND", "ollama")
+    cfg_mod.get_settings.cache_clear()
+    glossary.set_embedder_factory(lambda: glossary.Embedder(http_post_json=lambda u, p: {"embeddings": [[1.0, 0.0]] * len(json.loads(p)["input"])}))
+    _add(api, "뒷문", "북쪽 출입구")
+    _add(api, "앞문", "남쪽 출입구")
+
+    def off(url, payload):
+        raise ConnectionRefusedError
+
+    glossary.set_embedder_factory(lambda: glossary.Embedder(http_post_json=off))
+    assert api.ask("뒷문 알림").json()["used_terms"] == ["뒷문"]
+    assert set(db.scalars(select(GlossaryTerm.embedding_model))) == {"ollama:bge-m3"}  # 잠깐 꺼졌다고 버리지 않는다
+    monkeypatch.setenv("EMBEDDING_BACKEND", "ngram")
+    cfg_mod.get_settings.cache_clear()
+    glossary.set_embedder_factory(None)
+    assert api.ask("뒷문 알림").json()["used_terms"] == ["뒷문"]
+    db.expire_all()
+    assert set(db.scalars(select(GlossaryTerm.embedding_model))) == {"ngram"}
+
+
+def test_external_embedding_hides_names_and_counts_bytes(api, db, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("EMBEDDING_BACKEND", "api")
+    monkeypatch.setenv("LLM_BACKEND", "mock")
+    cfg_mod.get_settings.cache_clear()
+    adapters.set_llm_adapter(LocalLLMAdapter())
+    sent = []
+
+    def post(url, payload):
+        sent.append((url, payload.decode()))
+        n = len(json.loads(payload)["input"])
+        return {"data": [{"index": i, "embedding": [1.0, float(i)]} for i in reversed(range(n))]}
+
+    glossary.set_embedder_factory(lambda: glossary.Embedder(http_post_json=post))
+    zone = db.scalar(select(Zone).order_by(Zone.id))
+    _add(api, "뒷문", zone.name)
+    assert sent[0][0] == "https://llm.example/v1/embeddings" and zone.name not in sent[0][1] and "구역1" in sent[0][1]
+
+
+def test_other_site_terms_are_not_used(api, db):  # noqa: F811
+    zone = db.scalar(select(Zone))
+    other = glossary.find_terms(db, "other-site", zone.name, glossary.get_embedder(), str)
+    _add(api, "뒷문", "뜻")
+    assert other == [] == glossary.find_terms(db, "other-site", "뒷문", glossary.get_embedder(), str)
+
+
+def test_same_object_by_another_name(api, db):  # noqa: F811
+    events = list(db.scalars(select(Event)))
+    for e in events:
+        e.object_classes = ""
+    events[0].object_classes = ",cardboard_box,hand_cart,"
+    db.commit()
+    api.plan = {**api.plan, "filters": {"object_class": "hand_cart"}}
+    r = api.ask("끌차 알림 보여줘").json()
+    assert r["valid"] and [x["id"] for x in r["rows"]] == [events[0].id]
+    assert "끌차" in _system(api) and "자키" in _system(api)
+
+    # LLM이 아는 이름을 모른다고 해도 물건 조건을 잃지 않는다
+    api.plan = {**api.plan, "filters": {}, "unknown_terms": ["핸드 카트"]}
+    r = api.ask("핸드 카트 알림 보여줘").json()
+    assert r["valid"] and r["applied_plan"]["filters"] == {"object_class": "hand_cart"} and r["unknown_terms"] == []
+
+    api.plan = {**api.plan, "filters": {"object_class": "%"}, "unknown_terms": []}
+    assert not api.ask("알림").json()["valid"]
+    assert ["대차", "끌차"] == next(n for n in api.client.get(URL, headers=_headers(api)).json()["builtin"] if n[0] == "대차")[:2]

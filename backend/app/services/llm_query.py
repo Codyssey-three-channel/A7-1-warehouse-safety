@@ -1,0 +1,260 @@
+"""로컬 소형 LLM 조회(F-12a) 안전 allowlist 쿼리 실행기 (Q19, Q39).
+
+- LLM이 임의 SQL 문자열을 실행하지 못하게 막고, 구조화된 JSON 조회 계획만 검증한다.
+- 원본 테이블(events/zones/inspections)이 아닌 최소 노출 읽기 전용 뷰(v_llm_*)만 조회해
+  PostgreSQL `llm_ro` 계정 권한 정책(post_migrate_hardening.sql)과 100% 일치시킨다.
+- 허용 뷰/컬럼 allowlist + site_id 강제 필터 + 파라미터 바인딩 + LIMIT 100 상한.
+"""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/services/llm_query.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 A7-1-integrated의 git blame으로 본다.
+# - cho backend/app/text_to_sql.py 264~325행 (커밋 108dc32): 질문으로 기록 찾기. LLM이 SQL을 쓰지 않고 조회 계획만 만든다.
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+from typing import Any
+
+from sqlalchemy import DateTime, bindparam, text
+from sqlalchemy.orm import Session
+
+from app.services.date_range import Period
+from app.services.glossary import OBJECT_NAMES
+
+ALLOWED_TABLES: dict[str, dict[str, Any]] = {
+    "events": {
+        "view": "v_llm_events",
+        "select_cols": ("id", "title", "alert_level", "inspection_verdict", "action_status", "occurrence_count", "opened_at"),
+        "filters": {"alert_level", "action_status", "inspection_verdict", "absence_subtype", "zone_id", "object_class"},
+        "time": ("opened_at", "알림이 생긴 시각 기준"),
+    },
+    "zones": {
+        "view": "v_llm_zones",
+        "select_cols": ("id", "name", "is_priority_safety", "is_active", "version"),
+        "filters": {"is_active", "is_priority_safety"},
+    },
+    "inspections": {
+        "view": "v_llm_inspections",
+        "select_cols": ("id", "camera_id", "is_available", "observation_status", "inspection_verdict", "error_code", "captured_at"),
+        "filters": {"is_available", "observation_status", "inspection_verdict", "camera_id"},
+        "time": ("captured_at", "사진을 찍은 시각 기준"),
+    },
+}
+
+LLM_VIEW_DDL: tuple[tuple[str, str], ...] = (
+    (
+        "v_llm_events",
+        """
+        SELECT id, site_id, zone_id, alert_level, action_status, human_reason,
+               inspection_verdict, absence_subtype, title, occurrence_count,
+               opened_at, acknowledged_at, resolved_at, object_classes
+        FROM events
+        """,
+    ),
+    (
+        "v_llm_zones",
+        """
+        SELECT id, site_id, line_id, camera_id, name, is_priority_safety, is_active, version
+        FROM zones
+        """,
+    ),
+    (
+        "v_llm_inspections",
+        """
+        SELECT id, site_id, camera_id, zone_id, captured_at, observation_status,
+               inspection_verdict, is_available, error_code, calibration_missing,
+               model_id, model_version
+        FROM inspections
+        """,
+    ),
+)
+
+FORBIDDEN_KEYWORDS = ("drop ", "delete ", "update ", "insert ", "alter ", "truncate ", ";--", "union select")
+
+
+def ensure_llm_ro_views(bind) -> None:
+    """SQLite 로컬 개발/테스트 DB에서도 PostgreSQL과 동일한 v_llm_* 뷰 계약을 보장한다."""
+    with bind.begin() as conn:
+        for view_name, select_sql in LLM_VIEW_DDL:
+            conn.execute(text(f"DROP VIEW IF EXISTS {view_name}"))
+            conn.execute(text(f"CREATE VIEW {view_name} AS {select_sql}"))
+
+
+class Aliases:
+    """외부로 나가는 질문에서 우리 이름을 "구역1", "사람1" 같은 별칭으로 바꾸고, 돌아온 계획의 별칭을 id로 되돌린다."""
+
+    def __init__(self, names: dict[str, list[tuple[str, str]]]) -> None:
+        """names: 별칭 머리말 -> [(이름, id)]"""
+        self._pairs = [(n, f"{kind}{i}") for kind, rows in names.items() for i, (n, _) in enumerate(rows, 1) if n.strip()]
+        self._pairs.sort(key=lambda p: -len(p[0]))  # 긴 이름부터 바꿔야 짧은 이름이 일부만 바꾸지 않는다
+        self._names = {f"{kind}{i}": n for kind, rows in names.items() for i, (n, _) in enumerate(rows, 1)}
+        self._ids = {f"{kind}{i}": rid for kind, rows in names.items() for i, (_, rid) in enumerate(rows, 1)}
+
+    def hide(self, text_: str) -> str:
+        if not self._pairs:
+            return text_
+        by_name = {n.casefold(): a for n, a in self._pairs}
+        pattern = "|".join(re.escape(n) for n, _ in self._pairs)
+        return re.sub(pattern, lambda m: by_name[m.group(0).casefold()], text_, flags=re.IGNORECASE)
+
+    def show(self, text_: str) -> str:
+        """우리 화면에 보일 글의 별칭을 이름으로 되돌린다."""
+        return re.sub(r"[가-힣]+?\d+", lambda m: self._names.get(m.group(0), m.group(0)), text_)
+
+    def restore(self, plan: dict[str, Any]) -> dict[str, Any]:
+        if isinstance(plan.get("summary_ko"), str):
+            plan = {**plan, "summary_ko": self.show(plan["summary_ko"])}
+        filters = plan.get("filters")
+        if not isinstance(filters, dict):
+            return plan
+        return {**plan, "filters": {k: self._ids.get(v, v) if isinstance(v, str) else v for k, v in filters.items()}}
+
+
+def _iso_or_none(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, (dt.datetime, dt.date)):
+        return value.isoformat()
+    return str(value)
+
+
+def _without_date_excuse(summary: str, words: str) -> str:
+    """LLM이 적은 "지난주 조건은 적용하지 못함"을 지운다. 날짜는 서버가 거른다. 날짜 말고 다른 조건도 적은 문장은 남긴다."""
+    date = "|".join(re.escape(w) for w in sorted(words.split(), key=len, reverse=True))
+    kept = []
+    for part in re.split(r"(?<=[.)])\s*|(?=\()", summary):
+        rest = re.sub(rf"{date + '|' if date else ''}날짜|기간|이후|이전|부터|까지|동안|조건[은을]?|적용하지 (?:못함|못했습니다|않음)|[\s.,()~]", "", part)
+        if rest or "적용하지" not in part:
+            kept.append(part)
+    return " ".join(p.strip() for p in kept if p.strip())
+
+
+def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict[str, Any], period: Period | None = None) -> dict[str, Any]:
+    low_prompt = prompt.lower()
+    if any(kw in low_prompt for kw in FORBIDDEN_KEYWORDS):
+        return {
+            "valid": False,
+            "error": "보안 정책: DDL/DML/다중 SQL 문장 키워드는 허용되지 않습니다(읽기 전용 SELECT 계획만 허용).",
+            "applied_plan": None,
+            "rows": [],
+        }
+
+    if plan.get("reject") is True:
+        reason = str(plan.get("reason") or "POLICY_BLOCK")
+        return {
+            "valid": False,
+            "error": f"보안/정책 정책에 의해 조회 요청이 차단되었습니다 ({reason}).",
+            "applied_plan": None,
+            "rows": [],
+        }
+
+    table = str(plan.get("table", "")).lower()
+    if table not in ALLOWED_TABLES:
+        return {
+            "valid": False,
+            "error": f"allowlist에 없는 테이블입니다: {table!r} (허용: {sorted(ALLOWED_TABLES)})",
+            "applied_plan": None,
+            "rows": [],
+        }
+
+    spec = ALLOWED_TABLES[table]
+    view_name = spec["view"]
+    select_cols = ", ".join(spec["select_cols"])
+    raw_filters = plan.get("filters") or {}
+    if not isinstance(raw_filters, dict):
+        return {"valid": False, "error": "filters는 JSON 객체여야 합니다.", "applied_plan": None, "rows": []}
+
+    where_clauses = ["site_id = :site_id"]
+    params: dict[str, Any] = {"site_id": site_id}
+    sanitized_filters: dict[str, Any] = {}
+    for k, v in raw_filters.items():
+        if k not in spec["filters"]:
+            return {"valid": False, "error": f"허용되지 않는 필터 컬럼입니다: {table}.{k}", "applied_plan": None, "rows": []}
+        param_name = f"f_{k}"
+        if k == "object_class":  # 한 알림에 물건이 여럿일 수 있다
+            if not isinstance(v, str) or v not in OBJECT_NAMES:
+                return {"valid": False, "error": f"모르는 물건 종류입니다: {v}", "applied_plan": None, "rows": []}
+            where_clauses.append(f"object_classes LIKE :{param_name}")
+            params[param_name] = f"%,{v},%"
+        else:
+            where_clauses.append(f"{k} = :{param_name}")
+            params[param_name] = v
+        sanitized_filters[k] = v
+
+    limit = max(1, min(100, int(plan.get("limit", 50))))
+    params["limit"] = limit
+
+    period = period or Period()
+    summary = _without_date_excuse(str(plan.get("summary_ko") or ""), period.words)
+    not_applied, applied_period = list(period.not_applied), None
+    times = []
+    if period.found and "time" in spec:
+        column, basis = spec["time"]
+        for key, op, value in (("t_from", ">=", period.start), ("t_to", "<", period.end)):
+            if value:
+                where_clauses.append(f"{column} {op} :{key}")
+                params[key] = value.astimezone(dt.timezone.utc)
+                times.append(bindparam(key, type_=DateTime(timezone=True)))
+        applied_period = {"label": period.label(), "basis": basis}
+        summary += f" (기간 {period.label()}, {basis})"
+    elif period.found:
+        not_applied.append(period.words)
+    if not_applied:
+        summary += f" (날짜 조건은 적용하지 못함: {', '.join(not_applied)})"
+
+    order = f"{spec['time'][0]} DESC" if "time" in spec else "name"  # "최근 20건"이 정말 최근 것이 되게 한다
+    sql = text(f"SELECT {select_cols} FROM {view_name} WHERE {' AND '.join(where_clauses)} ORDER BY {order} LIMIT :limit").bindparams(*times)
+    rows_raw = list(db.execute(sql, params).mappings().all())
+
+    rows: list[dict[str, Any]] = []
+    for r in rows_raw:
+        if table == "events":
+            rows.append(
+                {
+                    "id": r["id"],
+                    "title": r["title"],
+                    "alert_level": r["alert_level"],
+                    "verdict": r["inspection_verdict"],
+                    "action_status": r["action_status"],
+                    "occurrence_count": int(r["occurrence_count"]) if r["occurrence_count"] is not None else 0,
+                    "opened_at": _iso_or_none(r["opened_at"]),
+                }
+            )
+        elif table == "zones":
+            rows.append(
+                {
+                    "id": r["id"],
+                    "name": r["name"],
+                    "is_priority_safety": bool(r["is_priority_safety"]),
+                    "is_active": bool(r["is_active"]),
+                    "version": int(r["version"]) if r["version"] is not None else 1,
+                }
+            )
+        elif table == "inspections":
+            rows.append(
+                {
+                    "id": r["id"],
+                    "camera_id": r["camera_id"],
+                    "is_available": bool(r["is_available"]),
+                    "observation_status": r["observation_status"],
+                    "verdict": r["inspection_verdict"],
+                    "error_code": r["error_code"],
+                    "captured_at": _iso_or_none(r["captured_at"]),
+                }
+            )
+
+    return {
+        "valid": True,
+        "error": None,
+        "applied_plan": {
+            "table": table,
+            "view": view_name,
+            "site_id_enforced": site_id,
+            "filters": sanitized_filters,
+            "period": applied_period,
+            "limit": limit,
+            "summary_ko": summary.strip(),
+        },
+        "row_count": len(rows),
+        "rows": rows,
+    }

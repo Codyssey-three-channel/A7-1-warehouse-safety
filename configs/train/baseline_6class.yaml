@@ -1,0 +1,39 @@
+# 현장 안전선 CV 점검 시스템 — 1차 파인튜닝 베이스라인 설정 (Q37, Q40, Q41)
+# 주의: 이 파일은 실험 출발점이며, 검증 전 목표 KPI를 보장하지 않습니다.
+
+model: yolov8n.pt          # Q1 비교 대상: yolo26s.pt
+imgsz: 640                 # 1차 Edge 추론 해상도 일치 (소형 소화기 실험 시 960/1080)
+epochs: 100
+patience: 20
+batch: 16                  # Tier 1 RTX 3060 12GB / 4060 8GB 기준 조정
+optimizer: AdamW
+lr0: 0.001
+cos_lr: true
+seed: 42
+workers: 4
+
+# 색상·상하 방향 보존 증강 (황색 안전선 / 적색 소화기 단서 훼손 방지)
+hsv_h: 0.01
+hsv_s: 0.4
+hsv_v: 0.4
+fliplr: 0.5
+flipud: 0.0
+mosaic: 0.8
+
+# 백본 동결 전략 (Stage 1 공개셋 대량 학습: freeze=0 / Stage 3 현장 소량 추가 학습: freeze=10 권장)
+# - CNN 소형 모델(YOLOv8n 등)은 별도 어댑터 대신 freeze 부분 파인튜닝 -> 단일 병합 .pt/.onnx 배포를 기본값으로 함
+freeze: 0
+
+# 데이터셋 & 분할 계약 (Q7: test는 Q40 직접 촬영본 동결 v1.0 전용)
+data_yaml: data/processed/dataset.yaml
+replay_buffer_ratio: 0.25  # Stage 3 추가 학습 시 기존 대표 학습셋 20~30% 혼합
+max_synthetic_ratio: 0.30  # Stage 2 합성 비중 상한 (ablation 0% -> 15% -> 30%)
+
+# Stage 4 승격 게이트 (F-15 결재 상신 전 확인 기준)
+promotion_gate:
+  safety_classes:
+    - person
+    - fire_extinguisher
+  max_safety_recall_drop: 0.01
+  min_map50_95_delta: 0.0
+  shadow_days_recommended: 5

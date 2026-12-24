@@ -1,0 +1,119 @@
+"""구역 판정 평가 도구의 정답 계산과 집계 검증."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import eval_zone_judgment as ev  # noqa: E402
+import zone_scenes as zs  # noqa: E402
+
+
+def box(x: float, y: float, cls: str = "hand_cart") -> zs.Box:
+    return zs.Box(cls, x, y, 40, 40, 40, (200, 100, 50))
+
+
+class TruthTests(unittest.TestCase):
+    def test_keep_in(self):
+        z = zs.ZoneSpec("KEEP_IN", (0, 300, 200, 500), "hand_cart", 15, 35)
+        self.assertEqual(zs.truth(z, [box(100, 400)]), "NORMAL")
+        self.assertEqual(zs.truth(z, [box(200, 400)]), "BOUNDARY")
+        self.assertEqual(zs.truth(z, [box(100, 400), box(260, 400)]), "VIOLATION_CANDIDATE")
+
+    def test_keep_out_uses_margin_from_footprint_edge(self):
+        z = zs.ZoneSpec("KEEP_OUT", (0, 300, 200, 500), "hand_cart", 50, 10)
+        self.assertEqual(zs.truth(z, [box(265, 400)]), "VIOLATION_CANDIDATE")  # 45cm
+        self.assertEqual(zs.truth(z, [box(275, 400)]), "NORMAL")  # 55cm
+        self.assertEqual(zs.truth(z, [box(100, 400, "person")]), "NORMAL")  # 대상이 아닌 클래스
+
+    def test_absence(self):
+        z = zs.ZoneSpec("ABSENCE_WATCH", (0, 300, 200, 500), "hand_cart", 10, 15, expected_qty=2)
+        self.assertEqual(zs.truth(z, [box(50, 400), box(150, 400)]), "NORMAL")
+        self.assertEqual(zs.truth(z, [box(50, 400), box(300, 400)]), "ABSENCE_CANDIDATE")
+
+
+class EvalTests(unittest.TestCase):
+    def test_boundary_is_not_an_alarm(self):
+        s = ev.summarize([
+            ("KEEP_IN", "VIOLATION_CANDIDATE", "BOUNDARY"),
+            ("KEEP_IN", "VIOLATION_CANDIDATE", "VIOLATION_CANDIDATE"),
+            ("KEEP_IN", "BOUNDARY", "VIOLATION_CANDIDATE"),
+            ("KEEP_IN", "NORMAL", "BOUNDARY"),
+        ])["KEEP_IN"]
+        self.assertEqual((s["missed"], s["should_alarm"], s["false_alarm"], s["should_not_alarm"]), (1, 2, 1, 2))
+
+    def test_clear_cases_are_judged_correctly_through_projection(self):
+        scene = zs.random_scene(1)
+        x1, y1, x2, y2 = scene.zones[0].rect
+        cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+        scene.boxes = [box(cx, cy, "cardboard_box")]
+        self.assertEqual(ev.judge(scene, zs.visible_boxes(scene))[0], "VIOLATION_CANDIDATE")
+        scene.boxes = []
+        self.assertEqual(ev.judge(scene, zs.visible_boxes(scene))[0], "NORMAL")
+
+    def test_occluded_object_is_not_visible(self):
+        scene = zs.random_scene(1)
+        front = zs.Box("hand_cart", 0, 400, 150, 60, 200, (0, 0, 200))
+        scene.boxes = [front, zs.Box("cardboard_box", 0, 480, 30, 30, 30, (200, 0, 0))]
+        self.assertEqual([d["class_name"] for d in zs.visible_boxes(scene)], ["hand_cart"])
+
+    def test_gate_sequence_skips_static_frames(self):
+        r = ev._gate_sequence(("고정(잡음만)", 1, 5, 0.0, 6))
+        self.assertEqual((r["frames"], r["skipped"]), (5, 4))
+        self.assertEqual(r.get("wrong_verdict", 0), 0)
+
+    def test_photos_uses_inspector_and_counts_unseen_as_missed(self):
+        from app.services import adapters
+
+        class Fake:
+            model_id, model_version = "fake", "1"
+
+            def detect(self, image, conf, *, hint_detections=None):
+                return [{"class_name": "jerrycan", "confidence": 0.9, "bbox_xyxy": [500, 300, 560, 400], "mask_polygon": None}]
+
+        zone = {
+            "rule_type": "KEEP_OUT", "polygon": [[400, 250], [700, 250], [700, 600], [400, 600]], "target_classes": ["jerrycan"],
+            "safety_margin_cm": 0, "boundary_tolerance_cm": 10, "expected_verdict": "VIOLATION_CANDIDATE",
+        }
+        adapters.set_detector_adapter(Fake())
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                scene = zs.random_scene(1)
+                (Path(d) / "a.jpg").write_bytes(zs.render(scene, noise_seed=1))
+                (Path(d) / "dark.jpg").write_bytes(zs.render(scene, noise_seed=1, gain=0.02))
+                m = Path(d) / "m.jsonl"
+                m.write_text("\n".join(json.dumps({"image": n, "zones": [zone]}) for n in ("a.jpg", "dark.jpg")), encoding="utf-8")
+                model, pairs = ev.run_photos(m)
+        finally:
+            adapters.reset_adapters()
+        self.assertTrue(model.startswith("fake 1"))
+        self.assertEqual([v for _, _, v in pairs], ["VIOLATION_CANDIDATE", "UNVERIFIABLE"])
+        self.assertEqual(ev.summarize(pairs)["KEEP_OUT"]["missed"], 1)
+
+    def test_photos_refuses_mock_detector(self):
+        from app.core.config import get_settings
+
+        old = os.environ.get("DETECTOR_BACKEND")
+        os.environ["DETECTOR_BACKEND"] = "mock"
+        get_settings.cache_clear()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                m = Path(d) / "m.jsonl"
+                m.write_text(json.dumps({"image": "a.jpg", "zones": []}), encoding="utf-8")
+                with self.assertRaises(SystemExit):
+                    ev.run_photos(m)
+        finally:
+            os.environ.pop("DETECTOR_BACKEND")
+            if old is not None:
+                os.environ["DETECTOR_BACKEND"] = old
+            get_settings.cache_clear()
+
+
+if __name__ == "__main__":
+    unittest.main()

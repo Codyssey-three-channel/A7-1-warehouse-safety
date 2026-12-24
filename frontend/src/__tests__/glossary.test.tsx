@@ -1,0 +1,39 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AssistantPage } from '../pages/ReportsTrainingLlm';
+
+const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
+vi.mock('../lib/api', async (original) => ({ ...(await original<object>()), apiFetch }));
+
+describe('용어 사전', () => {
+  let meaning = '';
+  beforeEach(() => {
+    meaning = '';
+    apiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      if (path === '/llm/glossary' && init?.method === 'POST') { meaning = body.meaning; return {}; }
+      if (path === '/llm/glossary') return { terms: meaning ? [{ id: '1', term: '뒷문', meaning }] : [], gaps: [] };
+      if (path === '/llm/query') {
+        return meaning || body.skip_unknown
+          ? { valid: true, rows: [], unknown_terms: meaning ? [] : ['뒷문'], used_terms: meaning ? ['뒷문'] : [], applied_plan: { summary_ko: '뒷문 알림' } }
+          : { valid: false, error: '사전에 없는 말이 있어 조회하지 않았습니다: 뒷문', rows: [], unknown_terms: ['뒷문'], used_terms: [], applied_plan: null };
+      }
+      return {};
+    });
+    render(<MemoryRouter><AssistantPage /></MemoryRouter>);
+    fireEvent.click(screen.getByText('실행'));
+  });
+
+  it('모르는 말의 뜻을 추가하면 같은 질문을 다시 한다', async () => {
+    fireEvent.change(await screen.findByLabelText('뒷문의 뜻'), { target: { value: '북쪽 비상구' } });
+    fireEvent.click(screen.getByText('사전에 추가하고 다시 조회'));
+    expect(await screen.findByText('사전에서 찾은 말: 뒷문')).toBeTruthy();
+    expect(await screen.findByText('북쪽 비상구')).toBeTruthy();
+  });
+
+  it('그 말을 빼고 조회하면 뺐다고 알려 준다', async () => {
+    fireEvent.click(await screen.findByText('이 말을 빼고 조회'));
+    await waitFor(() => expect(screen.getByText('뜻을 몰라 빼고 조회한 말: 뒷문')).toBeTruthy());
+  });
+});

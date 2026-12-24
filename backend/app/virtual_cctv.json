@@ -1,0 +1,24 @@
+[
+  {
+    "channel": "ch1", "camera_id": "virtual-cctv-ch1", "camera": "가상 CCTV 1 · 통로",
+    "clip": "L-211105_B03_C_UA-04_001", "from_frame": 112,
+    "zone": "통로 (비워 둘 곳)", "description": "상자를 실은 손수레가 들어와 멈춘다",
+    "polygon": [[560, 640], [900, 640], [960, 960], [460, 960]], "priority": true,
+    "rule": {"name": "통로에 물건 금지", "rule_type": "KEEP_OUT", "target_classes_json": ["cardboard_box", "hand_cart"], "safety_margin_cm": 10}
+  },
+  {
+    "channel": "ch2", "camera_id": "virtual-cctv-ch2", "camera": "가상 CCTV 2 · 손수레 자리",
+    "clip": "L-211211_G18_C_UA-04_008", "from_frame": 0,
+    "zone": "손수레 자리 (지정석)", "description": "손수레가 정해진 자리를 떠난다",
+    "polygon": [[1100, 660], [1370, 660], [1390, 800], [1080, 800]], "priority": false,
+    "rule": {"name": "손수레 제자리", "rule_type": "KEEP_IN", "target_classes_json": ["hand_cart"], "safety_margin_cm": 0}
+  },
+  {
+    "channel": "ch3", "camera_id": "virtual-cctv-ch3", "camera": "가상 CCTV 3 · 상자 보관대",
+    "clip": "L-211028_G11_L_UC-20_004", "from_frame": 0,
+    "zone": "상자 보관대 (수량)", "description": "상자 5개가 그대로 있다",
+    "polygon": [[1000, 540], [1310, 540], [1310, 1010], [1000, 1010]], "priority": false,
+    "rule": {"name": "상자 수량", "rule_type": "ABSENCE_WATCH", "target_classes_json": ["cardboard_box"], "safety_margin_cm": 0},
+    "item": {"label": "보관 상자", "model_class_name": "cardboard_box", "expected_qty": 5}
+  }
+]

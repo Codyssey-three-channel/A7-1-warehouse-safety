@@ -1,0 +1,42 @@
+# 대용량 데이터셋 및 참고 이미지 (Git 커밋 금지 — Q7, Q42)
+data/raw/
+data/processed/
+data/synthetic/
+data/demo_assets/
+data/storage/
+backend/data/
+data/kaggle/
+data/q40/
+runs/
+image-search/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# 비밀정보 및 로컬 환경변수
+.env
+.env.*
+!.env.example
+!.env.demo.example
+!.env.prod.example
+
+# Python / Node / OS / IDE
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+.DS_Store
+*.log
+
+# 모델 가중치 (대용량 바이너리)
+/models/
+*.pt
+*.pth
+*.onnx
+*.engine

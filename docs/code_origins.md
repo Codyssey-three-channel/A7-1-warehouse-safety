@@ -1,0 +1,118 @@
+# 어느 부분을 어느 저장소에서 가져왔나
+
+이 저장소의 코드와 규칙이 어디에서 왔는지 적는다. 2026-12-23의 코드(`59a0361`)를 기준으로 원본 저장소와 직접 대조했다. 가져오기 전에 세운 계획은 [차용 계획](adoption_plan_2026-12-22.md)에 있고, **실제로 된 것은 이 문서가 맞다.**
+
+## 1. 한눈에 보기
+
+| 출처 | 기준 커밋 | 무엇을 | 방식 |
+|---|---|---|---|
+| [A7-1-Kim_giyeop](https://github.com/Codyssey-three-channel/A7-1-Kim_giyeop) (giyeop) | `12d669b` | 서버, 화면, 엣지, DB, 결재, 배포, 데이터·학습 도구 | **코드와 커밋 이력을 그대로** 이어받아 고쳤다 |
+| [A7-1-cho](https://github.com/Codyssey-three-channel/A7-1-cho) (cho) | `108dc32` | 연속 관측 확정, 외부 LLM API, 일간 보고서 | **규칙과 생각만.** 코드는 새로 썼다 |
+| [a7-1-cheol](https://github.com/Codyssey-three-channel/a7-1-cheol) (cheol) | `dd4f949` | 변화 감지, 판정기 틀, 재알림, 볼 수 없음, 채점 방식 | **규칙과 생각만.** 코드는 새로 썼다 |
+| 학습 재현 자료 (팀 드라이브의 압축 파일) | 2026-12-23에 받음 | 학습 비교·캐시·복원 도구 | **코드를 가져왔다.** giyeop 코드 위에서 만든 것이다 |
+| 통합 저장소에서 새로 만듦 | | 등록 화면, 알림 규칙, 평가 도구 등 | 팀 명세에 맞춰 AI(Claude)가 작성했다 |
+
+코드 줄 수로 보면 약 25,600줄 중 **17,700줄(69%)이 giyeop 원본 그대로**이고, 7,800줄(31%)이 합친 뒤에 더하거나 고친 줄이다. 31%에는 학습 재현 자료에서 온 코드도 들어 있다.
+
+> **cho와 cheol에서 복사한 코드는 없다.** 합친 뒤 더한 줄을 두 저장소와 비교했더니 겹치는 것은 `log = logging.getLogger(__name__)`처럼 흔한 한 줄짜리 6개뿐이었다(공백을 빼고 30자 이상인 줄만 비교). 복사한 코드가 없다고 기여가 없는 것은 아니다. 알림과 판정의 핵심 규칙이 두 저장소에서 왔다.
+
+**더 자세히 보는 곳**
+
+- 코드 파일의 맨 위에 "참고한 원본"을 적어 두었다. 원본의 파일, 줄, 커밋이 있다.
+- 기능과 화면마다의 원본 링크는 [기능 명세](wiki/functional_spec.md)와 [화면 명세](wiki/screen_spec.md)에 있다.
+
+## 2. giyeop에서 이어받은 것
+
+"원본 비율"은 지금 코드 중 giyeop에서 온 줄의 비율이다.
+
+| 부분 | 위치 | 원본 비율 | 합친 뒤 바꾼 것 |
+|---|---|---|---|
+| 로그인, 권한, 사업장 구분 | `backend/app/core/`, `api/deps.py` | 약 90% | 설정값 추가 |
+| 전자결재, 본인 승인 금지 | `services/approval_service.py` | 79% | 담당자·운영 시간·기준 사진 변경도 승인하면 반영 |
+| 구역 판정, cm 보정 | `services/geometry.py` | 75% | 아랫변 걸침, 물건별 안전 거리 |
+| 점검 처리, 이벤트, 사진 삭제 | `services/inspection_service.py` | 53% | 연속 관측, 구역별 판정, 보관 기간 |
+| 탐지·LLM·저장소 연결부 | `services/adapters.py` | 83% | YOLO26s, RF-DETR, 외부 API, 배우지 않은 물건 처리 |
+| 질문 조회 안전장치 | `services/llm_query.py` | 88% | 이름을 별칭으로 바꾸기 |
+| 보고서 PDF | `services/pdf_builder.py` | 92% | 얼굴을 가린 사진 넣기 |
+| DB 표 | `models.py`, `backend/alembic/versions/0001`~`0004` | 93% (`models.py`) | `0005`~`0008` 추가 |
+| 현장 장비 | `edge/edge_agent.py` | 86% | 원본 24시간 보관, 중앙이 정한 주기 따르기 |
+| 화면 | `frontend/src/pages/` | 72% | 구역·카메라·사용자 등록 화면 |
+| 데이터 준비 | `scripts/dataset/` | 85% | 촬영분별 나누기, 학습 재현 자료의 도구 |
+| 배포, CI, DB 권한 | `docker-compose*.yml`, `infra/`, `.github/` | | 저장소 이미지를 SeaweedFS로 교체, 표 만들기 자동화 |
+| 결정 로그와 설계 문서 | `docs/decisions_2026-12-20.md`, `docs/design/` 등 | | 통합 명세에 맞춰 일부 수정 |
+
+## 3. cho에서 참고한 것
+
+| 생각과 규칙 | cho의 위치 (`backend/app/`) | 우리 위치 (`backend/app/`) | 다르게 한 것 |
+|---|---|---|---|
+| 여러 번 이어서 보여야 확정한다 | `judgment.py`의 `next_consecutive_count`, `is_confirmed` | `services/alert_confirm.py` | 횟수가 구역마다 다르다(최소 2). 걸침과 이탈을 따로 센다 |
+| 외부 LLM API를 쓴다 | `text_to_sql.py`의 `llm_settings`, `llm_generate` | `services/adapters.py`의 `_call_api` | LLM이 SQL을 쓰지 않고 정해진 조회 계획만 만든다. 이름은 별칭으로 보낸다 |
+| 일간 보고서 | `routers/dashboard.py`의 `report` | `api/reports_admin.py` | 최근 24시간이 아니라 한국 시간의 하루로 센다 |
+| YOLO26s를 후보로 쓴다 | `detector_yolo.py` | `services/adapters.py` | ONNX 대신 우리가 학습한 `.pt` 모델을 쓴다 |
+
+## 4. cheol에서 참고한 것
+
+| 생각과 규칙 | cheol의 위치 | 우리 위치 | 다르게 한 것 |
+|---|---|---|---|
+| 사진이 달라졌을 때만 자세히 본다 | `zonecheck/judge/aligned.py` | `backend/app/services/change_gate.py` | 정상 기준 사진이 아니라 **마지막으로 탐지한 사진**과, 구역 안이 아니라 **화면 전체**를 비교한다. 기본은 꺼짐 ([이유와 측정값](change_gate_and_zone_accuracy.md)) |
+| 판정 방식을 바꿔 끼우는 틀 | `zonecheck/judge/base.py`의 `Inspector` | `services/zone_inspector.py` | 물건 목록과 바닥 위치를 함께 돌려준다 |
+| 빈 바닥 기준 사진과 비교 | `judge/aligned.py`, `judge/floor.py` | `services/zone_inspector.py`의 `ReferenceInspector` | 탐지 모델에 **더해서** 쓴다. 기준 사진은 결재로 바꾼다 |
+| 다른 물건, 수량 다름 | `judge/detect.py` | `services/geometry.py`, `zone_inspector.py` | 물건마다 따로 센다 |
+| 다시 알림 | `zonecheck/core/events.py`의 `EventTracker` | `services/reminders.py` | "우선 확인"은 상급자에게도 알린다 |
+| 볼 수 없음, 사진 없음 | `zonecheck/core/events.py` | `services/unseen.py` | 중요 구역만 알리고 나머지는 기록만 한다 |
+| 정답을 아는 합성 장면으로 채점 | `zonecheck/evalkit/` | `scripts/bench/zone_scenes.py`, `eval_zone_judgment.py` | 우리 판정 규칙에 맞춰 새로 만들었다 |
+| 문서와 기록의 약속 | `AGENTS.md` | [컨벤션](conventions.md) | 팀 전체에 맞는 것만 골랐다 |
+
+## 5. 학습 재현 자료에서 가져온 것
+
+이 자료는 giyeop 코드를 바탕으로 학습 PC에서 쓴 것이다. 아래 코드는 받은 것과 같거나 거의 같다.
+
+- `scripts/training/`: `compare_yolo.py`, `resized_image_cache.py`, `resource_guard.py`와 시험. `train_yolo.py`에는 학습 때 고친 부분을 합쳤다
+- `scripts/dataset/`: `filter_train_near_duplicates.py`, `restore_selected_training_data.py`와 시험. `aihub_labels.py`, `prepare_selected.py`, `validate_splits.py`에는 고친 부분을 합쳤다
+- `scripts/ops/`: `run_training_comparison.py`, `restore_demo.ps1`의 고친 부분
+- `docs/training_evidence_2026-12-23/`: 학습 수치와 보고서
+
+모델 파일과 사진은 Git에 없다.
+
+## 6. 통합 저장소에서 새로 만든 것
+
+- 처음 등록: `api/registration.py`, 화면 `ZoneEditors.tsx`, `PointPicker.tsx`, `ApprovalDiff.tsx`
+- 모델이 배운 물건 목록: `model_cards.json`과 `adapters.py`의 `TrainedClassesOnly`
+- 사진 백업·복구: `storage_backup.py`
+- 평가 사진 정답표 도구: `scripts/bench/q40_manifest.py`
+- 촬영분·장소로 다시 나누기: `scripts/dataset/clip_split.py`
+- Kaggle 학습 묶음: `scripts/training/kaggle/`
+- 가상 NVR·CCTV 시연: `scripts/demo/virtual_nvr.py`, `services/virtual_cctv.py`, `virtual_cctv.json`
+- 3D 평가 영상: `scripts/demo/render3d/`, `virtual_videos.json`. 물건은 Poly Haven(CC0), 작업자와 동작은 Microsoft Rocketbox(MIT) 자료다. 그린 영상과 사진은 `docs/assets/eval_videos/`에 있고 3D 자료 원본은 Git에 없다 ([출처](eval_videos_3d.md#5-자료의-출처))
+- 위키 만들기: `scripts/ops/build_wiki.py`
+- 시연 카메라: `backend/app/services/demo_scenes.py`, `frontend/src/components/DemoCameras.tsx`, `scripts/demo/build_demo_scenes.py`. giyeop의 그림 카메라를 3D 영상으로 바꿨다
+- 문서: 통합 명세, 결정이 필요한 것, 명세와 코드의 차이, 이 문서
+
+## 7. 가져오려 했지만 아직 하지 않은 것
+
+| 출처 | 내용 | 지금 |
+|---|---|---|
+| cho | 조치한 뒤 나아졌는지, 다시 생겼는지 기록 (`follow_up`) | 만들지 않았다. 회의에서 넣을지 정한다 |
+| cho | 신뢰도 값을 바꿔 가며 재는 도구 (`samples/confidence_sweep.py`) | 평가 사진이 생기면 우리 채점 도구로 잰다 |
+| cheol | 사진 재생기와 가상 시계 | cheol 코드는 쓰지 않았다. 사진을 RTSP로 트는 [가상 NVR](virtual_cctv.md)을 새로 만들었고, 가상 시계는 없다 |
+| cheol | RF-DETR 학습 자료 변환 (`tools/train/`) | RF-DETR을 학습하기로 하면 다시 본다 |
+
+일부러 가져오지 않은 것과 이유는 [차용 계획 4절](adoption_plan_2026-12-22.md#4-가져오지-않을-것)에 있다.
+
+## 8. 사용 동의
+
+세 저장소 모두 라이선스 파일이 없다. giyeop을 바탕으로 쓰는 것과 각 저장소의 코드를 쓰는 것에 대한 **작성자 동의를 아직 받지 못했다**([확인 문구](open_questions_2026-12-22.md#1-남은-것)). 앞으로 cho나 cheol의 코드를 직접 옮기게 되면 먼저 동의를 받고 이 문서에 파일과 커밋을 적는다.
+
+## 9. 다시 확인하는 법
+
+이 저장소의 이력은 2026-12-24부터다. 어떤 줄이 giyeop에서 왔는지는 [A7-1-integrated](https://github.com/Codyssey-three-channel/A7-1-integrated)의 커밋 이력에 남아 있다. 아래 명령도 그 저장소에서 실행한다. `12d669b`와 그 앞의 커밋이면 giyeop 원본이다.
+
+```bash
+git blame -w backend/app/services/geometry.py
+```
+
+합친 뒤 바뀐 파일은 이렇게 본다.
+
+```bash
+git diff --stat 12d669b HEAD
+```

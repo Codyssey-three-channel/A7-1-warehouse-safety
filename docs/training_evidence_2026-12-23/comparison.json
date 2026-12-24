@@ -1,0 +1,154 @@
+[
+  {
+    "model": "yolov8n.pt",
+    "best": "D:\\A7-1-data\\runs\\comparison_memorysafe_20261222_211203\\yolov8n\\weights\\best.pt",
+    "weights_sha256": "bf480493a0623109872c7e7e2b4ccfdaa3c2ed84c735689ea74c35940c0b6045",
+    "map50": 0.9634238134127542,
+    "map50_95": 0.904816661010807,
+    "per_class": {
+      "person": {
+        "precision": 0.993000336801662,
+        "recall": 0.9759707804690504,
+        "map50": 0.989465394946155,
+        "map50_95": 0.9330233701496364
+      },
+      "cardboard_box": {
+        "precision": 0.974515612664184,
+        "recall": 0.9599180141197905,
+        "map50": 0.9681479624861936,
+        "map50_95": 0.9023351606335088
+      },
+      "wood_crate": null,
+      "fire_extinguisher": {
+        "precision": 0.9923270207213348,
+        "recall": 1.0,
+        "map50": 1.0,
+        "map50_95": 0.9790030727210652
+      },
+      "jerrycan": null,
+      "hand_cart": {
+        "precision": 0.9631910640573972,
+        "recall": 0.8584664356369645,
+        "map50": 0.8960818962186676,
+        "map50_95": 0.8049050405390178
+      }
+    },
+    "speed": {
+      "preprocess": 0.35573041319772786,
+      "inference": 2.5543885743734958,
+      "loss": 0.002004359507849555,
+      "postprocess": 0.688607541273958
+    },
+    "plan": {
+      "data": "D:\\A7-1-data\\runs\\comparison_20261222_190140\\filtered_dataset\\dataset.yaml",
+      "imgsz": 640,
+      "epochs": 100,
+      "patience": 20,
+      "batch": 2,
+      "optimizer": "AdamW",
+      "lr0": 0.001,
+      "cos_lr": true,
+      "seed": 42,
+      "hsv_h": 0.01,
+      "hsv_s": 0.4,
+      "hsv_v": 0.4,
+      "fliplr": 0.5,
+      "mosaic": 0.8,
+      "workers": 0,
+      "flipud": 0.0,
+      "freeze": 0,
+      "project": "D:\\A7-1-data\\runs\\comparison_memorysafe_20261222_211203",
+      "device": 0,
+      "name": "yolov8n",
+      "exist_ok": true,
+      "deterministic": true,
+      "amp": true,
+      "cache": false
+    },
+    "evaluation_split": "val",
+    "q40_evaluated": false,
+    "lossless_input_cache": {
+      "path": "D:\\A7-1-data\\runs\\resized_cache_640_20261222_221926",
+      "imgsz": 640,
+      "images": 16880,
+      "pixel_identity_verified": 16880
+    },
+    "initial_weights_sha256": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36"
+  },
+  {
+    "model": "yolo26s.pt",
+    "best": "D:\\A7-1-data\\runs\\comparison_memorysafe_20261222_211203\\yolo26s\\weights\\best.pt",
+    "weights_sha256": "7115bb4eb363e7ef41aaaa997ff1d31f0461b971fa74e26db73a0dae865dd391",
+    "map50": 0.9645665630207654,
+    "map50_95": 0.9164576665312607,
+    "per_class": {
+      "person": {
+        "precision": 0.9890802178779236,
+        "recall": 0.9821222606689735,
+        "map50": 0.9893070067555955,
+        "map50_95": 0.9413000855154106
+      },
+      "cardboard_box": {
+        "precision": 0.9874019455539994,
+        "recall": 0.9460256901187694,
+        "map50": 0.9685187346384105,
+        "map50_95": 0.9125839586681707
+      },
+      "wood_crate": null,
+      "fire_extinguisher": {
+        "precision": 0.9892937752393017,
+        "recall": 1.0,
+        "map50": 1.0,
+        "map50_95": 0.9884425445220704
+      },
+      "jerrycan": null,
+      "hand_cart": {
+        "precision": 0.9821712531433143,
+        "recall": 0.8371810449574727,
+        "map50": 0.9004405106890557,
+        "map50_95": 0.8235040774193914
+      }
+    },
+    "speed": {
+      "preprocess": 0.3498927687052089,
+      "inference": 2.865813657019527,
+      "loss": 0.001973057848118507,
+      "postprocess": 0.6563990288616104
+    },
+    "plan": {
+      "data": "D:\\A7-1-data\\runs\\comparison_20261222_190140\\filtered_dataset\\dataset.yaml",
+      "imgsz": 640,
+      "epochs": 100,
+      "patience": 20,
+      "batch": 2,
+      "optimizer": "AdamW",
+      "lr0": 0.001,
+      "cos_lr": true,
+      "seed": 42,
+      "hsv_h": 0.01,
+      "hsv_s": 0.4,
+      "hsv_v": 0.4,
+      "fliplr": 0.5,
+      "mosaic": 0.8,
+      "workers": 0,
+      "flipud": 0.0,
+      "freeze": 0,
+      "project": "D:\\A7-1-data\\runs\\comparison_memorysafe_20261222_211203",
+      "device": 0,
+      "name": "yolo26s",
+      "exist_ok": true,
+      "deterministic": true,
+      "amp": true,
+      "cache": false
+    },
+    "evaluation_split": "val",
+    "q40_evaluated": false,
+    "lossless_input_cache": {
+      "path": "D:\\A7-1-data\\runs\\resized_cache_640_20261222_221926",
+      "imgsz": 640,
+      "images": 16880,
+      "pixel_identity_verified": 16880
+    },
+    "initial_weights_sha256": "646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b"
+  }
+]

@@ -1,0 +1,293 @@
+{
+  "completed": true,
+  "completed_at": "2026-12-23T16:58:33.917858+09:00",
+  "full_val_images": 4840,
+  "val_args": {
+    "imgsz": 640,
+    "batch": 2,
+    "workers": 0,
+    "conf": 0.25
+  },
+  "selected_args": {
+    "imgsz": 640,
+    "batch": 1,
+    "conf": 0.25,
+    "iou": 0.7,
+    "half": true,
+    "matching_iou": 0.5
+  },
+  "results": [
+    {
+      "checkpoint": "best67",
+      "path": "D:\\A7-1-data\\runs\\comparison_memorysafe_20261222_211203\\yolo26s\\weights\\best.pt",
+      "sha256": "7115bb4eb363e7ef41aaaa997ff1d31f0461b971fa74e26db73a0dae865dd391",
+      "val": {
+        "map50": 0.9424602559340629,
+        "map50_95": 0.9009230964781075,
+        "per_class": {
+          "person": {
+            "precision": 0.9889689955865464,
+            "recall": 0.9823632995787671,
+            "map50": 0.9795909055723064,
+            "map50_95": 0.9355495099070096
+          },
+          "cardboard_box": {
+            "precision": 0.9864750761822328,
+            "recall": 0.9462537007515373,
+            "map50": 0.949625463175153,
+            "map50_95": 0.8974054243331416
+          },
+          "wood_crate": null,
+          "fire_extinguisher": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "map50": 1.0,
+            "map50_95": 0.9884425445220704
+          },
+          "jerrycan": null,
+          "hand_cart": {
+            "precision": 0.9818369889201027,
+            "recall": 0.8371810449574727,
+            "map50": 0.840624654988792,
+            "map50_95": 0.7822949071502078
+          }
+        },
+        "speed": {
+          "preprocess": 0.30883533061659524,
+          "inference": 2.849817685895957,
+          "loss": 0.0021478098317834525,
+          "postprocess": 0.6741059917846188
+        },
+        "fixed_confidence": 0.25,
+        "fixed_counts": {
+          "person": {
+            "gt": 5202,
+            "tp": 5136,
+            "fp": 81,
+            "fn": 66,
+            "precision": 0.9844738355376653,
+            "recall": 0.9873125720876585
+          },
+          "cardboard_box": {
+            "gt": 4391,
+            "tp": 4188,
+            "fp": 108,
+            "fn": 203,
+            "precision": 0.9748603351955307,
+            "recall": 0.9537690731040765
+          },
+          "wood_crate": {
+            "gt": 0,
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "precision": null,
+            "recall": null
+          },
+          "fire_extinguisher": {
+            "gt": 59,
+            "tp": 59,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "jerrycan": {
+            "gt": 0,
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "precision": null,
+            "recall": null
+          },
+          "hand_cart": {
+            "gt": 823,
+            "tp": 697,
+            "fp": 22,
+            "fn": 126,
+            "precision": 0.9694019471488178,
+            "recall": 0.8469015795868773
+          }
+        }
+      },
+      "selected50": {
+        "per_class": {
+          "person": {
+            "gt": 49,
+            "tp": 47,
+            "fp": 1,
+            "fn": 2
+          },
+          "cardboard_box": {
+            "gt": 36,
+            "tp": 35,
+            "fp": 2,
+            "fn": 1
+          },
+          "wood_crate": {
+            "gt": 0,
+            "tp": 0,
+            "fp": 0,
+            "fn": 0
+          },
+          "fire_extinguisher": {
+            "gt": 5,
+            "tp": 5,
+            "fp": 0,
+            "fn": 0
+          },
+          "jerrycan": {
+            "gt": 0,
+            "tp": 0,
+            "fp": 0,
+            "fn": 0
+          },
+          "hand_cart": {
+            "gt": 11,
+            "tp": 9,
+            "fp": 0,
+            "fn": 2
+          }
+        },
+        "mean_inference_ms": 5.408535999886226,
+        "median_inference_ms": 5.363900003430899
+      }
+    },
+    {
+      "checkpoint": "last87",
+      "path": "D:\\A7-1-data\\runs\\comparison_memorysafe_20261222_211203\\yolo26s\\weights\\last.pt",
+      "sha256": "53a49964d1e72d035e776850931b95edef37372d6ce495fa89620524dbbb8958",
+      "val": {
+        "map50": 0.9425294943843879,
+        "map50_95": 0.8925390648831979,
+        "per_class": {
+          "person": {
+            "precision": 0.9869182829086911,
+            "recall": 0.9861773143649454,
+            "map50": 0.9795382563919758,
+            "map50_95": 0.9369352612167925
+          },
+          "cardboard_box": {
+            "precision": 0.9804460230116407,
+            "recall": 0.9591895579571501,
+            "map50": 0.9497073447081504,
+            "map50_95": 0.9026640306779447
+          },
+          "wood_crate": null,
+          "fire_extinguisher": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "map50": 1.0,
+            "map50_95": 0.9461082027743004
+          },
+          "jerrycan": null,
+          "hand_cart": {
+            "precision": 0.9718809470573361,
+            "recall": 0.8432563791008505,
+            "map50": 0.8408723764374259,
+            "map50_95": 0.7844487648637541
+          }
+        },
+        "speed": {
+          "preprocess": 0.3156538016201538,
+          "inference": 2.919885805806925,
+          "loss": 0.0022198759700789326,
+          "postprocess": 0.6994296075698769
+        },
+        "fixed_confidence": 0.25,
+        "fixed_counts": {
+          "person": {
+            "gt": 5202,
+            "tp": 5132,
+            "fp": 70,
+            "fn": 70,
+            "precision": 0.9865436370626682,
+            "recall": 0.9865436370626682
+          },
+          "cardboard_box": {
+            "gt": 4391,
+            "tp": 4214,
+            "fp": 85,
+            "fn": 177,
+            "precision": 0.9802279599906956,
+            "recall": 0.9596902755636529
+          },
+          "wood_crate": {
+            "gt": 0,
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "precision": null,
+            "recall": null
+          },
+          "fire_extinguisher": {
+            "gt": 59,
+            "tp": 59,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "jerrycan": {
+            "gt": 0,
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "precision": null,
+            "recall": null
+          },
+          "hand_cart": {
+            "gt": 823,
+            "tp": 694,
+            "fp": 21,
+            "fn": 129,
+            "precision": 0.9706293706293706,
+            "recall": 0.8432563791008505
+          }
+        }
+      },
+      "selected50": {
+        "per_class": {
+          "person": {
+            "gt": 49,
+            "tp": 47,
+            "fp": 1,
+            "fn": 2
+          },
+          "cardboard_box": {
+            "gt": 36,
+            "tp": 35,
+            "fp": 2,
+            "fn": 1
+          },
+          "wood_crate": {
+            "gt": 0,
+            "tp": 0,
+            "fp": 0,
+            "fn": 0
+          },
+          "fire_extinguisher": {
+            "gt": 5,
+            "tp": 5,
+            "fp": 0,
+            "fn": 0
+          },
+          "jerrycan": {
+            "gt": 0,
+            "tp": 0,
+            "fp": 0,
+            "fn": 0
+          },
+          "hand_cart": {
+            "gt": 11,
+            "tp": 9,
+            "fp": 0,
+            "fn": 2
+          }
+        },
+        "mean_inference_ms": 4.545239998260513,
+        "median_inference_ms": 4.2205499921692535
+      }
+    }
+  ]
+}
