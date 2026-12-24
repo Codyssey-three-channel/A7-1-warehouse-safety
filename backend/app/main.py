@@ -17,7 +17,7 @@ from app.api import auth_hierarchy, demo, events_approvals, registration, report
 from app.core import database as db_mod
 from app.core.config import get_settings
 from app.services.seed import ensure_demo_seed
-from app.services.virtual_cctv import ensure_virtual_cctv, ensure_virtual_videos
+from app.services.virtual_cctv import ensure_live_cameras, ensure_virtual_cctv, ensure_virtual_videos
 
 logger = logging.getLogger("safety_cv.api")
 
@@ -36,6 +36,8 @@ async def lifespan(_app: FastAPI):
                 ensure_virtual_cctv(db, site)
             if settings.demo_virtual_videos:
                 ensure_virtual_videos(db, site)
+            if settings.demo_live_cameras:
+                ensure_live_cameras(db, site)
     yield
 
 

@@ -215,3 +215,50 @@ def test_site_can_explain_the_similar_word(api):  # noqa: F811
     _add(api, "드럼통", "우리 현장에서 말통을 부르는 말")
     api.plan = {**api.plan, "filters": {"object_class": "jerrycan"}}
     assert api.ask("드럼통 알림").json()["valid"]
+
+
+def test_status_name_reported_as_unknown_becomes_a_filter(api):  # noqa: F811
+    api.plan = {**api.plan, "table": "inspections", "unknown_terms": ["다른물건"]}
+    r = api.ask("다른물건 몇개 보여?").json()
+    assert r["valid"] and r["applied_plan"]["filters"] == {"inspection_verdict": "WRONG_ITEM"}
+    # 다른 조건과 부딪히거나 그 표에 없는 조건이면 버리지 않고 묻는다
+    api.plan = {**api.plan, "filters": {"inspection_verdict": "NORMAL"}}
+    assert api.ask("다른물건 몇개 보여?").json()["unknown_terms"] == ["다른물건"]
+    api.plan = {**api.plan, "table": "zones", "filters": {}}
+    assert api.ask("다른물건 몇개 보여?").json()["unknown_terms"] == ["다른물건"]
+
+
+def test_many_terms_are_embedded_in_small_batches(monkeypatch):
+    monkeypatch.setenv("EMBEDDING_BACKEND", "ollama")
+    cfg_mod.get_settings.cache_clear()
+    sizes = []
+
+    def post(url, payload):
+        texts = json.loads(payload)["input"]
+        sizes.append(len(texts))
+        return {"embeddings": [[float(t), 1.0] for t in texts]}
+
+    vectors = glossary.Embedder(http_post_json=post).embed([str(i) for i in range(70)])
+    assert sizes == [32, 32, 6]
+    assert [round(a / b) for a, b in vectors] == list(range(70))  # 순서가 그대로다
+
+
+def test_one_zone_can_be_asked_in_zones_and_inspections(api, db):  # noqa: F811
+    zone = db.scalar(select(Zone).order_by(Zone.id))
+    api.plan = {**api.plan, "table": "zones", "filters": {"zone_id": "구역1"}}
+    r = api.ask(f"{zone.name} 사용 중이야?").json()
+    assert r["valid"] and [row["id"] for row in r["rows"]] == [zone.id]
+    api.plan = {**api.plan, "table": "inspections"}
+    r = api.ask(f"{zone.name} 점검 기록").json()
+    assert r["valid"] and r["applied_plan"]["filters"] == {"zone_id": zone.id}
+
+
+def test_zone_hint_is_added_only_to_zone_questions(api, db):  # noqa: F811
+    """공통 지시문은 그대로 두고 구역의 상태를 묻는 질문에만 뜻을 덧붙인다."""
+    zone = db.scalar(select(Zone).order_by(Zone.id))
+    asks = {"알림 보여줘": None, "안전구역 알림 보여줘": None, "비우선 안전 구역": None, "어디가 안전구역이야?": "is_priority_safety=true",
+            "안 쓰는 구역은?": "is_active=false", "사용 중인 구역": "is_active=true", f"{zone.name} 구역 사용 중이야?": "set only zone_id"}
+    for question, hint in asks.items():
+        api.ask(question)
+        _, found, said = json.loads(api.sent[-1][1])["messages"][0]["content"].partition("\nHint: use table zones; ")
+        assert (hint in said) if hint else not found, question

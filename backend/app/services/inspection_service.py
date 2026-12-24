@@ -61,10 +61,12 @@ from app.services.alert_confirm import (
 from app.services.change_gate import GateDecision, compare_frames, parse_ignore_rects
 from app.services.faces import BLUR_SCORE, FaceModelMissing, find_faces
 from app.services.pubsub import broker
+from app.services.record_retention import log_disposal
 from app.services.zone_inspector import CannotInspect, ZoneResult, ZoneSpec, get_zone_inspector, judge
 from app.services.scene_renderer import render_overlay
 
 KST = ZoneInfo("Asia/Seoul")
+LEVEL_LABELS = {"PRIORITY": "우선 확인", "NEEDS_REVIEW": "확인 필요", "CAUTION": "주의"}
 log = logging.getLogger(__name__)
 
 
@@ -303,9 +305,10 @@ def dispatch_notifications(
             select(Assignment.user_id).where(Assignment.target_type == "ZONE", Assignment.target_id == zone.id, Assignment.assignment_role == "PRIMARY")
         ))
     emails = list(db.scalars(select(User.email).where(User.id.in_(recipients), User.is_active.is_(True))))
-    title = f"[{event.alert_level}] " + (f"[{prefix}] " if prefix else "") + event.title
+    title = f"[{LEVEL_LABELS.get(event.alert_level, event.alert_level)}] " + (f"[{prefix}] " if prefix else "") + event.title
+    body = f"구역: {zone.name}\n발생: {ensure_utc(event.opened_at).astimezone(KST):%m-%d %H:%M}\n{event.summary}"  # 메일만 보고 어디로 갈지 알 수 있게 한다
     for ch in policy.channels_json if policy else ["SSE"]:
-        status, err = send_notification(ch, title, event.summary, to=emails)
+        status, err = send_notification(ch, title, body, to=emails)
         for user_id in recipients or [None]:
             db.add(
                 NotificationDelivery(
@@ -1270,6 +1273,7 @@ def run_retention_sweep(db: Session, *, site_id: str, actor_user_id: str | None 
     }
     max_age = dt.timedelta(days=get_settings().pinned_evidence_retention_days)
     deleted = blurred = failed = 0
+    files: list[str] = []
     for asset in candidates:
         exp = _photo_expiry(asset)
         if exp is None or exp > now:
@@ -1278,6 +1282,7 @@ def run_retention_sweep(db: Session, *, site_id: str, actor_user_id: str | None 
         if event and now - ensure_utc(asset.created_at) < max_age:
             if asset.blur_applied:
                 continue
+            original = asset.storage_key
             try:
                 kept = _replace_with_blurred(db, event, asset)
             except Exception:  # 모델을 못 불러온 경우 등. 사진을 잃지 않게 두고 다음 정리 때 다시 한다
@@ -1286,10 +1291,12 @@ def run_retention_sweep(db: Session, *, site_id: str, actor_user_id: str | None 
                 continue
             if kept:
                 blurred += 1
+                files.append(original)  # 가린 사본만 남기고 원본은 지웠다
                 continue
         storage.delete(asset.storage_key, bucket=asset.bucket)
         asset.deleted_at = now
         deleted += 1
+        files.append(asset.storage_key)
     if deleted or blurred or failed or actor_user_id:  # 1분마다 도는 작업이라 한 일이 없으면 기록하지 않는다
-        write_audit(db, site_id=site_id, actor_user_id=actor_user_id, action="RETENTION_RUN", resource_type="EVIDENCE_ASSET", resource_id=None, after_json={"deleted_count": deleted, "blurred_count": blurred, "blur_failed_count": failed})
+        log_disposal(db, site_id, actor_user_id, {"deleted_count": deleted, "blurred_count": blurred, "blur_failed_count": failed}, files)
     return {"deleted_count": deleted, "blurred_count": blurred, "blur_failed_count": failed, "checked_count": len(candidates)}

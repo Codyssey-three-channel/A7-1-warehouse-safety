@@ -25,6 +25,7 @@ def create_site(db: Session, *, name: str, admin_email: str, admin_name: str, ad
     db.add(user)
     db.flush()
     db.add(UserRole(user_id=user.id, role_code="SITE_ADMIN"))
+    site.settings_json = {**site.settings_json, "disposal_manager_id": user.id}  # 관리 화면에서 바꿀 수 있다
     add_default_policies(db, site.id)
     for doc_type, template_name, steps in DEFAULT_TEMPLATES:
         template = ApprovalTemplate(site_id=site.id, doc_type=doc_type, name=template_name, policy_mode="MANDATORY")

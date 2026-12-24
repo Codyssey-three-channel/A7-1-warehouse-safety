@@ -40,7 +40,7 @@ from app.models import (
     UserRole,
     ZoneRule,
 )
-from app.services.adapters import get_llm_adapter, get_storage_adapter
+from app.services.adapters import get_llm_adapter, get_storage_adapter, use_status_words
 from app.services.date_range import kst_days, read_period
 from app.services.faces import MAX_BOXES, check_boxes
 from app.services.approval_service import create_and_submit_request, write_audit
@@ -386,6 +386,7 @@ def llm_query(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     plan = aliases.restore(plan)
     glossary.use_object_names(plan)
+    use_status_words(plan)
     glossary.split_other_objects(plan, body.prompt, [t.term for t in terms])
     glossary.drop_date_words(plan, period.words)
     unknown = [] if plan.get("reject") is True else glossary.record_unknown(db, ctx.site_id, body.prompt, plan.get("unknown_terms"))

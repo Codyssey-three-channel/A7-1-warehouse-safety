@@ -1,4 +1,4 @@
-"""기한이 지난 점검·조치 기록을 지운다 (B3, 5.5절). 사진과 PDF의 기한은 inspection_service.run_retention_sweep이 본다.
+"""기한이 지난 점검·조치 기록을 지운다 (B3, 5.5절). 사진과 PDF의 기한은 inspection_service.run_retention_sweep이 보고, 무엇을 지웠는지는 여기의 log_disposal로 남긴다.
 
 지우지 않는 것: 아직 끝나지 않은 알림, 결재 문서와 잠근 보고서, 감사 로그.
 """
@@ -29,12 +29,35 @@ from app.models import (
     NotificationDelivery,
     ObjectProfile,
     PlannedUse,
+    Site,
     TrainingRecord,
+    User,
+    UserRole,
     Zone,
 )
 from app.services.approval_service import write_audit
 
+FILES_PER_LOG = 200  # 감사 기록 한 줄에 적는 파일 수
 BATCH = 1000  # 1분마다 돈다. 한 번에 많이 지워 DB를 오래 잡지 않는다
+
+
+
+def disposal_manager(db: Session, site_id: str) -> User | None:
+    """사업장의 사진 파기 담당자. 정하지 않았거나 정지됐거나 관리자가 아니게 됐으면 None (B3)."""
+    user_id = (db.scalar(select(Site.settings_json).where(Site.id == site_id)) or {}).get("disposal_manager_id")
+    return db.scalar(
+        select(User).join(UserRole, UserRole.user_id == User.id)
+        .where(User.id == user_id, User.site_id == site_id, User.is_active.is_(True), UserRole.role_code == "SITE_ADMIN")
+    ) if user_id else None
+
+
+def log_disposal(db: Session, site_id: str, actor_user_id: str | None, counts: dict[str, int], files: list[str]) -> None:
+    """지운 파일의 이름, 때, 담당자를 감사 기록에 남긴다 (표준 개인정보 보호지침 제42조제2항). 파일 이름에 사람 이름은 들어 있지 않다."""
+    manager = disposal_manager(db, site_id)
+    common = {"disposal_manager_id": manager.id if manager else None, "automatic": actor_user_id is None}
+    for i in range(0, max(1, len(files)), FILES_PER_LOG):
+        after = {**(counts if i == 0 else {}), **common, "files": files[i : i + FILES_PER_LOG]}
+        write_audit(db, site_id=site_id, actor_user_id=actor_user_id, action="RETENTION_RUN", resource_type="EVIDENCE_ASSET", resource_id=None, after_json=after)
 
 
 def _delete_history(db: Session, event_ids: list[str]) -> None:

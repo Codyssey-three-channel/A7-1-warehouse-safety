@@ -304,7 +304,7 @@ def test_ollama_strict_schema_no_think_and_reject_guard(
     assert {b["properties"]["table"]["enum"][0] for b in req_q["format"]["anyOf"]} == {*llm_query.ALLOWED_TABLES, ""}
     for branch in req_q["format"]["anyOf"]:  # 표마다 그 표의 조건을 빠짐없이 적는다
         table, filters = branch["properties"]["table"]["enum"][0], branch["properties"]["filters"]
-        assert set(filters["required"]) == set(filters["properties"]) == (llm_query.ALLOWED_TABLES[table]["filters"] if table else set())
+        assert set(filters["required"]) == set(filters["properties"]) == (llm_query.listed_filters(table) if table else set())
     assert "우선확인 means alert_level=PRIORITY" in req_q["prompt"]
     assert req_q["options"]["temperature"] == 0.0
     assert req_q["options"]["num_ctx"] == 4096

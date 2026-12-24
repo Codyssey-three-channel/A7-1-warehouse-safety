@@ -15,7 +15,7 @@ from app.models import ApprovalDelegation, Event, EventStateHistory, SystemSetti
 from app.services.adapters import send_notification
 from app.services.alert_confirm import LEVEL_ORDER, OPEN_STATUSES, is_important_zone
 from app.services.approval_service import write_audit
-from app.services.inspection_service import KST, PlannedTime, dispatch_notifications, is_alert_enabled_for_zone, notification_policy, planned_now
+from app.services.inspection_service import KST, LEVEL_LABELS, PlannedTime, dispatch_notifications, is_alert_enabled_for_zone, notification_policy, planned_now
 from app.services.pubsub import broker
 
 
@@ -71,7 +71,6 @@ def _reopen_unattended(db: Session, site_id: str, now: dt.datetime, planned: dic
     return n
 
 
-_LEVELS = {"PRIORITY": "우선 확인", "NEEDS_REVIEW": "확인 필요", "CAUTION": "주의"}
 _DIGEST_KEY = "daily_digest_last_date"
 _DIGEST_WINDOW_H = 4  # 이보다 늦게 켜지면 그날은 보내지 않는다. 밤에 보내지 않기 위해서다
 
@@ -94,7 +93,7 @@ def send_daily_digest(db: Session, site_id: str, now: dt.datetime | None = None)
     if not rows:
         return 0
     rows.sort(key=lambda r: -LEVEL_ORDER.get(r[0].alert_level, 0))
-    lines = [f"- [{_LEVELS.get(e.alert_level, e.alert_level)}] {name}: {e.title} ({ensure_utc(e.opened_at).astimezone(KST):%m-%d %H:%M} 발생, 재알림 {e.remind_count}회)" for e, name in rows[:50]]
+    lines = [f"- [{LEVEL_LABELS.get(e.alert_level, e.alert_level)}] {name}: {e.title} ({ensure_utc(e.opened_at).astimezone(KST):%m-%d %H:%M} 발생, 재알림 {e.remind_count}회)" for e, name in rows[:50]]
     if len(rows) > 50:
         lines.append(f"- 그 밖에 {len(rows) - 50}건")
     emails = list(db.scalars(select(User.email).join(UserRole, UserRole.user_id == User.id).where(User.site_id == site_id, User.is_active.is_(True), UserRole.role_code == "FIELD_MANAGER")))

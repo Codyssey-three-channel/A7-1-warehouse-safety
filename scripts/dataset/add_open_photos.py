@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """학습 목록에 말통, 소화기, 나무상자의 공개 사진을 더한다. 사진을 옮기지 않고 목록만 새로 만든다.
 
-  1) A7-1-models 저장소에서 photos-2026-12-24와 photos-pallet-crate-2026-12-24 폴더를 받는다
+  1) A7-1-models 저장소에서 photos-로 시작하는 폴더를 모두 받는다
   2) clip_split.py로 장소를 나눈 목록을 만든다
-  3) add_open_photos.py --base <2의 폴더> --photos <사진 폴더> <사진 폴더> --output <새 폴더>
+  3) add_open_photos.py --base <2의 폴더> --photos <사진 폴더> <사진 폴더> ... --output <새 폴더>
   4) train_yolo.py --data <새 폴더>/dataset.yaml
 
 검증 목록(val.txt)은 그대로 둔다. 사진을 더하기 전 모델과 같은 사진으로 비교하기 위해서다.

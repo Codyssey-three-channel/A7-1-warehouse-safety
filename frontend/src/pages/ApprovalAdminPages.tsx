@@ -6,7 +6,7 @@ import { apiFetch, DOC_TYPE_LABELS, formatKST, getSavedUser, ROLE_LABELS, type U
 import ApprovalDiff from '../components/ApprovalDiff';
 import { AuthImage, StatusBadge } from '../components/Common';
 import { LEVELS, CHANNELS, STEP_TYPES } from '../lib/labels';
-import { AuditLog, DelegationForm, delegationState, PolicyEditor, TemplateEditor } from './AdminEditors';
+import { AuditLog, DisposalManager, DelegationForm, delegationState, PolicyEditor, TemplateEditor } from './AdminEditors';
 
 export function ApprovalsPage() {
   const { user, refreshBadges } = useOutletContext<{ user: UserInfo | null; refreshBadges: () => void }>();
@@ -396,6 +396,7 @@ export function AdminPage() {
             </tbody>
           </table>
           {isAdmin && <UserForm onDone={(m) => { setMsg(m); load(); }} />}
+          {isAdmin && users.length > 0 && <DisposalManager users={users} onDone={setMsg} />}
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">

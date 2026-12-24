@@ -17,10 +17,10 @@ from sqlalchemy.orm import Session
 from app.api.deps import MANAGERS, AuthContext, covers_zone, require_roles
 from app.core.database import get_db
 from app.core.security import hash_password
-from app.models import ApprovalTemplate, Camera, EvidenceAsset, Inspection, NotificationPolicy, ObjectProfile, User, UserRole, Zone, ZoneRule
+from app.models import ApprovalTemplate, Camera, EvidenceAsset, Inspection, NotificationPolicy, ObjectProfile, Site, User, UserRole, Zone, ZoneRule
 from app.services.adapters import get_storage_adapter
 from app.services.approval_service import create_and_submit_request, write_audit
-from app.services.inspection_service import save_asset
+from app.services.inspection_service import LEVEL_LABELS, save_asset
 from app.services.photos import person_problem
 from app.services.sites import create_site
 
@@ -50,6 +50,24 @@ def add_site(body: SiteCreateBody, ctx: AuthContext = Depends(require_roles("SIT
     write_audit(db, site_id=site.id, actor_user_id=None, action="SITE_CREATED", resource_type="SITE", resource_id=site.id, after_json=out)
     db.commit()
     return out
+
+
+class DisposalManagerBody(BaseModel):
+    user_id: str
+
+
+@router.put("/sites/disposal-manager")
+def set_disposal_manager(body: DisposalManagerBody, ctx: AuthContext = Depends(require_roles("SITE_ADMIN")), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """사진 파기 담당자를 정한다. 관리자 한 사람이다 (B3)."""
+    user = db.scalar(select(User).where(User.id == body.user_id, User.site_id == ctx.site_id, User.is_active.is_(True)))
+    if user is None or "SITE_ADMIN" not in _roles_of(db, user.id):
+        raise HTTPException(status_code=422, detail="사용 중인 관리자 계정만 파기 담당자가 될 수 있습니다.")
+    site = db.get(Site, ctx.site_id)
+    before = (site.settings_json or {}).get("disposal_manager_id")
+    site.settings_json = {**(site.settings_json or {}), "disposal_manager_id": user.id}
+    write_audit(db, site_id=site.id, actor_user_id=ctx.user.id, action="DISPOSAL_MANAGER_SET", resource_type="SITE", resource_id=site.id, before_json={"disposal_manager_id": before}, after_json={"disposal_manager_id": user.id})
+    db.commit()
+    return {"disposal_manager_id": user.id}
 
 
 # ---------------------------------------------------------------------------
@@ -306,7 +324,7 @@ class PolicyUpdateBody(BaseModel):
 @router.patch("/notification-policies/{policy_id}")
 def request_policy_change(policy_id: str, body: PolicyUpdateBody, ctx: AuthContext = Depends(managers), db: Session = Depends(get_db)) -> dict[str, Any]:
     policy = _get(db, ctx, NotificationPolicy, policy_id, "알림 정책")
-    level = {"PRIORITY": "우선 확인", "NEEDS_REVIEW": "확인 필요", "CAUTION": "주의"}.get(policy.alert_level, policy.alert_level)
+    level = LEVEL_LABELS.get(policy.alert_level, policy.alert_level)
     return _submit(db, ctx, "POLICY_CHANGE", "NOTIFICATION_POLICY", policy.id, f"'{level}' 알림 정책 변경", body.model_dump(exclude_none=True, exclude={"reason"}), body.reason)
 
 

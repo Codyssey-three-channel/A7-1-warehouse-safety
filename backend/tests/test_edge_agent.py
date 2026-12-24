@@ -8,6 +8,8 @@ import json
 import threading
 from pathlib import Path
 
+import pytest
+
 from edge.edge_agent import BACKOFF_SCHEDULE_SEC, EdgeOutbox, make_idempotency_key
 
 
@@ -145,3 +147,17 @@ def test_capture_interval_follows_central_answer(tmp_path):
     for body, want in ((b"not json", None), (b'{"duplicate": true}', None), (b'{"capture_interval_sec": 45}', 45.0), (b'{"capture_interval_sec": 0}', 45.0)):
         box._read_interval(body)
         assert box.central_interval_sec == want
+
+
+def test_frame_is_fitted_without_stretching():
+    pytest.importorskip("cv2")
+    import numpy as np
+
+    from edge.edge_agent import fit_frame, frame_size
+
+    size = frame_size("1280x720")
+    assert fit_frame(np.full((1080, 1920, 3), 9, np.uint8), size).shape == (720, 1280, 3)
+    tall = fit_frame(np.full((1920, 1080, 3), 200, np.uint8), size)  # 세로로 든 핸드폰
+    assert tall.shape == (720, 1280, 3) and tall[:, 640].min() > 150 and tall[:, 0].max() == 0
+    with pytest.raises(ValueError):
+        frame_size("0x720")

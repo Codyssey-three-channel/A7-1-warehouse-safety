@@ -293,7 +293,8 @@ SERVICE_NAMES = {"구역": [("z-exit-01", "z-exit-01"), ("z-ext", "z-ext")], "�
 def ask_service(prompt: str) -> dict[str, Any]:
     """질문 하나를 조회 화면과 같은 순서로 처리한다. DB 조회는 하지 않는다."""
     from app.services import glossary
-    from app.services.adapters import LocalLLMAdapter
+    from app.services.adapters import LocalLLMAdapter, use_status_words
+    from app.services.date_range import read_period
     from app.services.llm_query import Aliases
 
     aliases = Aliases(SERVICE_NAMES)
@@ -306,7 +307,11 @@ def ask_service(prompt: str) -> dict[str, Any]:
         return {"error": "모델이 답하지 못해 모의 답으로 바뀌었습니다", "latency_ms": (time.perf_counter() - began) * 1000.0}
     plan = aliases.restore(plan)
     glossary.use_object_names(plan)
+    use_status_words(plan)
     glossary.split_other_objects(plan, prompt)
+    glossary.drop_date_words(plan, read_period(aliases.hide(prompt)).words)
+    if isinstance(plan.get("unknown_terms"), list):  # 서버는 질문에 없는 말(별칭)을 묻지 않는다
+        plan["unknown_terms"] = [t for t in plan["unknown_terms"] if isinstance(t, str) and glossary.norm(t) in glossary.norm(prompt)]
     return {"plan": plan, "model": model, "latency_ms": (time.perf_counter() - began) * 1000.0}
 
 

@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.services.date_range import Period
 from app.services.glossary import OBJECT_NAMES
 
+# quiet: 받아 주지만 공통 지시문의 조건 목록에는 적지 않는 것. 목록을 바꾸면 상관없는 질문의 답까지 달라진다 (docs/llm_connection.md 5절)
 ALLOWED_TABLES: dict[str, dict[str, Any]] = {
     "events": {
         "view": "v_llm_events",
@@ -31,15 +32,24 @@ ALLOWED_TABLES: dict[str, dict[str, Any]] = {
     "zones": {
         "view": "v_llm_zones",
         "select_cols": ("id", "name", "is_priority_safety", "is_active", "version"),
-        "filters": {"is_active", "is_priority_safety"},
+        "filters": {"zone_id", "is_active", "is_priority_safety"},
+        "quiet": {"zone_id"},
+        "columns": {"zone_id": "id"},  # 조건 이름과 열 이름이 다른 것
     },
     "inspections": {
         "view": "v_llm_inspections",
         "select_cols": ("id", "camera_id", "is_available", "observation_status", "inspection_verdict", "error_code", "captured_at"),
-        "filters": {"is_available", "observation_status", "inspection_verdict", "camera_id"},
+        "filters": {"is_available", "observation_status", "inspection_verdict", "zone_id", "camera_id"},
+        "quiet": {"zone_id"},
         "time": ("captured_at", "사진을 찍은 시각 기준"),
     },
 }
+
+
+def listed_filters(table: str) -> set[str]:
+    """LLM에 알려 주는 조건."""
+    return ALLOWED_TABLES[table]["filters"] - ALLOWED_TABLES[table].get("quiet", set())
+
 
 LLM_VIEW_DDL: tuple[tuple[str, str], ...] = (
     (
@@ -177,7 +187,7 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
             where_clauses.append(f"object_classes LIKE :{param_name}")
             params[param_name] = f"%,{v},%"
         else:
-            where_clauses.append(f"{k} = :{param_name}")
+            where_clauses.append(f"{spec.get('columns', {}).get(k, k)} = :{param_name}")
             params[param_name] = v
         sanitized_filters[k] = v
 

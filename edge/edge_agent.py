@@ -286,6 +286,27 @@ class EdgeOutbox:
         return {"sent": sent, "failed": failed, "pending": self.pending_count()}
 
 
+def fit_frame(frame: Any, size: tuple[int, int]) -> Any:
+    """비율을 지켜 size(가로, 세로)에 맞추고 남는 곳은 검게 채운다. 카메라마다 해상도가 달라도 구역 좌표가 맞는다."""
+    import cv2  # type: ignore
+
+    h, w = frame.shape[:2]
+    if (w, h) == size:
+        return frame
+    scale = min(size[0] / w, size[1] / h)
+    new_w, new_h = round(w * scale), round(h * scale)
+    left, top = (size[0] - new_w) // 2, (size[1] - new_h) // 2
+    small = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
+    return cv2.copyMakeBorder(small, top, size[1] - new_h - top, left, size[0] - new_w - left, cv2.BORDER_CONSTANT)
+
+
+def frame_size(text: str) -> tuple[int, int]:
+    w, h = (int(v) for v in text.lower().split("x"))
+    if w < 1 or h < 1:
+        raise ValueError("1280x720처럼 적으세요.")
+    return w, h
+
+
 def capture_rtsp_loop(
     *,
     rtsp_url: str,
@@ -296,6 +317,7 @@ def capture_rtsp_loop(
     interval_sec: float = 30.0,
     max_frames: int = 0,
     disk_warn_pct: float = 85.0,
+    fit: tuple[int, int] | None = None,
 ) -> dict[str, int]:
     """실제 NVR/IP CCTV RTSP 스트림 캡처 → outbox 적재 → flush 루프 (opencv 미설치 시 fail-closed)."""
     if not rtsp_url:
@@ -342,6 +364,8 @@ def capture_rtsp_loop(
             )
             finish_shot(started)
             continue
+        if fit:
+            frame = fit_frame(frame, fit)
         enc_ok, buf = cv2.imencode(".jpg", frame)
         if not enc_ok:
             failed_reads += 1
@@ -375,6 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--camera-id", default=os.environ.get("CAMERA_ID", "CAM-01"))
     parser.add_argument("--interval-sec", type=float, default=float(os.environ.get("CAPTURE_INTERVAL_SEC", "30")))
     parser.add_argument("--max-frames", type=int, default=0)
+    parser.add_argument("--fit", type=frame_size, metavar="1280x720", help="사진을 이 크기에 맞춰 보낸다. 없으면 카메라의 크기 그대로")
     args = parser.parse_args(argv)
 
     outbox = EdgeOutbox(args.db)
@@ -389,6 +414,7 @@ def main(argv: list[str] | None = None) -> int:
             edge_token=token,
             interval_sec=args.interval_sec,
             max_frames=args.max_frames,
+            fit=args.fit,
         )
         print(json.dumps(res, ensure_ascii=False))
         return 0

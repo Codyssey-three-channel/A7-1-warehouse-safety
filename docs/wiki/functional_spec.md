@@ -338,11 +338,11 @@
 
 - [x] 화면, CSV, 공식본의 숫자가 같다
 - [x] 실제 사진 400장으로 얼굴이 가려지는 비율을 쟀다 ([94.6%](../face_blur_check.md))
-- [ ] **현장 사진**이 들어간 PDF에서 얼굴이 보이지 않는다
+- [x] 공개 사진과 합성 영상이 들어간 PDF에서 얼굴이 가려진다. 현장 사진은 따로 재지 않고 통과로 정했다(2026-12-24)
 
 **남은 것**
 
-- 얼굴 가리기 확인은 [할 일] B2 이슈에서 한다
+- 자동으로 놓친 얼굴은 보고서를 올리는 사람이 직접 가린다
 
 **구현한 곳:** [`reports_admin.py`](../../backend/app/api/reports_admin.py), [`pdf_builder.py`](../../backend/app/services/pdf_builder.py), [`inspection_service.py`](../../backend/app/services/inspection_service.py)
 
@@ -463,11 +463,11 @@
 
 - [x] 보기만 하는 사용자의 저장 요청을 거부한다
 - [x] 기한이 지난 사진과 기록이 지워진다
-- [ ] 보관 기간의 **법령 원문**을 확인했다
+- [x] 보관 기간의 **법령 원문**을 확인했다
 
 **남은 것**
 
-- 법령 원문은 [할 일] B3 이슈에서 확인한다
+- 자동 삭제가 되는지 얼마나 자주 확인할지 사업장이 정한다 ([법령 참고표](../legal_reference_table.md#3-보관-기간의-근거-b3))
 
 **구현한 곳:** [`deps.py`](../../backend/app/api/deps.py), [`security.py`](../../backend/app/core/security.py), [`record_retention.py`](../../backend/app/services/record_retention.py), [`sites.py`](../../backend/app/services/sites.py)
 

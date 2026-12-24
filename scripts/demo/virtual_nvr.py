@@ -62,6 +62,11 @@ def server_config(rtsp_port: int, hls_port: int) -> str:
     )
 
 
+def server_env() -> dict[str, str]:
+    """새 mediamtx는 MoQ를 기본으로 켜고 이 PC 밖에서도 접속을 받는다. 옛 버전은 설정 파일의 모르는 이름에 멈추므로 환경 변수로 끈다."""
+    return {**os.environ, "MTX_MOQ": "no"}
+
+
 def publish_command(ffmpeg: str, folder: Path, suffix: str, seconds: float, url: str) -> list[str]:
     """사진 한 장을 seconds초씩 되풀이해 튼다. 언제 접속해도 바로 읽히도록 모든 프레임을 온전한 그림으로 보낸다."""
     return [
@@ -210,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
         log = log_path.open("w", encoding="utf-8")
         try:
             # 버전에 따라 실행한 폴더에 인증서와 개인키를 만들므로 임시 폴더에서 돌린다
-            running["가상 NVR"] = subprocess.Popen([tools["mediamtx"], str(config)], cwd=work, stdout=log, stderr=log, start_new_session=True)
+            running["가상 NVR"] = subprocess.Popen([tools["mediamtx"], str(config)], cwd=work, env=server_env(), stdout=log, stderr=log, start_new_session=True)
             if not wait_until(lambda: port_is_open(args.rtsp_port), running, 10):
                 log.flush()
                 print("가상 NVR을 켜지 못했습니다.\n" + log_path.read_text(encoding="utf-8", errors="replace")[-600:], file=sys.stderr)
