@@ -16,6 +16,10 @@ export const RULE_TYPES: Record<string, string> = {
   ABSENCE_WATCH: '수량 확인',
 };
 
+export const LEVELS: Record<string, string> = { PRIORITY: '우선 확인', NEEDS_REVIEW: '확인 필요', CAUTION: '주의' };
+export const CHANNELS: Record<string, string> = { SSE: '화면', SLACK: '메신저', SMTP: '메일' };
+export const STEP_TYPES: Record<string, string> = { REVIEW: '검토', AGREE: '합의', DELEGATED_FINAL: '전결', FINAL_APPROVE: '최종 결재', CC: '참조' };
+
 export const PLANNED: Record<string, string> = { IN_USE: '사용 중', UNDER_REPAIR: '고장 수리 중' };
 
 export const DAYS = ['월', '화', '수', '목', '금', '토', '일'];

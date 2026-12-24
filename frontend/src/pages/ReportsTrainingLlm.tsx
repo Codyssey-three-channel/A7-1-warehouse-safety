@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bot, Download, Printer } from 'lucide-react';
-import { apiFetch, formatKST, getToken } from '../lib/api';
+import { apiFetch, formatKST, getToken, kstDate } from '../lib/api';
 import { useRuntime } from '../lib/runtime';
 import { AlertBadge, AuthImage, StatusBadge } from '../components/Common';
 
@@ -260,7 +260,10 @@ export function TrainingPage() {
   const [rows, setRows] = useState<any[]>([]);
   const [group, setGroup] = useState('');
   const [summary, setSummary] = useState('');
-  const [attendees, setAttendees] = useState('김구역, 박안전');
+  const [attendees, setAttendees] = useState('');
+  const [day, setDay] = useState(kstDate());
+  const [eventId, setEventId] = useState('');
+  const [events, setEvents] = useState<any[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
 
   async function load() {
@@ -269,6 +272,7 @@ export function TrainingPage() {
 
   useEffect(() => {
     load();
+    apiFetch<any[]>('/events?tab=all').then((list) => setEvents(list.slice(0, 100))).catch(() => {});
   }, []);
 
   async function onSubmit(e: FormEvent) {
@@ -279,12 +283,15 @@ export function TrainingPage() {
         body: JSON.stringify({
           target_group: group,
           summary,
+          trained_on: day,
+          related_event_id: eventId || null,
           attendees_json: attendees.split(',').map((s) => s.trim()).filter(Boolean),
         }),
       });
       setMsg('교육 이력 즉시 반영 완료 (NOTIFY_ONLY 사후 통보)');
       setGroup('');
       setSummary('');
+      setEventId('');
       load();
     } catch (err: any) {
       setMsg(`오류: ${err.message}`);
@@ -300,6 +307,13 @@ export function TrainingPage() {
           <h2 className="text-sm font-bold text-slate-800">교육 이력 등록 (사후 통보)</h2>
           <label className="block">대상 그룹<input required className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={group} onChange={(e) => setGroup(e.target.value)} placeholder="예: 라인 A 야간조" /></label>
           <label className="block">교육 내용<textarea required rows={3} className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={summary} onChange={(e) => setSummary(e.target.value)} /></label>
+          <label className="block">교육한 날<input required type="date" max={kstDate()} className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={day} onChange={(e) => setDay(e.target.value)} /></label>
+          <label className="block">관련 알림 (최근 100건)
+            <select className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={eventId} onChange={(e) => setEventId(e.target.value)}>
+              <option value="">없음</option>
+              {events.map((ev) => <option key={ev.id} value={ev.id}>{kstDate(ev.opened_at)} · {ev.title}</option>)}
+            </select>
+          </label>
           <label className="block">참석자 (쉼표 구분)<input className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={attendees} onChange={(e) => setAttendees(e.target.value)} /></label>
           <button className="w-full rounded-lg bg-sky-600 py-2 font-semibold text-white">등록 (즉시 반영)</button>
         </form>
@@ -309,10 +323,11 @@ export function TrainingPage() {
             <div key={r.id} className="rounded-lg border border-slate-200 p-3 text-xs">
               <div className="flex justify-between font-bold">
                 <span>{r.target_group}</span>
-                <span className="text-slate-500 font-normal">{formatKST(r.trained_at)}</span>
+                <span className="text-slate-500 font-normal">{kstDate(r.trained_at)}</span>
               </div>
               <p className="text-slate-700 mt-1">{r.summary}</p>
-              <div className="text-[11px] text-slate-500 mt-1">참석: {(r.attendees_json || []).join(', ')}</div>
+              {r.related_event_id && <Link to={`/alerts/${r.related_event_id}`} className="text-sky-700 hover:underline">관련 알림: {r.related_event_title}</Link>}
+              {r.attendees_json?.length > 0 && <div className="text-[11px] text-slate-500 mt-1">참석: {r.attendees_json.join(', ')}</div>}
             </div>
           ))}
         </div>

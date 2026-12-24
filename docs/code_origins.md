@@ -77,6 +77,7 @@
 ## 6. 통합 저장소에서 새로 만든 것
 
 - 처음 등록: `api/registration.py`, 화면 `ZoneEditors.tsx`, `PointPicker.tsx`, `ApprovalDiff.tsx`
+- 사진 올리기와 관리 화면의 고치기: `services/photos.py`, 화면 `DatasetUpload.tsx`, `AdminEditors.tsx`
 - 모델이 배운 물건 목록: `model_cards.json`과 `adapters.py`의 `TrainedClassesOnly`
 - 사진 백업·복구: `storage_backup.py`
 - 평가 사진 정답표 도구: `scripts/bench/q40_manifest.py`, `q40_boxes.py`

@@ -5,9 +5,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -48,7 +49,8 @@ from app.models import (
 from app.services.adapters import get_detector_adapter, get_segmenter_adapter, get_storage_adapter, image_size, known_classes
 from app.services.alert_confirm import is_important_zone
 from app.services.approval_service import create_and_submit_request, write_audit
-from app.services.inspection_service import KST, planned_now
+from app.services.inspection_service import KST, planned_now, save_asset
+from app.services.photos import person_problem, read_photo
 from app.services.geometry import compute_homography, polygon_area, validate_polygon
 
 router = APIRouter()
@@ -608,6 +610,9 @@ def calibrate_camera(
 # ---------------------------------------------------------------------------
 # Custom Datasets (P2 — Q7 하드 가드: is_synthetic + test 차단!)
 # ---------------------------------------------------------------------------
+MAX_DATASET_PHOTOS = 20  # 웹 서버의 한 요청 상한(200MB)과 사진마다 도는 사람 확인 시간을 생각한 값
+
+
 class CustomDatasetCreateBody(BaseModel):
     name: str
     version: str = "v1"
@@ -686,6 +691,55 @@ def add_custom_sample(
     db.add(sample)
     db.commit()
     return {"id": sample.id, "split": sample.split, "is_synthetic": sample.is_synthetic, "asset_id": sample.asset_id}
+
+
+@router.post("/custom-datasets/{dataset_id}/photos")
+def upload_custom_photos(
+    dataset_id: str,
+    files: list[UploadFile] = File(...),
+    split: Literal["train", "val", "test"] = Form(...),
+    label: str = Form(..., min_length=1, max_length=80),
+    is_synthetic: bool = Form(default=False),
+    ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """학습 사진 여러 장을 올린다 (F-13). 쓸 수 없는 사진은 빼고 이유를 알려 준다. 기한 없이 두므로 사람이 있는 사진은 받지 않는다."""
+    ds = db.scalar(select(CustomDataset).where(CustomDataset.id == dataset_id, CustomDataset.site_id == ctx.site_id))
+    if not ds:
+        raise HTTPException(status_code=404, detail="데이터셋을 찾을 수 없습니다.")
+    if is_synthetic and split == "test":
+        raise HTTPException(status_code=422, detail="합성 사진은 평가용(test)에 넣을 수 없습니다.")
+    if len(files) > MAX_DATASET_PHOTOS:
+        raise HTTPException(status_code=422, detail=f"한 번에 {MAX_DATASET_PHOTOS}장까지 올릴 수 있습니다.")
+    saved, skipped = 0, []
+    for file in files:
+        try:
+            data, ext, mime = read_photo(file)
+            problem = _already_in_dataset(db, ctx.site_id, data) or person_problem(data)
+        except HTTPException as exc:
+            problem = str(exc.detail)
+        if problem:
+            skipped.append({"name": file.filename, "reason": problem})
+            continue
+        asset = save_asset(db, site_id=ctx.site_id, kind="CUSTOM_SAMPLE", data=data, ext=ext, mime_type=mime)
+        db.add(CustomDatasetSample(site_id=ctx.site_id, dataset_id=ds.id, split=split, asset_id=asset.id, is_synthetic=is_synthetic, annotation_json={"label": label}))
+        db.flush()
+        saved += 1
+    if saved:
+        write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="DATASET_PHOTOS_ADDED", resource_type="CUSTOM_DATASET", resource_id=ds.id, after_json={"split": split, "label": label, "is_synthetic": is_synthetic, "count": saved})
+    db.commit()
+    return {"dataset_id": ds.id, "saved": saved, "skipped": skipped}
+
+
+def _already_in_dataset(db: Session, site_id: str, data: bytes) -> str | None:
+    """같은 사진이 학습용과 평가용에 함께 들어가면 평가 점수를 믿을 수 없다."""
+    found = db.scalar(
+        select(CustomDatasetSample.split)
+        .join(EvidenceAsset, EvidenceAsset.id == CustomDatasetSample.asset_id)
+        .where(CustomDatasetSample.site_id == site_id, EvidenceAsset.sha256_hash == hashlib.sha256(data).hexdigest())
+        .limit(1)
+    )
+    return f"이미 {found}에 있는 사진입니다." if found else None
 
 
 @router.get("/custom-datasets/{dataset_id}/export")

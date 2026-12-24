@@ -17,10 +17,11 @@ from sqlalchemy.orm import Session
 from app.api.deps import AuthContext, require_roles
 from app.core.database import get_db
 from app.core.security import hash_password
-from app.models import Assignment, Camera, EvidenceAsset, Inspection, ObjectProfile, User, UserRole, Zone, ZoneRule
-from app.services.adapters import get_detector_adapter, get_storage_adapter, known_classes
+from app.models import ApprovalTemplate, Assignment, Camera, EvidenceAsset, Inspection, NotificationPolicy, ObjectProfile, User, UserRole, Zone, ZoneRule
+from app.services.adapters import get_storage_adapter
 from app.services.approval_service import create_and_submit_request, write_audit
 from app.services.inspection_service import save_asset
+from app.services.photos import person_problem
 from app.services.sites import create_site
 
 router = APIRouter()
@@ -173,12 +174,8 @@ def request_reference_photo(camera_id: str, ctx: AuthContext = Depends(managers)
     data = get_storage_adapter().read_bytes(raw.storage_key, bucket=raw.bucket) if raw else None
     if not data:
         raise HTTPException(status_code=409, detail="최근 점검 사진이 없습니다. 먼저 이 카메라의 사진을 점검하세요.")
-    detector = get_detector_adapter()
-    known = known_classes(detector)
-    if known is not None and "person" not in known:
-        raise HTTPException(status_code=409, detail="지금 모델은 사람을 찾지 못해 이 사진에 사람이 있는지 확인할 수 없습니다.")
-    if any(str(d["class_name"]).lower() == "person" for d in detector.detect(data, 0.10)):
-        raise HTTPException(status_code=409, detail="최근 사진에 사람이 있습니다. 사람이 없을 때 다시 올려 주세요.")
+    if problem := person_problem(data):
+        raise HTTPException(status_code=409, detail=f"최근 점검 사진을 쓸 수 없습니다. {problem}")
     ref = save_asset(db, site_id=ctx.site_id, kind="REF", data=data, mime_type=raw.mime_type)
     return {**_submit(db, ctx, "CAMERA_CHANGE", "CAMERA", cam.id, f"{cam.name} 기준 사진 변경", {"ref_asset_id": ref.id}, "기준 사진 변경"), "asset_id": ref.id}
 
@@ -296,6 +293,43 @@ def request_rule_change(zone_id: str, rule_id: str, body: ZoneRuleUpdateBody, ct
     changes = body.model_dump(exclude_none=True, exclude={"reason"})
     out = _submit(db, ctx, "RULE_CALIB_CHANGE", "ZONE_RULE", rule.id, f"{rule.name} 규칙 변경 요청", changes, body.reason, zone_id)
     return {**out, "message": "승인 전까지 기존 ACTIVE 규칙이 유지됩니다."}
+
+
+# ---------------------------------------------------------------------------
+# 알림 정책과 결재선 (A7, B9, F-15)
+# ---------------------------------------------------------------------------
+class PolicyUpdateBody(BaseModel):
+    channels_json: list[Literal["SSE", "SLACK", "SMTP"]] | None = None
+    remind_interval_sec: int | None = None
+    escalate_after_sec: int | None = None
+    escalation_target_role: Role | None = None
+    reason: str = "알림 정책 변경"
+
+
+@router.patch("/notification-policies/{policy_id}")
+def request_policy_change(policy_id: str, body: PolicyUpdateBody, ctx: AuthContext = Depends(managers), db: Session = Depends(get_db)) -> dict[str, Any]:
+    policy = _get(db, ctx, NotificationPolicy, policy_id, "알림 정책")
+    level = {"PRIORITY": "우선 확인", "NEEDS_REVIEW": "확인 필요", "CAUTION": "주의"}.get(policy.alert_level, policy.alert_level)
+    return _submit(db, ctx, "POLICY_CHANGE", "NOTIFICATION_POLICY", policy.id, f"'{level}' 알림 정책 변경", body.model_dump(exclude_none=True, exclude={"reason"}), body.reason)
+
+
+class TemplateStepBody(BaseModel):
+    step_type: Literal["REVIEW", "AGREE", "FINAL_APPROVE", "CC"]
+    assignee_ref: Role
+    due_hours: int = Field(ge=1, le=720)
+    escalate_to_ref: Role | None = None
+
+
+class TemplateUpdateBody(BaseModel):
+    steps: list[TemplateStepBody]
+    reason: str = "결재선 변경"
+
+
+@router.put("/approval-templates/{template_id}")
+def request_template_change(template_id: str, body: TemplateUpdateBody, ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER")), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """결재선을 바꾸는 것도 결재를 받는다. 승인된 뒤에 올리는 문서부터 새 결재선을 쓴다."""
+    template = _get(db, ctx, ApprovalTemplate, template_id, "결재선")
+    return _submit(db, ctx, "POLICY_CHANGE", "APPROVAL_TEMPLATE", template.id, f"결재선 변경: {template.name}", body.model_dump(exclude={"reason"}), body.reason)
 
 
 class ObjectFields(BaseModel):

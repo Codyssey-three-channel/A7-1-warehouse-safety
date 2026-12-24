@@ -1,10 +1,12 @@
 // 참고한 원본 (표: docs/code_origins.md)
 // - giyeop frontend/src/pages/ApprovalAdminPages.tsx (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 A7-1-integrated의 git blame으로 본다.
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { apiFetch, DOC_TYPE_LABELS, formatKST, getSavedUser, ROLE_LABELS, type UserInfo } from '../lib/api';
 import ApprovalDiff from '../components/ApprovalDiff';
 import { AuthImage, StatusBadge } from '../components/Common';
+import { LEVELS, CHANNELS, STEP_TYPES } from '../lib/labels';
+import { AuditLog, DelegationForm, delegationState, PolicyEditor, TemplateEditor } from './AdminEditors';
 
 export function ApprovalsPage() {
   const { user, refreshBadges } = useOutletContext<{ user: UserInfo | null; refreshBadges: () => void }>();
@@ -187,7 +189,10 @@ export function ApprovalAdminPage() {
   const [tmpls, setTmpls] = useState<any[]>([]);
   const [delegs, setDelegs] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
-  const [delegateId, setDelegateId] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
+  const me = getSavedUser();
+  const isAdmin = !!me?.roles.includes('SITE_ADMIN');
+  const canEdit = isAdmin || !!me?.roles.includes('FIELD_MANAGER');
   const [msg, setMsg] = useState<string | null>(null);
 
   async function load() {
@@ -199,24 +204,22 @@ export function ApprovalAdminPage() {
     setTmpls(t);
     setDelegs(d);
     setUsers(u);
-    if (u[0]) setDelegateId(u[0].id);
+  }
+
+  function done(m: string) {
+    setMsg(m);
+    setEditing(null);
+    load();
   }
 
   useEffect(() => {
     load();
   }, []);
 
-  async function addDeleg(e: FormEvent) {
-    e.preventDefault();
+  async function endDeleg(d: any) {
     try {
-      const now = new Date();
-      const end = new Date(now.getTime() + 3 * 24 * 3600 * 1000);
-      await apiFetch('/approval-delegations', {
-        method: 'POST',
-        body: JSON.stringify({ delegate_user_id: delegateId, valid_from: now.toISOString(), valid_to: end.toISOString(), reason: '3일 출장 대결 위임' }),
-      });
-      setMsg('대결 위임 등록 완료 (이중 기록 적용)');
-      load();
+      await apiFetch(`/approval-delegations/${d.id}/end`, { method: 'POST' });
+      done('대리 결재를 끝냈습니다.');
     } catch (err: any) {
       setMsg(`오류: ${err.message}`);
     }
@@ -228,35 +231,36 @@ export function ApprovalAdminPage() {
       {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
       <div className="grid lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm overflow-x-auto">
-          <h2 className="text-sm font-bold text-slate-800 mb-2">기본 결재선 매트릭스 (11종 · Q34)</h2>
+          <h2 className="text-sm font-bold text-slate-800 mb-2">문서마다 정한 결재 순서</h2>
+          <p className="mb-2 text-xs text-slate-500">결재선을 바꾸는 것도 결재를 받습니다. 이미 올린 문서는 올릴 때의 결재선을 그대로 씁니다.</p>
           <table className="w-full text-xs text-left">
-            <thead className="bg-slate-50 border-b border-slate-200"><tr><th className="px-2 py-2">문서 유형</th><th className="px-2 py-2">정책</th><th className="px-2 py-2">결재선 단계</th></tr></thead>
+            <thead className="bg-slate-50 border-b border-slate-200"><tr><th className="px-2 py-2">문서 유형</th><th className="px-2 py-2">정책</th><th className="px-2 py-2">결재 순서</th><th /></tr></thead>
             <tbody className="divide-y divide-slate-100">
               {tmpls.map((t) => (
-                <tr key={t.id}>
-                  <td className="px-2 py-2 font-bold">{t.name}<div className="text-[10px] font-normal text-slate-400">{t.doc_type}</div></td>
-                  <td className="px-2 py-2"><StatusBadge status={t.policy_mode} /></td>
-                  <td className="px-2 py-2">{t.steps.map((s: any) => `${s.step_type}(${s.assignee_ref})`).join(' → ')}</td>
-                </tr>
+                <Fragment key={t.id}>
+                  <tr>
+                    <td className="px-2 py-2 font-bold">{t.name}</td>
+                    <td className="px-2 py-2"><StatusBadge status={t.policy_mode} /></td>
+                    <td className="px-2 py-2">{t.steps.map((s: any) => `${STEP_TYPES[s.step_type] || s.step_type}(${ROLE_LABELS[s.assignee_ref] || s.assignee_ref})`).join(' → ')}</td>
+                    <td className="px-2 py-2 text-right">{canEdit && editing !== t.id && <button aria-label={`${t.name} 고치기`} onClick={() => setEditing(t.id)} className="whitespace-nowrap text-sky-700 hover:underline">고치기</button>}</td>
+                  </tr>
+                  {editing === t.id && <tr><td colSpan={4} className="px-2 pb-3"><TemplateEditor template={t} onDone={done} onCancel={() => setEditing(null)} /></td></tr>}
+                </Fragment>
               ))}
             </tbody>
           </table>
         </div>
 
         <div className="space-y-3">
-          <form onSubmit={addDeleg} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2 text-xs">
-            <h2 className="text-sm font-bold text-slate-800">기간 지정 대결 위임 등록</h2>
-            <select className="w-full rounded border border-slate-300 px-2 py-1.5" value={delegateId} onChange={(e) => setDelegateId(e.target.value)}>
-              {users.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}
-            </select>
-            <button className="w-full rounded bg-sky-600 py-1.5 font-semibold text-white">향후 3일간 대결 등록</button>
-          </form>
+          <DelegationForm users={users} meId={me?.id} onDone={done} />
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2 text-xs">
-            <h2 className="text-sm font-bold text-slate-800">활성 대결 목록</h2>
+            <h2 className="text-sm font-bold text-slate-800">대리 결재</h2>
             {delegs.length === 0 ? <div className="text-slate-400">없음</div> : delegs.map((d) => (
               <div key={d.id} className="border-t border-slate-100 pt-1.5">
-                <div className="font-semibold">{d.delegator_name} → {d.delegate_name}</div>
+                <div className="flex justify-between gap-2"><span className="font-semibold">{d.delegator_name} → {d.delegate_name}</span><span className={delegationState(d) === '적용 중' ? 'font-semibold text-emerald-700' : 'text-slate-500'}>{delegationState(d)}</span></div>
+                <div className="text-slate-600">{d.doc_type ? DOC_TYPE_LABELS[d.doc_type] || d.doc_type : '모든 문서'} · {d.reason}</div>
                 <div className="text-[10px] text-slate-500">{formatKST(d.valid_from)} ~ {formatKST(d.valid_to)}</div>
+                {delegationState(d) !== '끝남' && (isAdmin || d.delegator_user_id === me?.id) && <button onClick={() => endDeleg(d)} className="text-red-700 hover:underline">지금 끝내기</button>}
               </div>
             ))}
           </div>
@@ -330,7 +334,7 @@ export function AdminPage() {
   const [settings, setSettings] = useState<Record<string, any>>({});
   const me = getSavedUser();
   const isAdmin = !!me?.roles.includes('SITE_ADMIN');
-  const [audits, setAudits] = useState<any[]>([]);
+  const [editing, setEditing] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   async function load() {
@@ -342,7 +346,6 @@ export function AdminPage() {
     setUsers(u);
     setPolicies(p);
     setSettings(s);
-    apiFetch<any[]>('/audit-logs').then(setAudits).catch(() => setAudits([]));
   }
 
   useEffect(() => {
@@ -399,9 +402,17 @@ export function AdminPage() {
           <h2 className="text-sm font-bold text-slate-800 mb-2">알림 정책</h2>
           <div className="space-y-1.5 text-xs mb-3">
             {policies.map((p) => (
-              <div key={p.id} className="flex justify-between border border-slate-200 rounded px-2.5 py-1.5">
-                <span className="font-bold">{p.alert_level}</span>
-                <span>채널: {(p.channels_json || []).join(', ')} · 재알림 {p.remind_interval_sec}s · 승격 → {p.escalation_target_role}</span>
+              <div key={p.id}>
+                {editing === p.id ? <PolicyEditor policy={p} onCancel={() => setEditing(null)} onDone={(m) => { setMsg(m); setEditing(null); load(); }} /> : (
+                  <div className="flex items-start justify-between gap-2 border border-slate-200 rounded px-2.5 py-1.5">
+                    <span className="whitespace-nowrap font-bold">{LEVELS[p.alert_level] || p.alert_level}</span>
+                    <span className="text-right">
+                      {(p.channels_json || []).map((c: string) => CHANNELS[c] || c).join(', ')} · {p.remind_interval_sec / 60}분마다 다시 알림
+                      {p.alert_level === 'PRIORITY' && ` · ${p.escalate_after_sec / 60}분 뒤 ${ROLE_LABELS[p.escalation_target_role] || p.escalation_target_role}에게도`}
+                      {' '}<button aria-label={`${LEVELS[p.alert_level]} 고치기`} onClick={() => setEditing(p.id)} className="text-sky-700 hover:underline">고치기</button>
+                    </span>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -412,22 +423,7 @@ export function AdminPage() {
 
       {isAdmin && <SiteForm onDone={(m) => { setMsg(m); load(); }} />}
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm overflow-x-auto">
-        <h2 className="text-sm font-bold text-slate-800 mb-2">감사 로그 (append-only · 수정/삭제 불가)</h2>
-        <table className="w-full text-xs text-left">
-          <thead className="bg-slate-50 border-b border-slate-200"><tr><th className="px-2 py-1.5">시각</th><th className="px-2 py-1.5">행위자</th><th className="px-2 py-1.5">액션</th><th className="px-2 py-1.5">리소스</th></tr></thead>
-          <tbody className="divide-y divide-slate-100">
-            {audits.map((a) => (
-              <tr key={a.id}>
-                <td className="px-2 py-1.5 text-slate-500">{formatKST(a.created_at)}</td>
-                <td className="px-2 py-1.5">{a.actor_name}</td>
-                <td className="px-2 py-1.5 font-mono text-[11px]">{a.action}</td>
-                <td className="px-2 py-1.5">{a.resource_type}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <AuditLog users={users} />
     </div>
   );
 }

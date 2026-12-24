@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -42,6 +42,7 @@ from app.models import (
 )
 from app.services.alert_confirm import is_important_zone
 from app.services.approval_service import (
+    DOC_TYPES_FOR,
     check_document_type,
     approve_step,
     compute_diff,
@@ -51,7 +52,9 @@ from app.services.approval_service import (
     withdraw_request,
     write_audit,
 )
-from app.services.inspection_service import PhotoUnavailable, blurred_event_photo, ingest_frame_and_evaluate
+from app.services.inspection_service import PhotoUnavailable, blurred_event_photo, ingest_frame_and_evaluate, save_asset
+from app.services.date_range import kst_days
+from app.services.photos import read_photo
 from app.services.pubsub import broker
 from app.services.demo_scenes import demo_frame, scene_for
 
@@ -229,10 +232,16 @@ def list_events(
     tab: str = Query(default="action_required", pattern="^(today_closed|action_required|all)$"),
     alert_level: str | None = None,
     zone_id: str | None = None,
+    assignee_id: str | None = None,
+    date_from: dt.date | None = None,
+    date_to: dt.date | None = None,
     ctx: AuthContext = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    stmt = select(Event).where(Event.site_id == ctx.site_id)
+    """담당자는 구역의 주 담당자, 기간은 알림이 처음 생긴 날(한국 시간)이다."""
+    stmt = select(Event).where(Event.site_id == ctx.site_id, *kst_days(Event.opened_at, date_from, date_to))
+    if assignee_id:
+        stmt = stmt.where(Event.zone_id.in_(select(Assignment.target_id).where(Assignment.target_type == "ZONE", Assignment.assignment_role == "PRIMARY", Assignment.user_id == assignee_id)))
     if alert_level:
         stmt = stmt.where(Event.alert_level == alert_level.upper())
     if zone_id:
@@ -373,7 +382,7 @@ def get_event_detail(event_id: str, ctx: AuthContext = Depends(get_current_user)
             for h in hist
         ],
         "actions": [
-            {"id": a.id, "action_type": a.action_type, "actor": users.get(a.actor_user_id, ""), "content": a.content, "created_at": a.created_at.isoformat()}
+            {"id": a.id, "action_type": a.action_type, "actor": users.get(a.actor_user_id, ""), "content": a.content, "photo_asset_id": a.evidence_asset_id, "created_at": a.created_at.isoformat()}
             for a in acts
         ],
         "deliveries": [
@@ -530,15 +539,33 @@ def add_event_action(event_id: str, body: ActionBody, ctx: AuthContext = Depends
             status_code=422,
             detail=f"허용되지 않는 action_type 입니다: {act_type} (허용: {sorted(_ALLOWED_ACTION_TYPES)})",
         )
+    return _save_action(db, ctx, event_id, act_type, body.content)
+
+
+@router.post("/events/{event_id}/action-photo")
+def add_action_photo(
+    event_id: str,
+    content: str = Form(default="", max_length=2000),
+    file: UploadFile = File(...),
+    ctx: AuthContext = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """조치한 뒤의 사진을 조치 기록에 붙인다. 다른 증거 사진처럼 30일 보관한다 (B3)."""
+    _check_not_readonly(ctx)
+    return _save_action(db, ctx, event_id, "MITIGATE", content.strip() or "조치 사진", read_photo(file))
+
+
+def _save_action(db: Session, ctx: AuthContext, event_id: str, act_type: str, content: str, photo: tuple[bytes, str, str] | None = None) -> dict[str, Any]:
     e = db.scalar(select(Event).where(Event.id == event_id, Event.site_id == ctx.site_id))
     if not e:
         raise HTTPException(status_code=404, detail="이벤트를 찾을 수 없습니다.")
+    asset = save_asset(db, site_id=ctx.site_id, kind="ACTION", data=photo[0], ext=photo[1], mime_type=photo[2]) if photo else None
     old = e.action_status
     if e.action_status in ("ALERT_OPEN", "ACKNOWLEDGED"):
         e.action_status = "IN_PROGRESS"
-    act = EventAction(site_id=ctx.site_id, event_id=e.id, actor_user_id=ctx.user.id, action_type=act_type, content=body.content)
+    act = EventAction(site_id=ctx.site_id, event_id=e.id, actor_user_id=ctx.user.id, action_type=act_type, content=content, evidence_asset_id=asset.id if asset else None)
     db.add(act)
-    db.add(EventStateHistory(site_id=ctx.site_id, event_id=e.id, from_status=old, to_status=e.action_status, actor_user_id=ctx.user.id, note=body.content[:200]))
+    db.add(EventStateHistory(site_id=ctx.site_id, event_id=e.id, from_status=old, to_status=e.action_status, actor_user_id=ctx.user.id, note=content[:200]))
     db.commit()
     broker.publish(ctx.site_id, "event.updated", {"event_id": e.id, "action_status": e.action_status})
     return {"id": act.id, "action_status": e.action_status}
@@ -854,10 +881,10 @@ def list_templates(ctx: AuthContext = Depends(get_current_user), db: Session = D
 
 class DelegationCreateBody(BaseModel):
     delegate_user_id: str
-    doc_type: str | None = None
-    valid_from: str
-    valid_to: str
-    reason: str = "부재중 대결 위임"
+    doc_type: str | None = None  # 비우면 모든 문서
+    valid_from: AwareDatetime
+    valid_to: AwareDatetime
+    reason: str = Field(default="부재중 대결 위임", max_length=500)
 
 
 @router.get("/approval-delegations")
@@ -872,8 +899,8 @@ def list_delegations(ctx: AuthContext = Depends(get_current_user), db: Session =
             "delegate_user_id": d.delegate_user_id,
             "delegate_name": users.get(d.delegate_user_id, ""),
             "doc_type": d.doc_type,
-            "valid_from": d.valid_from.isoformat(),
-            "valid_to": d.valid_to.isoformat(),
+            "valid_from": ensure_utc(d.valid_from).isoformat(),
+            "valid_to": ensure_utc(d.valid_to).isoformat(),
             "reason": d.reason,
             "is_active": d.is_active,
         }
@@ -888,10 +915,13 @@ def create_delegation(body: DelegationCreateBody, ctx: AuthContext = Depends(get
         raise HTTPException(status_code=422, detail="본인에게 대결을 위임할 수 없습니다.")
     if not db.scalar(select(User.id).where(User.id == body.delegate_user_id, User.site_id == ctx.site_id, User.is_active.is_(True))):
         raise HTTPException(status_code=422, detail="같은 사업장의 사용자에게만 위임할 수 있습니다.")
-    vf = dt.datetime.fromisoformat(body.valid_from.replace("Z", "+00:00"))
-    vt = dt.datetime.fromisoformat(body.valid_to.replace("Z", "+00:00"))
+    if body.doc_type and body.doc_type not in set().union(*DOC_TYPES_FOR.values()):
+        raise HTTPException(status_code=422, detail="없는 문서 종류입니다.")
+    vf, vt = body.valid_from.astimezone(dt.timezone.utc), body.valid_to.astimezone(dt.timezone.utc)
     if vt <= vf:
         raise HTTPException(status_code=422, detail="종료 시각은 시작 시각보다 이후여야 합니다.")
+    if vt <= utcnow():
+        raise HTTPException(status_code=422, detail="이미 지난 기간입니다.")
     d = ApprovalDelegation(
         site_id=ctx.site_id,
         delegator_user_id=ctx.user.id,
@@ -902,6 +932,22 @@ def create_delegation(body: DelegationCreateBody, ctx: AuthContext = Depends(get
         reason=body.reason,
     )
     db.add(d)
-    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="DELEGATION_CREATED", resource_type="APPROVAL_DELEGATION", resource_id=d.id, after_json={"delegate_user_id": body.delegate_user_id, "valid_from": body.valid_from, "valid_to": body.valid_to})
+    db.flush()
+    write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="DELEGATION_CREATED", resource_type="APPROVAL_DELEGATION", resource_id=d.id, after_json={"delegate_user_id": body.delegate_user_id, "doc_type": body.doc_type, "valid_from": vf.isoformat(), "valid_to": vt.isoformat()})
+    db.commit()
+    return {"id": d.id, "is_active": d.is_active}
+
+
+@router.post("/approval-delegations/{delegation_id}/end")
+def end_delegation(delegation_id: str, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """맡긴 사람이 일찍 돌아오면 기간이 남아도 끝낸다."""
+    d = db.scalar(select(ApprovalDelegation).where(ApprovalDelegation.id == delegation_id, ApprovalDelegation.site_id == ctx.site_id))
+    if not d:
+        raise HTTPException(status_code=404, detail="대리 결재를 찾을 수 없습니다.")
+    if d.delegator_user_id != ctx.user.id and not ctx.has_any("SITE_ADMIN"):
+        raise HTTPException(status_code=403, detail="맡긴 사람이나 사업장 관리자만 끝낼 수 있습니다.")
+    if d.is_active:
+        d.is_active = False
+        write_audit(db, site_id=ctx.site_id, actor_user_id=ctx.user.id, action="DELEGATION_ENDED", resource_type="APPROVAL_DELEGATION", resource_id=d.id, before_json={"is_active": True}, after_json={"is_active": False})
     db.commit()
     return {"id": d.id, "is_active": d.is_active}

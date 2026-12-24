@@ -20,7 +20,7 @@ import re
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -66,6 +66,7 @@ DOC_TYPES_FOR = {
     "OBJECT_PROFILE": {"OBJECT_CHANGE"},
     "CAMERA": {"CAMERA_CHANGE"},
     "NOTIFICATION_POLICY": {"POLICY_CHANGE"},
+    "APPROVAL_TEMPLATE": {"POLICY_CHANGE"},
     "LLM_DRAFT": {"LLM_CONFIG"},
     "ASSIGNMENT": {"ASSIGNMENT_CHANGE"},
     "SCHEDULE": {"SCHEDULE_CHANGE"},
@@ -251,13 +252,13 @@ def _validate_payload(db: Session, site_id: str, target_type: str, target_id: st
     if not payload:
         raise HTTPException(status_code=422, detail="바꿀 값이 없습니다.")
     if target_id:
-        model = {"ZONE": Zone, "ASSIGNMENT": Zone, "SCHEDULE": Zone, "PLANNED_REPAIR": Zone, "ZONE_RULE": ZoneRule, "OBJECT_PROFILE": ObjectProfile, "CAMERA": Camera, "CALIBRATION": Camera, "NOTIFICATION_POLICY": NotificationPolicy}[target_type]
+        model = {"ZONE": Zone, "ASSIGNMENT": Zone, "SCHEDULE": Zone, "PLANNED_REPAIR": Zone, "ZONE_RULE": ZoneRule, "OBJECT_PROFILE": ObjectProfile, "CAMERA": Camera, "CALIBRATION": Camera, "NOTIFICATION_POLICY": NotificationPolicy, "APPROVAL_TEMPLATE": ApprovalTemplate}[target_type]
         if not db.scalar(select(model.id).where(model.id == target_id, model.site_id == site_id)):
             raise HTTPException(status_code=404, detail="바꿀 대상을 찾을 수 없습니다.")
     for key, value in payload.items():
         if isinstance(value, (int, float)) and value < 0:
             raise HTTPException(status_code=422, detail=f"{key}은(는) 0보다 작을 수 없습니다.")
-    required = {"ASSIGNMENT": ("assignments",), "SCHEDULE": ("schedules",), "PLANNED_REPAIR": ("target", "substitute", "starts_at", "ends_at")}.get(target_type, ())
+    required = {"ASSIGNMENT": ("assignments",), "SCHEDULE": ("schedules",), "PLANNED_REPAIR": ("target", "substitute", "starts_at", "ends_at"), "APPROVAL_TEMPLATE": ("steps",)}.get(target_type, ())
     if not target_id:
         required = {"ZONE": ("camera_id", "name", "polygon_json"), "OBJECT_PROFILE": ("zone_id", "label"), "CAMERA": ("facility_name", "line_name", "name")}[target_type]
     if missing := [k for k in required if not payload.get(k)]:
@@ -266,6 +267,10 @@ def _validate_payload(db: Session, site_id: str, target_type: str, target_id: st
         raise HTTPException(status_code=422, detail="담당자, 운영 시간 또는 규칙의 형식이 올바르지 않습니다.")
     if target_type == "PLANNED_REPAIR":
         repair_period(payload)
+    if target_type == "NOTIFICATION_POLICY":
+        _check_policy({**before, **payload})
+    if target_type == "APPROVAL_TEMPLATE":
+        _check_template_steps(db, site_id, payload["steps"])
     if target_type == "ZONE" and payload.get("polygon_json"):
         try:
             validate_polygon(payload["polygon_json"])
@@ -274,6 +279,44 @@ def _validate_payload(db: Session, site_id: str, target_type: str, target_id: st
     if target_type == "OBJECT_PROFILE":
         zone_id = payload.get("zone_id") or db.scalar(select(ObjectProfile.zone_id).where(ObjectProfile.id == target_id))
         check_quantity(db, zone_id, {"model_class_name": "cardboard_box", **before, **payload}, object_id=target_id)
+
+
+def _check_policy(values: dict[str, Any]) -> None:
+    """바꾼 뒤의 값으로 본다. 화면 알림은 끌 수 없고 '우선 확인'은 확인할 때까지 계속 알린다 (A7, B9)."""
+    try:
+        channels, remind, escalate = values["channels_json"], int(values["remind_interval_sec"]), int(values["escalate_after_sec"])
+        ok = isinstance(channels, list) and "SSE" in channels and len(set(channels)) == len(channels) and set(channels) <= {"SSE", "SLACK", "SMTP"}
+        ok = ok and values["escalation_target_role"] in ("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER", "ZONE_ASSIGNEE")
+    except (KeyError, TypeError, ValueError):
+        ok = False
+    if not ok:
+        raise HTTPException(status_code=422, detail="알림 채널 또는 상급자 역할이 올바르지 않습니다. 화면 알림(SSE)은 뺄 수 없습니다.")
+    if not 60 <= remind <= 86400 or not remind <= escalate <= 7 * 86400:
+        raise HTTPException(status_code=422, detail="재알림은 1분에서 24시간 사이, 상급자 알림은 재알림 간격과 같거나 길고 7일 안이어야 합니다.")
+    if values.get("alert_level") == "PRIORITY" and values.get("is_enabled") is not True:
+        raise HTTPException(status_code=422, detail="'우선 확인' 알림은 끌 수 없습니다.")
+
+
+def _check_template_steps(db: Session, site_id: str, steps: Any) -> None:
+    """마지막 단계는 최종 결재 하나다. 맡을 사람이 없는 역할은 단계가 조용히 빠지므로 막는다."""
+    try:
+        line = [s for s in steps if s["step_type"] != "CC"]
+        ok = 1 <= len(line) <= 5 and len(steps) <= 8 and line[-1]["step_type"] == "FINAL_APPROVE"
+        ok = ok and all(s["step_type"] in ("REVIEW", "AGREE") for s in line[:-1]) and all(isinstance(s["due_hours"], int) and 1 <= s["due_hours"] <= 720 for s in steps)
+        roles, escalate_to = {s["assignee_ref"] for s in steps}, {s.get("escalate_to_ref") for s in steps} - {None}
+        ok = ok and "VIEWER" not in {s["assignee_ref"] for s in line} | escalate_to
+    except (KeyError, TypeError, IndexError):
+        ok = False
+    if not ok:
+        raise HTTPException(status_code=422, detail="결재선은 검토나 합의 뒤에 최종 결재 하나로 끝나야 하고 최대 5단계입니다. 열람 전용은 참조만 할 수 있습니다.")
+    have = set(db.scalars(select(UserRole.role_code).join(User, User.id == UserRole.user_id).where(User.site_id == site_id, User.is_active.is_(True))))
+    if missing := sorted((roles | escalate_to) - have):
+        raise HTTPException(status_code=422, detail=f"이 역할을 맡은 사용자가 없습니다: {', '.join(missing)}")
+
+
+def template_steps(db: Session, template_id: str) -> list[dict[str, Any]]:
+    rows = db.scalars(select(ApprovalTemplateStep).where(ApprovalTemplateStep.template_id == template_id).order_by(ApprovalTemplateStep.step_order))
+    return [{"step_type": s.step_type, "assignee_ref": s.assignee_ref, "due_hours": s.due_hours, "escalate_to_ref": s.escalate_to_ref} for s in rows]
 
 
 def repair_period(payload: dict[str, Any]) -> tuple[dt.datetime, dt.datetime]:
@@ -379,6 +422,10 @@ def _snapshot_target(db: Session, site_id: str, target_type: str, target_id: str
         obj = db.scalar(select(NotificationPolicy).where(NotificationPolicy.id == target_id, NotificationPolicy.site_id == site_id))
         if obj:
             return _values(obj, ("alert_level", *POLICY_FIELDS)), obj.version
+    elif tt == "APPROVAL_TEMPLATE":
+        obj = db.scalar(select(ApprovalTemplate).where(ApprovalTemplate.id == target_id, ApprovalTemplate.site_id == site_id))
+        if obj:
+            return {"steps": template_steps(db, obj.id)}, obj.version
     elif tt == "ASSIGNMENT":
         return {"assignments": current_assignments(db, target_id)}, None
     elif tt == "SCHEDULE":
@@ -832,6 +879,23 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
                     setattr(pol, field, payload[field])
             pol.version += 1
             return "NOTIFICATION_POLICY", pol.id
+
+    if tt == "APPROVAL_TEMPLATE" and req.target_id:
+        tmpl = db.scalar(select(ApprovalTemplate).where(ApprovalTemplate.id == req.target_id, ApprovalTemplate.site_id == req.site_id))
+        if tmpl:
+            _check_template_steps(db, req.site_id, payload["steps"])  # 기다리는 동안 그 역할의 사용자가 정지됐을 수 있다
+            db.execute(delete(ApprovalTemplateStep).where(ApprovalTemplateStep.template_id == tmpl.id))
+            order = 0
+            for s in payload["steps"]:
+                order += s["step_type"] != "CC"
+                db.add(
+                    ApprovalTemplateStep(
+                        template_id=tmpl.id, step_order=99 if s["step_type"] == "CC" else order, step_type=s["step_type"], assignee_type="ROLE",
+                        assignee_ref=s["assignee_ref"], due_hours=s["due_hours"], remind_hours=max(1, s["due_hours"] // 2), escalate_to_ref=s.get("escalate_to_ref"),
+                    )
+                )
+            tmpl.version += 1
+            return "APPROVAL_TEMPLATE", tmpl.id
 
     if tt == "LLM_DRAFT" and req.target_id:
         draft = db.scalar(select(LLMDraft).where(LLMDraft.id == req.target_id, LLMDraft.site_id == req.site_id))
