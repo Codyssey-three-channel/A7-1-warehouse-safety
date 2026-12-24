@@ -48,8 +48,10 @@ jobs:
           code=$?
           set -e
           test "$code" -eq 1
-      - name: Preflight model file tests
-        run: python -m unittest scripts/ops/test_preflight_model.py -v
+      - name: Preflight model file & wiki builder tests
+        run: |
+          python -m unittest scripts/ops/test_preflight_model.py -v
+          python -m unittest scripts/ops/test_build_wiki.py -v
       - name: Verify backup_restore.sh syntax & dry-run
         run: |
           bash -n scripts/ops/backup_restore.sh
