@@ -14,10 +14,10 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import AuthContext, require_roles
+from app.api.deps import MANAGERS, AuthContext, covers_zone, require_roles
 from app.core.database import get_db
 from app.core.security import hash_password
-from app.models import ApprovalTemplate, Assignment, Camera, EvidenceAsset, Inspection, NotificationPolicy, ObjectProfile, User, UserRole, Zone, ZoneRule
+from app.models import ApprovalTemplate, Camera, EvidenceAsset, Inspection, NotificationPolicy, ObjectProfile, User, UserRole, Zone, ZoneRule
 from app.services.adapters import get_storage_adapter
 from app.services.approval_service import create_and_submit_request, write_audit
 from app.services.inspection_service import save_asset
@@ -27,7 +27,6 @@ from app.services.sites import create_site
 router = APIRouter()
 
 Role = Literal["SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER", "ZONE_ASSIGNEE", "VIEWER"]
-MANAGERS = ("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")
 managers = require_roles(*MANAGERS)
 managers_or_assignee = require_roles(*MANAGERS, "ZONE_ASSIGNEE")
 
@@ -137,9 +136,7 @@ def _get(db: Session, ctx: AuthContext, model: Any, row_id: str, label: str) -> 
 def _zone_for(db: Session, ctx: AuthContext, zone_id: str) -> Zone:
     """구역 담당자는 자기가 맡은 구역만 바꿀 수 있다 (A13)."""
     zone = _get(db, ctx, Zone, zone_id, "구역")
-    if not set(ctx.roles) & set(MANAGERS) and not db.scalar(
-        select(Assignment.id).where(Assignment.target_type == "ZONE", Assignment.target_id == zone_id, Assignment.user_id == ctx.user.id)
-    ):
+    if not covers_zone(db, ctx, zone_id):
         raise HTTPException(status_code=403, detail="담당하는 구역만 바꿀 수 있습니다.")
     return zone
 

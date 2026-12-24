@@ -29,7 +29,7 @@ export function AlertListPage() {
   const lastLoad = useRef(0);
   const setFilter = (key: string) => (e: { target: { value: string } }) => setFilters({ ...filters, [key]: e.target.value });
   const box = 'rounded border border-slate-300 bg-white px-2 py-1';
-  const canPick = (ev: any) => tab === 'action_required' && ev.alert_level !== 'PRIORITY' && !ev.is_priority_zone && ['ALERT_OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'].includes(ev.action_status);
+  const canPick = (ev: any) => tab === 'action_required' && ev.can_handle !== false && ev.alert_level !== 'PRIORITY' && !ev.is_priority_zone && ['ALERT_OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'].includes(ev.action_status);
 
   async function markInUse() {
     try {
@@ -219,6 +219,7 @@ export function AlertDetailPage() {
 
   if (!data) return <div className="text-xs text-slate-500">불러오는 중...</div>;
   const ev = data.event;
+  const locked = ev.can_handle === false;
   const assetId = imgTab === 'overlay' ? data.evidence.overlay_asset_id : imgTab === 'raw' ? data.evidence.raw_asset_id : data.evidence.recheck_asset_id;
 
   return (
@@ -246,7 +247,7 @@ export function AlertDetailPage() {
                   <button key={k} onClick={() => setImgTab(k)} className={`px-2.5 py-1 rounded font-medium ${imgTab === k ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}`}>{lbl}</button>
                 ))}
               </div>
-              <button onClick={() => doPost(`/events/${ev.id}/recheck`)} className="rounded border border-slate-300 px-2.5 py-1 font-medium hover:bg-slate-50">수동 재확인 요청</button>
+              <button disabled={locked} onClick={() => doPost(`/events/${ev.id}/recheck`)} className="rounded border border-slate-300 px-2.5 py-1 font-medium hover:bg-slate-50 disabled:opacity-40">수동 재확인 요청</button>
             </div>
             <AuthImage assetId={assetId} alt={ev.title} />
             <div className="text-xs text-slate-600">{ev.summary}</div>
@@ -268,6 +269,8 @@ export function AlertDetailPage() {
         <div className="space-y-3">
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5 text-xs">
             <h2 className="text-sm font-bold text-slate-800">확인 · 원인 · 조치 · 결재 종결</h2>
+            {locked && <p className="text-slate-600">맡은 구역의 알림이 아니어서 보기만 할 수 있습니다. 처리할 일이 있으면 구역 담당자나 관리자에게 알려 주세요.</p>}
+            {!locked && <>
             <div className="flex gap-2">
               <button onClick={() => doPost(`/events/${ev.id}/ack`)} className="flex-1 rounded-lg bg-sky-600 py-2 font-semibold text-white">알림 확인 (ACK)</button>
             </div>
@@ -294,6 +297,7 @@ export function AlertDetailPage() {
                 {ev.alert_level === 'PRIORITY' ? '우선 확인 종결 결재 상신 (F-15)' : '종결 처리'}
               </button>
             </div>
+            </>}
           </div>
 
           {data.actions.some((a: any) => a.action_type !== 'ACK') && (

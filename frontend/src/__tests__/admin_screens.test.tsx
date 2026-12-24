@@ -62,6 +62,19 @@ describe('이슈 12·14·21~23·25·28·29 화면', () => {
     expect(sent()[0].body.get('file').name).toBe('after.jpg');
   });
 
+  it('맡지 않은 구역의 알림은 보기만 한다', async () => {
+    const event = { id: 'e1', title: '막힘', alert_level: 'CAUTION', action_status: 'ALERT_OPEN', can_handle: false };
+    mockApi({ '/events/e1': { event, evidence: {}, deliveries: [], history: [], actions: [] }, '/events': [event] });
+    const page = render(<MemoryRouter initialEntries={['/alerts/e1']}><Routes><Route path="/alerts/:eventId" element={<AlertDetailPage />} /></Routes></MemoryRouter>);
+    expect(await screen.findByText(/보기만 할 수 있습니다/)).toBeTruthy();
+    expect(screen.queryByText('조치 기록 저장')).toBeNull();
+    expect((screen.getByText('수동 재확인 요청') as HTMLButtonElement).disabled).toBe(true);
+    page.unmount();
+    render(<MemoryRouter><AlertListPage /></MemoryRouter>);
+    await screen.findByText('막힘');
+    expect(screen.queryByLabelText('막힘 선택')).toBeNull();
+  });
+
   it('교육은 날짜와 관련 알림을 함께 저장한다', async () => {
     const { sent } = mockApi({ '/events': [{ id: 'e1', title: '비상구 막힘', opened_at: '2026-03-01T15:30:00Z' }] });
     render(<MemoryRouter><TrainingPage /></MemoryRouter>);

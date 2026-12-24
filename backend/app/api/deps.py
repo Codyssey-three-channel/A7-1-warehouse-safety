@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import decode_token, is_token_revoked
-from app.models import User, UserRole
+from app.models import Assignment, User, UserRole
 
 
 @dataclass
@@ -67,3 +67,25 @@ def require_roles(*allowed_roles: str) -> Callable[[AuthContext], AuthContext]:
         return ctx
 
     return _dep
+
+
+MANAGERS = ("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")
+
+
+def covers_zone(db: Session, ctx: AuthContext, zone_id: str) -> bool:
+    """관리자이거나 그 구역에 지정된 사람인가 (A13)."""
+    return ctx.has_any(*MANAGERS) or db.scalar(
+        select(Assignment.id).where(Assignment.target_type == "ZONE", Assignment.target_id == zone_id, Assignment.user_id == ctx.user.id)
+    ) is not None
+
+
+def can_handle_alerts(db: Session, ctx: AuthContext, zone_id: str) -> bool:
+    """이 구역의 알림을 처리할 수 있는가 (C3). 지정된 사람이 없는 구역은 알림이 묻히지 않게 구역 담당자 누구나 처리한다."""
+    if not ctx.has_any(*MANAGERS, "ZONE_ASSIGNEE"):
+        return False
+    return covers_zone(db, ctx, zone_id) or db.scalar(
+        select(Assignment.id)
+        .join(User, User.id == Assignment.user_id)
+        .where(Assignment.target_type == "ZONE", Assignment.target_id == zone_id, User.is_active.is_(True))
+        .limit(1)
+    ) is None
