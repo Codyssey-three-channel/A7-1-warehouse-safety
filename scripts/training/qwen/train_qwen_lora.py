@@ -3,8 +3,8 @@
 
 윈도우에서는 scripts/training/qwen/windows/qwen.ps1이 이 파일을 대신 부른다. 메모리가 모자라면 --bits 8로 바탕 모델을 8비트로 올린다.
 
-  시험:   python train_qwen_lora.py --model Qwen/Qwen3.5-4B --data data/processed/llm_qwen_v1 --out runs/qwen4b_try --max-steps 100
-  학습:   python train_qwen_lora.py --model Qwen/Qwen3.5-4B --data data/processed/llm_qwen_v1 --out runs/qwen4b_v1
+  시험:   python train_qwen_lora.py --model Qwen/Qwen3.5-4B --data data/processed/llm_qwen_v3 --out runs/qwen4b_try --max-steps 100
+  학습:   python train_qwen_lora.py --model Qwen/Qwen3.5-4B --data data/processed/llm_qwen_v3 --out runs/qwen4b_v1
   이어서: 같은 명령을 다시 실행한다. --out의 resume.pt부터 한다
 
 한 번 반복할 때마다 확인용 자료로 채점하고, 가장 좋은 것을 <out>/best에 둔다. 평가 문항(llm_gold_v1 등)은 읽지 않는다.

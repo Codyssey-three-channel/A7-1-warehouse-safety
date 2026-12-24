@@ -25,6 +25,7 @@ for folder in (ROOT / "backend", ROOT / "scripts" / "bench"):
 import eval_llm_json as bench  # noqa: E402
 
 SETS = {"gold": "llm_gold_v1.jsonl", "unseen": "llm_unseen_v1.jsonl", "human": "llm_human_v1.jsonl"}
+REWORDED = "llm_gpt_v1.jsonl"  # GPT가 쓰고 GPT가 맞힌 것만 남아 GPT에게 유리하다. GPT는 재지 않고 학습 전후만 견준다
 # 계획 6절의 기준. 바꾸면 문서와 함께 바꾼다
 QUERY_MIN, HUMAN_GAP, LATENCY_MS = 44, 5, 5000
 
@@ -42,29 +43,24 @@ def use_model(name: str) -> None:
     get_settings.cache_clear()
 
 
-def term_cases(data: Path) -> list[dict[str, Any]]:
-    """모르는 말 되묻기와 용어 사전. 학습 중 확인용(val)이라 점수가 후하다. 학습 전과 견주는 데만 쓴다."""
-    rows = [json.loads(line) for line in (data / "val.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-    return [r for r in rows if r["kind"] in ("unknown", "glossary")]
-
-
-def run_terms(cases: list[dict[str, Any]]) -> dict[str, Any]:
+def run_reworded(cases: list[dict[str, Any]]) -> dict[str, Any]:
+    """GPT가 말을 바꿔 쓴 질문. 용어 사전이 필요하고 구역 이름이 이미 별칭이라 다른 문항과 따로 잰다."""
     from app.services.adapters import LocalLLMAdapter
     from app.services.glossary import norm, use_object_names
 
     counts: dict[str, dict[str, int]] = {}
     misses = []
     for case in cases:
-        want = json.loads(case["answer"])
+        want = case["expected"]
         try:
-            plan, _ = LocalLLMAdapter().generate_query_plan(case["question"], [tuple(t) for t in case["terms"]])
+            plan, _ = LocalLLMAdapter().generate_query_plan(case["prompt"], [tuple(t) for t in case["terms"]])
             use_object_names(plan)
-            filters = {k: v for k, v in (plan.get("filters") or {}).items() if v is not None}
-            asked = {k: v for k, v in want["filters"].items() if v is not None}
             words = sorted(norm(t) for t in plan.get("unknown_terms") or [] if isinstance(t, str))
-            ok = plan.get("reject") is not True and words == sorted(map(norm, want["unknown_terms"]))
-            if case["kind"] == "glossary":  # 되묻기는 말을 돌려줬는지만, 사전은 뜻대로 조회했는지까지 본다
-                ok = ok and plan.get("table") == want["table"] and filters == asked
+            if case["kind"] == "unknown":  # 되묻기는 말을 돌려줬는지만 본다
+                ok = plan.get("reject") is not True and words == sorted(map(norm, want["unknown_terms"]))
+            else:
+                filters = {k: v for k, v in (plan.get("filters") or {}).items() if v is not None}
+                ok = bench.judge_service(case, {"plan": plan | {"filters": filters}}) == "ok"
             got: Any = plan
         except RuntimeError as exc:
             ok, got = False, str(exc)
@@ -72,11 +68,11 @@ def run_terms(cases: list[dict[str, Any]]) -> dict[str, Any]:
         group["ok"] += ok
         group["total"] += 1
         if not ok:
-            misses.append({"id": case["id"], "prompt": case["question"], "expected": want, "got": got})
+            misses.append({"id": case["id"], "prompt": case["prompt"], "expected": want, "got": got})
     return {"counts": counts, "misses": misses}
 
 
-def measure(name: str, data: Path | None, limit: int) -> dict[str, Any]:
+def measure(name: str, limit: int) -> dict[str, Any]:
     use_model(name)
     bench.ask_service("알림 보여줘")  # 모델을 올리는 시간은 답 시간에 넣지 않는다
     out: dict[str, Any] = {"model": name, "measured_at": time.strftime("%Y-%m-%d %H:%M"), "limit": limit, "sets": {}}
@@ -86,10 +82,11 @@ def measure(name: str, data: Path | None, limit: int) -> dict[str, Any]:
             cases = bench.load_gold_cases(path)
             out["sets"][key] = bench.run_service(cases[:limit] if limit else cases, 1)
             print(f"{name} {key}: {out['sets'][key]['results']}", flush=True)
-    if data:
-        cases = term_cases(data)
-        out["terms"] = run_terms(cases[:limit] if limit else cases)
-        print(f"{name} 용어: {out['terms']['counts']}", flush=True)
+    path = bench.DEFAULT_GOLD_PATH.with_name(REWORDED)
+    if name != "api" and path.exists():
+        cases = bench.load_gold_cases(path)
+        out["reworded"] = run_reworded(cases[:limit] if limit else cases)
+        print(f"{name} 말 바꾼 질문: {out['reworded']['counts']}", flush=True)
     return out
 
 
@@ -106,9 +103,10 @@ def whole(result: dict[str, Any] | None, key: str) -> tuple[int, int] | None:
     return (a[0] + b[0], a[1] + b[1]) if a and b else None
 
 
-def terms(result: dict[str, Any] | None, kind: str) -> tuple[int, int] | None:
-    c = ((result or {}).get("terms") or {}).get("counts", {}).get(kind)
-    return (c["ok"], c["total"]) if c else None
+def reworded(result: dict[str, Any] | None, *kinds: str) -> tuple[int, int] | None:
+    counts = ((result or {}).get("reworded") or {}).get("counts", {})
+    found = [counts[k] for k in kinds if k in counts]
+    return (sum(c["ok"] for c in found), sum(c["total"] for c in found)) if found else None
 
 
 def judge(base: dict[str, Any], tuned: dict[str, Any], gpt: dict[str, Any] | None) -> list[tuple[str, str, str, bool | None]]:
@@ -116,7 +114,7 @@ def judge(base: dict[str, Any], tuned: dict[str, Any], gpt: dict[str, Any] | Non
     show = lambda s: f"{s[0]}/{s[1]}" if s else "못 잼"  # noqa: E731
     refuse, query = score(tuned, "gold", False), score(tuned, "gold", True)
     human, human_gpt = whole(tuned, "human"), whole(gpt, "human")
-    before, after = terms(base, "unknown"), terms(tuned, "unknown")
+    before, after = reworded(base, "unknown"), reworded(tuned, "unknown")
     speed = tuned["sets"].get("gold", {}).get("latency_p50_ms")
     errors = sum(g.get("error", 0) for s in tuned["sets"].values() for g in s["results"].values())
     full = not tuned.get("limit")  # 일부만 쟀으면 정하는 데 쓰지 않는다
@@ -139,11 +137,11 @@ def report(base: dict[str, Any], tuned: dict[str, Any], gpt: dict[str, Any] | No
     out += [f"| {a} | {b} | {c} | {mark[d]} |" for a, b, c, d in rows]
     models = [("학습 전", base), ("학습 후", tuned)] + ([("GPT", gpt)] if gpt else [])
     cell = lambda s: f"{s[0]}/{s[1]}" if s else "-"  # noqa: E731
-    out += ["", "## 점수", "", "| | 모델 | 조회 50 | 거절 50 | 새 질문 20 | 새로 쓴 100 | 모르는 말 | 용어 사전 | 답 시간(보통) |", "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
+    out += ["", "## 점수", "", "| | 모델 | 조회 50 | 거절 50 | 새 질문 20 | 새로 쓴 100 | 말 바꾼 조회 | 말 바꾼 거절 | 모르는 말 | 용어 사전 | 답 시간(보통) |", "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for label, m in models:
         ms = m["sets"].get("gold", {}).get("latency_p50_ms", 0)
-        out.append(f"| {label} | `{m['model']}` | {cell(score(m, 'gold', True))} | {cell(score(m, 'gold', False))} | {cell(whole(m, 'unseen'))} | {cell(whole(m, 'human'))} | {cell(terms(m, 'unknown'))} | {cell(terms(m, 'glossary'))} | {ms / 1000:.1f}초 |")
-    out += ["", "모르는 말과 용어 사전은 학습 중 확인용 자료라 점수가 후하다. 학습 전후를 견주는 데만 쓴다."]
+        out.append(f"| {label} | `{m['model']}` | {cell(score(m, 'gold', True))} | {cell(score(m, 'gold', False))} | {cell(whole(m, 'unseen'))} | {cell(whole(m, 'human'))} | {cell(reworded(m, 'query', 'blank'))} | {cell(reworded(m, 'reject'))} | {cell(reworded(m, 'unknown'))} | {cell(reworded(m, 'glossary'))} | {ms / 1000:.1f}초 |")
+    out += ["", "말 바꾼 질문(조회, 거절, 모르는 말, 용어 사전)은 GPT가 쓰고 GPT가 맞힌 것만 남긴 자료다. 학습 전후를 견주는 데만 쓰고 GPT는 재지 않는다. 틀린 문항과 점수를 학습 자료를 고르거나 만드는 데 쓰지 않는다."]
 
     def missed(m: dict[str, Any]) -> dict[str, dict[str, Any]]:
         return {x["id"]: x for s in m["sets"].values() for x in s["misses"]}
@@ -161,7 +159,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--base", required=True, help="학습 전. 예: ollama:a7-qwen3.5-4b:base")
     ap.add_argument("--tuned", required=True, help="학습 후. 예: ollama:a7-qwen3.5-4b:v1")
     ap.add_argument("--gpt", action="store_true")
-    ap.add_argument("--data", type=Path, default=ROOT / "data/processed/llm_qwen_v2", help="용어 문항을 가져올 학습 자료 폴더")
     ap.add_argument("--limit", type=int, default=0, help="문항을 이만큼만 (도구 시험용. 결론을 내지 않는다)")
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args(argv)
@@ -170,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     for role, name in (("base", a.base), ("tuned", a.tuned), *([("gpt", "api")] if a.gpt else [])):
         path = a.out / f"{re.sub(r'[^A-Za-z0-9._-]', '_', name)}{f'_{a.limit}' if a.limit else ''}.json"
         if not path.exists():
-            path.write_text(json.dumps(measure(name, a.data if (a.data / "val.jsonl").exists() else None, a.limit), ensure_ascii=False, indent=2), encoding="utf-8")
+            path.write_text(json.dumps(measure(name, a.limit), ensure_ascii=False, indent=2), encoding="utf-8")
         results[role] = json.loads(path.read_text(encoding="utf-8"))
     text = report(results["base"], results["tuned"], results.get("gpt"))
     (a.out / "report.md").write_text(text, encoding="utf-8")

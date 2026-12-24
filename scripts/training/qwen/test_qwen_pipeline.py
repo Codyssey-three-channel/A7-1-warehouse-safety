@@ -131,21 +131,43 @@ class MergeTests(unittest.TestCase):
 
 
 class GptQuestionTests(unittest.TestCase):
-    def test_saved_questions_are_valid_and_far_from_eval(self) -> None:
-        rows = [json.loads(line) for line in data.GPT_FILE.read_text(encoding="utf-8").splitlines()]
-        prompts, _ = data.read_eval_prompts()
-        out: list[dict] = []
-        dropped = data.add_gpt(out, rows, prompts)
-        self.assertEqual(dropped.total(), 0)
-        self.assertGreater(len(out), 400)
-        self.assertTrue(all(row["question"].strip() and "\n" not in row["question"] for row in out))
+    def test_saved_questions_are_valid(self) -> None:
+        rows = [json.loads(line) for line in gpt_questions.OUT.read_text(encoding="utf-8").splitlines()]
+        self.assertGreater(len(rows), 400)
+        self.assertEqual(len({r["id"] for r in rows}), len(rows))
+        evals = [data._grams(p) for p in data.read_eval_prompts(skip=gpt_questions.OUT)[0]]
+        for r in rows:
+            self.assertTrue(r["prompt"].strip() and "\n" not in r["prompt"])
+            self.assertFalse(data.too_close(r["prompt"], evals), r["prompt"])
+            self.assertEqual(r["category"] == "REJECT", r["kind"] == "reject")
+            if r["kind"] != "reject":
+                self.assertEqual(data.check_plan(data._plan(r["expected"]["table"], r["expected"]["filters"], "알림", r["expected"]["limit"], tuple(r["expected"]["unknown_terms"]))), [])
 
-    def test_same_meaning_stays_on_one_side_of_the_split(self) -> None:
-        prompts, _ = data.read_eval_prompts()
-        rows, _ = data.build(20261224, data.COUNTS, prompts)
-        data.add_gpt(rows, [json.loads(line) for line in data.GPT_FILE.read_text(encoding="utf-8").splitlines()], prompts)
-        train, val = data.split(rows, 20261224)[:2]
-        self.assertFalse({r["group"] for r in train} & {r["group"] for r in val})
+    def test_gpt_questions_never_reach_training(self) -> None:
+        """OpenAI 약관 때문에 GPT가 쓴 질문은 평가에만 쓴다."""
+        self.assertIn(gpt_questions.OUT, data.EVAL_FILES)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(data.main(["--out", tmp, "--scale", "0.2"]), 0)
+            made = [json.loads(line) for name in ("train", "val") for line in (Path(tmp) / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()]
+        gpt = [data._grams(json.loads(line)["prompt"]) for line in gpt_questions.OUT.read_text(encoding="utf-8").splitlines()]
+        self.assertFalse([r["question"] for r in made if r["id"].startswith("gpt-") or data.too_close(r["question"], gpt)])
+
+    def test_right_answers_score_full(self) -> None:
+        from unittest import mock
+
+        rows = [json.loads(line) for line in gpt_questions.OUT.read_text(encoding="utf-8").splitlines()]
+        want = {r["prompt"]: r for r in rows}
+
+        def perfect(self, prompt, terms):
+            r = want[prompt]
+            return {"reject": r["category"] == "REJECT"} | json.loads(json.dumps(r["expected"])), "m"
+
+        with mock.patch("app.services.adapters.LocalLLMAdapter.generate_query_plan", perfect):
+            out = evaluate_qwen.run_reworded(rows)
+        self.assertEqual(out["misses"], [])
+        with mock.patch("app.services.adapters.LocalLLMAdapter.generate_query_plan", lambda self, p, t: ({"reject": False, "table": "zones", "filters": {"zone_id": "없는 구역"}, "unknown_terms": []}, "m")):
+            counts = evaluate_qwen.run_reworded(rows)["counts"]
+        self.assertEqual(sum(c["ok"] for kind, c in counts.items() if kind != "reject"), 0)  # 거절은 서버의 금지어가 막아 맞는 것이 있다
 
     def test_answer_check(self) -> None:
         want = data._plan("events", {"alert_level": "PRIORITY"}, "우선 확인 알림", unknown=["큰도크"])
@@ -183,7 +205,7 @@ def _result(query: int, refuse: int, unknown: int, ms: int = 2000, human: int | 
     sets = {"gold": {"results": part(query, "QUERY_PLAN") | part(refuse, "REJECT"), "latency_p50_ms": ms, "misses": [{"id": f"Q{i}", "prompt": "질|문", "result": "wrong_filters", "got": {"table": "events"}} for i in range(50 - query)]}}
     if human is not None:
         sets["human"] = {"results": part(human - 20, "QUERY_PLAN", 80) | part(20, "REJECT", 20), "latency_p50_ms": ms, "misses": []}
-    return {"model": "m", "limit": 0, "sets": sets, "terms": {"counts": {"unknown": {"ok": unknown, "total": 40}}}}
+    return {"model": "m", "limit": 0, "sets": sets, "reworded": {"counts": {"unknown": {"ok": unknown, "total": 40}}}}
 
 
 class JudgeTests(unittest.TestCase):

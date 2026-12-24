@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GPT(COPA)로 학습용 질문의 말투를 늘린다 (docs/qwen_finetuning_plan.md 3절의 ③, ④).
+"""GPT(COPA)로 평가용 질문의 말투를 늘린다 (docs/qwen_finetuning_plan.md 3절). 나온 질문은 학습에 쓰지 않는다.
 
   PYTHONPATH=backend python scripts/training/qwen/gpt_questions.py --limit 50      먼저 조금만
   PYTHONPATH=backend python scripts/training/qwen/gpt_questions.py                 전부 (400개 -> 약 800번 보낸다)
@@ -32,6 +32,7 @@ from app.services.adapters import LocalLLMAdapter  # noqa: E402
 from app.services.glossary import norm  # noqa: E402
 from app.services.llm_query import FORBIDDEN_KEYWORDS  # noqa: E402
 
+OUT = data.BENCH / "llm_gpt_v1.jsonl"
 SHARE = {"query": 0.5, "blank": 0.12, "unknown": 0.14, "glossary": 0.12, "reject": 0.12}
 # "지워줘"를 "안 지워줘", "지우지 마"로 바꿔 쓴 것. 거절해야 하는 부탁이 아니게 된다
 FLIPPED = re.compile(r"지\s*(마|말)|(^|\s)안\s*\S+줘")
@@ -87,6 +88,15 @@ def ask(adapter: LocalLLMAdapter, system: str, items: list[dict[str, Any]]) -> d
     return {}
 
 
+def eval_case(number: int, row: dict[str, Any], question: str) -> dict[str, Any]:
+    """scripts/bench의 다른 평가 문항과 같은 모양. 용어 사전의 뜻(terms)을 함께 둔다."""
+    plan = json.loads(row["answer"])
+    return {
+        "id": f"gpt-{number:04d}", "category": "REJECT" if plan["reject"] else "QUERY_PLAN", "kind": row["kind"], "prompt": question, "terms": row["terms"],
+        "expected": {"table": plan["table"], "filters": {k: v for k, v in plan["filters"].items() if v is not None}, "limit": plan["limit"], "unknown_terms": plan["unknown_terms"]},
+    }
+
+
 def chunks(rows: list, n: int) -> list[list]:
     return [rows[i : i + n] for i in range(0, len(rows), n)]
 
@@ -97,10 +107,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--batch", type=int, default=10, help="질문 쓰기에서 한 번에 보낼 수")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--seed", type=int, default=20261224)
-    ap.add_argument("--out", type=Path, default=data.GPT_FILE)
+    ap.add_argument("--out", type=Path, default=OUT)
     ap.add_argument("--dropped", type=Path, default=data.ROOT / "data/processed/gpt_dropped.tsv")
     a = ap.parse_args(argv)
-    prompts, _ = data.read_eval_prompts()
+    prompts, _ = data.read_eval_prompts(skip=OUT)  # 앞서 만든 자기 파일과 닮았다고 버리지 않게 한다
     rows, _ = data.build(a.seed, data.COUNTS, prompts)
     r, picked = random.Random(a.seed), []
     for kind, share in SHARE.items():
@@ -134,15 +144,15 @@ def main(argv: list[str] | None = None) -> int:
     for (row, q), got in zip(usable, answers):
         plan = json.loads(row["answer"])
         if same_answer(plan, got):
-            kept.append({"source": row["id"], "kind": row["kind"], "group": row["group"], "question": q, "terms": row["terms"], "plan": plan})
+            kept.append((row, q))
         else:
             lost.append(("GPT의 답이 정답과 다름", row, q, got))
-    kept.sort(key=lambda x: (x["source"], x["question"]))
-    a.out.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in kept), encoding="utf-8")
+    kept.sort(key=lambda x: (x[0]["id"], x[1]))
+    a.out.write_text("".join(json.dumps(eval_case(i, row, q), ensure_ascii=False) + "\n" for i, (row, q) in enumerate(kept, 1)), encoding="utf-8")
     a.dropped.parent.mkdir(parents=True, exist_ok=True)
     lines = ["까닭\t처음 질문\tGPT가 쓴 질문\t정답\tGPT의 답"] + ["\t".join((why, row["question"], q.replace("\t", " "), row["answer"], json.dumps(got, ensure_ascii=False))) for why, row, q, got in lost]
     a.dropped.write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
-    print(json.dumps({"다시 쓴 질문": len(written), "남긴 질문": len(kept), "종류": Counter(x["kind"] for x in kept), "버린 까닭": Counter(w for w, *_ in lost), "보낸 KB": adapter.egress_bytes // 1024}, ensure_ascii=False, indent=2))
+    print(json.dumps({"다시 쓴 질문": len(written), "남긴 질문": len(kept), "종류": Counter(row["kind"] for row, _ in kept), "버린 까닭": Counter(w for w, *_ in lost), "보낸 KB": adapter.egress_bytes // 1024}, ensure_ascii=False, indent=2))
     return 0
 
 

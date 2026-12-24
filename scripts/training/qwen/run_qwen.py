@@ -36,7 +36,7 @@ LLAMA_BIN = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_TAG
 LLAMA_BIN_SHA = "c18a6b8f911517735661d5e8715c7f9a6136fc80e50a36431556f114ad29d56d"
 LLAMA_SRC = f"https://github.com/ggml-org/llama.cpp/archive/refs/tags/{LLAMA_TAG}.zip"
 LLAMA_DIR = ROOT / "models" / f"llama.cpp-{LLAMA_TAG}"
-DATA = ROOT / "data/processed/llm_qwen_v2"
+DATA = ROOT / "data/processed/llm_qwen_v3"
 
 
 def paths(size: str) -> dict[str, Path]:
@@ -198,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         to_ollama(a.size, p["gguf"], "v1", p["train"] / "best", a.llama_cpp)
     else:
         need_ollama()
-        script("evaluate_qwen.py", "--base", f"ollama:{tag(a.size, 'base')}", "--tuned", f"ollama:{tag(a.size, 'v1')}", "--data", DATA, "--out", p["eval"], *(["--gpt"] if a.gpt else []))
+        script("evaluate_qwen.py", "--base", f"ollama:{tag(a.size, 'base')}", "--tuned", f"ollama:{tag(a.size, 'v1')}", "--out", p["eval"], *(["--gpt"] if a.gpt else []))
         print(f"결과: {p['eval'] / 'report.md'}")
     return 0
 
