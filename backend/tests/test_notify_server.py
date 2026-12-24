@@ -82,3 +82,13 @@ def test_alert_mail_says_where_and_goes_to_the_zone_owner(server, demo_client):
     assert mail["to"] == "assignee@local" and mail["title"].startswith("[우선 확인] ")
     for got in (mail, slack):
         assert got["body"].startswith("구역: ") and "\n발생: " in got["body"] and got["extra"] == []
+
+
+def test_check_notify_mails_each_person_separately(server, capsys):
+    """받는 사람끼리 서로의 주소가 보이지 않게 한 사람씩 보낸다."""
+    spec = importlib.util.spec_from_file_location("check_notify", _PATH.with_name("check_notify.py"))
+    check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check)
+    assert check.main(["--mail", "a@site.test", "b@site.test"]) == 0
+    assert sorted(m["to"] for m in server.inbox.items) == ["a@site.test", "b@site.test"]
+    assert "@" not in capsys.readouterr().out  # 주소를 화면에 남기지 않는다

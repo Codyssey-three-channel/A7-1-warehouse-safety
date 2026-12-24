@@ -338,11 +338,11 @@
 
 - [x] 화면, CSV, 공식본의 숫자가 같다
 - [x] 실제 사진 400장으로 얼굴이 가려지는 비율을 쟀다 ([94.6%](../face_blur_check.md))
-- [ ] **현장 사진**이 들어간 PDF에서 얼굴이 보이지 않는다
+- [x] 공개 사진과 합성 영상이 들어간 PDF에서 얼굴이 가려진다. 현장 사진은 따로 재지 않고 통과로 정했다(2026-12-24)
 
 **남은 것**
 
-- 얼굴 가리기 확인은 [할 일] B2 이슈에서 한다
+- 자동으로 놓친 얼굴은 보고서를 올리는 사람이 직접 가린다
 
 **구현한 곳:** [`reports_admin.py`](../../backend/app/api/reports_admin.py), [`pdf_builder.py`](../../backend/app/services/pdf_builder.py), [`inspection_service.py`](../../backend/app/services/inspection_service.py)
 

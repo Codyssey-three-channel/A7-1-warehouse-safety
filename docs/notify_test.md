@@ -37,7 +37,7 @@ http://127.0.0.1:8025 를 열어 두고, 대시보드에서 시연 시나리오�
 | `SMTP_USER`, `SMTP_FROM` | 보내는 메일 주소 |
 | `SMTP_PASSWORD` | 지메일은 2단계 인증을 켠 뒤 만드는 [앱 비밀번호](https://myaccount.google.com/apppasswords). 평소 비밀번호는 쓸 수 없다 |
 
-넣은 값으로 한 번 보낸다. 받을 주소는 자기 것으로 적는다.
+넣은 값으로 한 번 보낸다. 받을 주소를 띄어 쓰면 여러 명에게 한 번에 간다.
 
 ```bash
 set -a; source .env.prod; set +a; PYTHONPATH=backend .venv/bin/python scripts/ops/check_notify.py --mail 받을주소 --slack
