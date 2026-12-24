@@ -60,6 +60,22 @@ yolo detect val model="<yolo26s_best_epoch67_run87.pt>" data="<새 폴더>/datas
 
 ### 4-2. 장소를 나눠 다시 학습한다
 
+**4-1의 채점과 4-2의 학습을 한 줄로 돌리는 도구가 있다.** 멈추면 같은 명령을 다시 실행한다. 끝난 단계는 건너뛰고 학습은 마지막 에폭부터 이어 간다. 채점에 `pycocotools`가 필요하므로 `scripts/training/requirements-compare.txt`를 설치한 환경에서 돌린다.
+
+먼저 지금 모델을 처음 보는 909장으로 채점한다. 학습하지 않아 금방 끝난다.
+
+```powershell
+python scripts/training/run_place_split.py --filtered "<filtered_dataset 폴더>" --yolo models/yolo26s_best_epoch67_run87.pt
+```
+
+그다음 장소 세 곳을 빼고 다시 학습하고, 그 장소에서 채점한다. 밤에만 돌리려면 `--max-hours 8`을 붙인다.
+
+```powershell
+python scripts/training/run_place_split.py --full "<거르기 전 폴더>"
+```
+
+끝나면 나오는 파일 목록만 보내면 된다. 거른 폴더를 `--full`에 넣는 실수는 사진 수로 막는다. 아래는 단계를 하나씩 돌리는 방법이다.
+
 장소를 통째로 검증으로 빼면 "비슷한 사진"을 버릴 필요가 없다. 지난번에 버린 학습 사진 22,175장을 되살릴 수 있다. **거르기 전 데이터**에 쓴다. `F02,G03,G05`를 빼면 사람, 상자, 손수레가 양쪽에 모두 남는다.
 
 ```powershell
@@ -105,6 +121,8 @@ RF-DETR도 같은 사진으로 학습해 비교한다. 순서는 [YOLO26s와 RF-
 **윤곽 찾기 모델(MobileSAM)**은 물체를 등록할 때 쓴다. [Ultralytics 배포 파일](https://github.com/ultralytics/assets/releases/download/v8.4.0/mobile_sam.pt)(약 41MB)을 받아 같은 `models/` 폴더에 넣는다. SHA-256은 `6dbb90523a35330fedd7f1d3dfc66f995213d81b29a5ca8108dbcdd4e37d6c2f`이고 `preflight_check.py`가 확인한다.
 
 합성 영상의 사진으로 시험했다. 말통은 맞게 나왔지만 **소화기와 드럼통은 윗부분만 나왔다.** 이럴 때는 화면에서 흰 점을 끌어 고친다. 한 번 찾는 데 CPU로 약 1초 걸린다.
+
+**얼굴 찾기 모델(YuNet)**은 보고서에 넣는 사진의 얼굴을 가릴 때 쓴다. 같은 `models/` 폴더에 넣는다. [받는 곳과 확인 방법](face_blur_check.md#3-넣는-법)
 
 **새 모델을 만들면** `backend/app/model_cards.json`에 파일 이름, 해시, 물건별 학습 개수를 더한다. 개수가 0인 물건은 모델이 모르는 것으로 처리한다. 기록이 없는 모델은 이름이 있는 물건을 모두 배웠다고 보므로 주의한다.
 

@@ -17,7 +17,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import AuthContext, get_current_user, require_roles
+from app.api.deps import AuthContext, can_handle_alerts, get_current_user, require_roles
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import ensure_utc, utcnow
@@ -295,9 +295,10 @@ def list_events(
                 "resolved_at": e.resolved_at.isoformat() if e.resolved_at else None,
             }
         )
+    mine = {z: can_handle_alerts(db, ctx, z) for z in {f["zone_id"] for f in filtered}}
     shown = {f["id"] for f in filtered}
     handled = _handled(db, [e for e in rows if e.id in shown], users)
-    return [f | {"handled": handled.get(f["id"])} for f in filtered]
+    return [f | {"handled": handled.get(f["id"]), "can_handle": mine[f["zone_id"]]} for f in filtered]
 
 
 def _handled(db: Session, events: list[Event], users: dict[str, str]) -> dict[str, dict[str, str]]:
@@ -355,6 +356,7 @@ def get_event_detail(event_id: str, ctx: AuthContext = Depends(get_current_user)
             "last_seen_at": e.last_seen_at.isoformat(),
             "resolved_at": e.resolved_at.isoformat() if e.resolved_at else None,
             "handled": _handled(db, [e], users).get(e.id),
+            "can_handle": can_handle_alerts(db, ctx, e.zone_id),
         },
         "evidence": {
             "raw_asset_id": insp.raw_asset_id if insp else None,
@@ -392,17 +394,28 @@ def get_event_detail(event_id: str, ctx: AuthContext = Depends(get_current_user)
     }
 
 
+NOT_MY_ZONE = "맡은 구역의 알림만 처리할 수 있습니다. 구역 담당자나 관리자에게 알려 주세요."
+
+
 def _check_not_readonly(ctx: AuthContext) -> None:
     if not ctx.has_any("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER", "ZONE_ASSIGNEE"):
         raise HTTPException(status_code=403, detail="열람 전용 계정은 조치할 수 없습니다.")
 
 
-@router.post("/events/{event_id}/ack")
-def ack_event(event_id: str, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+def _event_to_handle(db: Session, ctx: AuthContext, event_id: str | None) -> Event:
+    """구역 담당자는 맡은 구역의 알림만 처리한다 (C3, 이슈 51)."""
     _check_not_readonly(ctx)
     e = db.scalar(select(Event).where(Event.id == event_id, Event.site_id == ctx.site_id))
     if not e:
         raise HTTPException(status_code=404, detail="이벤트를 찾을 수 없습니다.")
+    if not can_handle_alerts(db, ctx, e.zone_id):
+        raise HTTPException(status_code=403, detail=NOT_MY_ZONE)
+    return e
+
+
+@router.post("/events/{event_id}/ack")
+def ack_event(event_id: str, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    e = _event_to_handle(db, ctx, event_id)
     old = e.action_status
     if e.action_status == "ALERT_OPEN":
         e.action_status = "ACKNOWLEDGED"
@@ -443,7 +456,9 @@ def bulk_in_use(body: BulkInUseBody, ctx: AuthContext = Depends(get_current_user
     _check_not_readonly(ctx)
     done, skipped = [], []
     for e in db.scalars(select(Event).where(Event.id.in_(body.event_ids), Event.site_id == ctx.site_id)):
-        if _is_priority_case(db, e):
+        if not can_handle_alerts(db, ctx, e.zone_id):
+            skipped.append({"id": e.id, "title": e.title, "reason": "맡은 구역이 아닙니다."})
+        elif _is_priority_case(db, e):
             skipped.append({"id": e.id, "title": e.title, "reason": "중요 구역은 건별로 처리하세요."})
         elif e.action_status not in ("ALERT_OPEN", "ACKNOWLEDGED", "IN_PROGRESS"):
             skipped.append({"id": e.id, "title": e.title, "reason": "이미 끝났거나 정상으로 돌아온 건입니다."})
@@ -487,9 +502,7 @@ def set_event_verdict(
     reason = body.human_reason.upper()
     if reason not in allowed_reasons:
         raise HTTPException(status_code=422, detail=f"유효하지 않은 사유입니다: {reason}")
-    e = db.scalar(select(Event).where(Event.id == event_id, Event.site_id == ctx.site_id))
-    if not e:
-        raise HTTPException(status_code=404, detail="이벤트를 찾을 수 없습니다.")
+    e = _event_to_handle(db, ctx, event_id)
 
     if reason == "FALSE_POSITIVE":
         # 오탐 확정은 직접 종결 금지 -> 반드시 F-15 결재 상신 (Q22, Q23)
@@ -556,9 +569,7 @@ def add_action_photo(
 
 
 def _save_action(db: Session, ctx: AuthContext, event_id: str, act_type: str, content: str, photo: tuple[bytes, str, str] | None = None) -> dict[str, Any]:
-    e = db.scalar(select(Event).where(Event.id == event_id, Event.site_id == ctx.site_id))
-    if not e:
-        raise HTTPException(status_code=404, detail="이벤트를 찾을 수 없습니다.")
+    e = _event_to_handle(db, ctx, event_id)
     asset = save_asset(db, site_id=ctx.site_id, kind="ACTION", data=photo[0], ext=photo[1], mime_type=photo[2]) if photo else None
     old = e.action_status
     if e.action_status in ("ALERT_OPEN", "ACKNOWLEDGED"):
@@ -577,10 +588,7 @@ class ResolveBody(BaseModel):
 
 @router.post("/events/{event_id}/resolve")
 def resolve_event(event_id: str, body: ResolveBody, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
-    _check_not_readonly(ctx)
-    e = db.scalar(select(Event).where(Event.id == event_id, Event.site_id == ctx.site_id))
-    if not e:
-        raise HTTPException(status_code=404, detail="이벤트를 찾을 수 없습니다.")
+    e = _event_to_handle(db, ctx, event_id)
     if e.alert_level == "PRIORITY":
         # '우선 확인' 최종 종결은 F-15 결재 필수 (Q23, Q27)
         req = create_and_submit_request(
@@ -613,10 +621,7 @@ def manual_recheck(event_id: str, ctx: AuthContext = Depends(get_current_user), 
     from app.services.adapters import get_detector_adapter, get_storage_adapter
     from app.services.inspection_service import _classify_observation
 
-    _check_not_readonly(ctx)
-    e = db.scalar(select(Event).where(Event.id == event_id, Event.site_id == ctx.site_id))
-    if not e:
-        raise HTTPException(status_code=404, detail="이벤트를 찾을 수 없습니다.")
+    e = _event_to_handle(db, ctx, event_id)
     insp = db.scalar(select(Inspection).where(Inspection.id == e.inspection_id))
     recheck_result = "UNVERIFIABLE"
     note = "수동 재확인 대상 원본 이미지가 없어 확인 불가 유지"
@@ -767,6 +772,8 @@ class ApprovalCreateBody(BaseModel):
 def create_approval(body: ApprovalCreateBody, request: Request, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
     _check_not_readonly(ctx)
     check_document_type(body.doc_type, body.target_type)
+    if body.target_type == "EVENT":
+        _event_to_handle(db, ctx, body.target_id)
     req = create_and_submit_request(
         db,
         site_id=ctx.site_id,
@@ -824,6 +831,8 @@ def api_resubmit(request_id: str, body: ResubmitBody, request: Request, ctx: Aut
         raise HTTPException(status_code=403, detail="기안자 본인만 재상신할 수 있습니다.")
     if prev.status not in ("REJECTED", "WITHDRAWN"):
         raise HTTPException(status_code=400, detail="반려 또는 회수된 문서만 재상신할 수 있습니다.")
+    if prev.target_type == "EVENT":
+        _event_to_handle(db, ctx, prev.target_id)
     req = create_and_submit_request(
         db,
         site_id=ctx.site_id,

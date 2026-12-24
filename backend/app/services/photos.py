@@ -11,6 +11,7 @@ from PIL import Image, ImageOps
 
 from app.core.config import get_settings
 from app.services.adapters import get_detector_adapter, known_classes
+from app.services.faces import PERSON_SCORE, FaceModelMissing, find_faces
 
 FORMATS = {"JPEG": ("jpg", "image/jpeg", {"quality": 95}), "PNG": ("png", "image/png", {}), "WEBP": ("webp", "image/webp", {"quality": 95})}
 MAX_PIXELS = 50_000_000  # 압축을 풀 때 메모리를 다 쓰는 파일을 막는다
@@ -46,4 +47,7 @@ def person_problem(data: bytes) -> str | None:
         return "지금 모델은 사람을 찾지 못해 이 사진에 사람이 있는지 확인할 수 없습니다."
     if any(str(d["class_name"]).lower() == "person" for d in detector.detect(data, 0.10)):
         return "사진에 사람이 있습니다."
-    return None
+    try:
+        return "사진에 사람이 있습니다." if find_faces(data, PERSON_SCORE) else None
+    except FaceModelMissing as exc:
+        return str(exc)
