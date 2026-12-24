@@ -1,4 +1,6 @@
 """SQLAlchemy 2.0 ORM 전체 모델 (docs/design/06_database_architecture.md v1.4 기준)."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/models.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

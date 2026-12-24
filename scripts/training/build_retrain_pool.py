@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Stage 3 추가 학습용 retrain_pool 빌더 (Hard Negative + Replay Buffer 20~30% 혼합, Q7 가드)."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop scripts/training/build_retrain_pool.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

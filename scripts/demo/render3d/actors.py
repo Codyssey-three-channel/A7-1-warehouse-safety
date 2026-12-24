@@ -1,4 +1,6 @@
 """작업자와 물건의 움직임. 시각 t를 주면 그 순간의 자세를 계산한다. 키프레임을 쓰지 않아 어느 순간이든 바로 그릴 수 있다."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 from __future__ import annotations
 
 import bisect

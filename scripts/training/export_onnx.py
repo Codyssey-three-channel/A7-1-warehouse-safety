@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """학습된 PyTorch 가중치(.pt) -> ONNX 변환 + weights_sha256 매니페스트 생성기."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop scripts/training/export_onnx.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

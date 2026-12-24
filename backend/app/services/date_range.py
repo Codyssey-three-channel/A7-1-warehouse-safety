@@ -1,4 +1,6 @@
 """질문에 적힌 날짜를 조회 기간으로 바꾼다 (통합 명세 5.6). 날짜 계산은 LLM에 맡기지 않는다. 한국 시간 기준이다."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 
 from __future__ import annotations
 

@@ -1,4 +1,6 @@
 """처리되지 않은 알림을 다시 보내고, '우선 확인'은 상급자에게도 알린다 (통합 명세 B9, 5.10절)."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - cheol zonecheck/core/events.py 111~321행 (커밋 dd4f949): 처리되지 않은 사건을 다시 알리기. 간격과 상급자 알림은 회의 값이다.
 
 from __future__ import annotations
 
@@ -103,6 +105,7 @@ def send_daily_digest(db: Session, site_id: str, now: dt.datetime | None = None)
     return len(rows)
 
 
+# 참고: cheol zonecheck/core/events.py의 EventTracker.tick(161행)을 참고했다.
 def run_reminders(db: Session, site_id: str, now: dt.datetime | None = None) -> dict[str, int]:
     """아무도 확인하지 않은(ALERT_OPEN) 건만 다시 알린다. 확인, 조치, 정상 복귀는 재알림을 멈춘다.
 

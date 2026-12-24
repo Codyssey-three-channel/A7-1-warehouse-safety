@@ -1,4 +1,6 @@
 """SSE 실시간 푸시 인메모리 브로커 (운영 시 Redis Pub/Sub 교체 슬롯)."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/services/pubsub.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

@@ -6,6 +6,8 @@
 - Poly Haven (CC0): 물건과 벽·바닥 질감. https://polyhaven.com/license
 - Microsoft Rocketbox (MIT): 작업자와 동작. https://github.com/microsoft/Microsoft-Rocketbox
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 from __future__ import annotations
 
 import concurrent.futures

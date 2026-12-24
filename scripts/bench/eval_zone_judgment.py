@@ -19,6 +19,8 @@
 
 합성 장면의 숫자는 현장 성능이 아니다. mAP나 현장 Recall로 인용하지 않는다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - cheol zonecheck/evalkit/scoring.py (커밋 dd4f949): 정답과 비교해 채점하기.
 
 from __future__ import annotations
 

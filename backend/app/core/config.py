@@ -1,4 +1,6 @@
 """애플리케이션 환경설정 (Demo vs Production 완전 분리, 비밀정보는 환경변수로만 주입)."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/core/config.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

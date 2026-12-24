@@ -2,6 +2,9 @@
 
 DB·CV 프레임워크 의존성 없이 단위 테스트 가능하도록 순수 함수로 설계.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/services/geometry.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
+# - cheol zonecheck/judge/detect.py 120~162행 (커밋 dd4f949): 다른 물건과 수량 다름.
 
 from __future__ import annotations
 
@@ -169,6 +172,7 @@ def extract_footpoint_px(
     return ((x1 + x2) / 2.0, float(y2))
 
 
+# 참고: giyeop의 evaluate_keep_in_point, evaluate_keep_out_point(172~196행)를 합쳐 걸침을 아랫변 전체로 보게 바꿨다.
 def judge_against_line(
     foot_depth_cm: float,
     edge_depth_cm: float,

@@ -1,4 +1,6 @@
 """시연(DEMO) 전용 API 라우터 — production 모드에서는 앱에 마운트되지 않음."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/api/demo.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

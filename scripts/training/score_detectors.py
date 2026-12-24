@@ -7,6 +7,8 @@
 .pt는 YOLO, .pth는 RF-DETR로 연다. @ 뒤는 그 모델의 신뢰도 기준이다.
 신뢰도의 뜻이 모델마다 달라서, 첫 모델과 헛것 수를 맞췄을 때의 놓침도 함께 낸다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 from __future__ import annotations
 
 import argparse

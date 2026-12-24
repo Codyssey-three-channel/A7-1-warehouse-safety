@@ -4,6 +4,8 @@
 - .env 파일의 데모 플래그/약한 비밀키/SQLite/Mock 어댑터/CORS 설정 검증
 - 모델 파일이 있는지, 학습 기록의 SHA-256과 같은지 확인
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop scripts/ops/preflight_check.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

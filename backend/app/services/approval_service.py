@@ -8,6 +8,8 @@
 - 최종 승인 시 target_version 낙관적 락 검증(불일치 -> 409) + 불변 approval_snapshots(SHA-256)
 - 에스컬레이션 시 원 행 ESCALATED 보존 + 상위 결재자 새 행 추가 (자동 승인 금지)
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/services/approval_service.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

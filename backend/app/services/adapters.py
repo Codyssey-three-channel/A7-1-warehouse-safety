@@ -5,6 +5,10 @@
 - `set_*_adapter()` / `reset_adapters()` 로 테스트 격리 및 장애 주입(fault injection) 지원
 - `ALLOW_MOCK_FALLBACK=false` (운영 기본값)일 때 미준비/실패 어댑터가 조용히 Mock 으로 폴백되지 않음
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/services/adapters.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
+# - cho backend/app/text_to_sql.py 264~325행 (커밋 108dc32): 외부 LLM API의 설정과 호출.
+# - cho backend/app/detector_yolo.py 88~124행 (커밋 108dc32): YOLO26s를 쓰기. ONNX 대신 우리가 학습한 .pt를 쓴다.
 
 from __future__ import annotations
 
@@ -877,6 +881,7 @@ class LocalLLMAdapter:
             "mock-local-gemma3",
         )
 
+    # 참고: cho backend/app/text_to_sql.py의 llm_generate(295행)를 참고했다. SQL 대신 조회 계획을 받는다.
     def _call_api(self, system_msg: str, prompt: str) -> dict[str, Any]:
         """외부 API. 이름을 별칭으로 바꾼 질문(llm_query.Aliases)만 받아야 한다."""
         s = self.settings

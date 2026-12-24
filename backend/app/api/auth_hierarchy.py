@@ -1,4 +1,6 @@
 """Auth · 공간 계층 · 카메라/4점 보정 · 물체/세그멘테이션 · 맞춤 데이터셋 · 스트리밍 자산 프록시 API."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/api/auth_hierarchy.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

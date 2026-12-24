@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """동결 Q40 평가셋(test) 평가 & Stage 4 승격 게이트 판정기 (자동 배포 금지 — 결재 입력용)."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop scripts/training/eval_on_q40.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

@@ -5,6 +5,8 @@
 - manifest_records.jsonl에 출처가 없는 사진, 직접 찍은 사진이 하나라도 있으면 멈춘다.
 - AI-Hub 사진이 하나라도 있으면 멈춘다. Kaggle은 해외 서비스라 올리지 않는다. docs/kaggle_training_guide.md 1절 참고
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 
 from __future__ import annotations
 

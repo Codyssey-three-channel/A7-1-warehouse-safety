@@ -1,3 +1,5 @@
+// 참고한 원본 (표: docs/code_origins.md)
+// - giyeop frontend/src/lib/api.ts (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 const TOKEN_KEY = 'safety_cv_access_token';
 const REFRESH_KEY = 'safety_cv_refresh_token';
 const USER_KEY = 'safety_cv_user';

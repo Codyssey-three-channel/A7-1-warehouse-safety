@@ -2,6 +2,8 @@
 
 물체의 실제 바닥 자국(footprint)을 알고 있으므로 구역 정답을 판정 코드와 무관하게 계산한다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - cheol zonecheck/evalkit/synthetic.py (커밋 dd4f949): 정답을 아는 합성 장면 만들기.
 
 from __future__ import annotations
 

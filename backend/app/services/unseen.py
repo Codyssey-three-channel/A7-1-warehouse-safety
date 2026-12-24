@@ -2,6 +2,8 @@
 
 상태를 따로 저장하지 않고 점검 기록에서 "언제부터 못 봤는가"를 구한다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - cheol zonecheck/core/events.py 341~368행 (커밋 dd4f949): 중요 구역만 '볼 수 없음'을 알리기. 10분과 90초로 정했다.
 
 from __future__ import annotations
 
@@ -40,6 +42,7 @@ def unseen_reason(db: Session, camera: Camera, now: dt.datetime) -> str | None:
     return None
 
 
+# 참고: cheol zonecheck/core/events.py의 _on_unseen(341행)을 참고했다.
 def check_unseen(db: Session, camera: Camera, now: dt.datetime) -> list[str]:
     """중요 구역마다 '확인 필요' 알림을 연다. 일반 구역은 점검 기록만 남긴다."""
     reason = unseen_reason(db, camera, now)

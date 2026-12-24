@@ -1,3 +1,5 @@
+// 참고한 원본 (표: docs/code_origins.md)
+// - giyeop frontend/src/components/Layout.tsx (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {

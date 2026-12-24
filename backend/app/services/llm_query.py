@@ -5,6 +5,9 @@
   PostgreSQL `llm_ro` 계정 권한 정책(post_migrate_hardening.sql)과 100% 일치시킨다.
 - 허용 뷰/컬럼 allowlist + site_id 강제 필터 + 파라미터 바인딩 + LIMIT 100 상한.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/services/llm_query.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
+# - cho backend/app/text_to_sql.py 264~325행 (커밋 108dc32): 질문으로 기록 찾기. LLM이 SQL을 쓰지 않고 조회 계획만 만든다.
 
 from __future__ import annotations
 

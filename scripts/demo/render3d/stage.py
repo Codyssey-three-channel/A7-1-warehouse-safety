@@ -1,4 +1,6 @@
 """가상 창고 세트: 벽·바닥·조명·표지·소품과 고정 CCTV 3대. 단위는 m."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 from __future__ import annotations
 
 import math

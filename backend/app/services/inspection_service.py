@@ -1,4 +1,6 @@
 """점검 수집 · 1회 팬아웃 · 비동기 2단계 재확인 · 이벤트 상태 머신 · 보고서/보존 서비스."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/services/inspection_service.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

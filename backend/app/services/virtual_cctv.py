@@ -2,6 +2,8 @@
 
 구역은 1920x1080 화면 기준이다. 사진 쪽은 정답 라벨의 위치를 보고 잡았고, 영상 쪽은 3D 장면에서 계산했다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 
 from __future__ import annotations
 

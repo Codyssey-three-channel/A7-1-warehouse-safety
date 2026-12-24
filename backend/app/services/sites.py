@@ -1,4 +1,6 @@
 """사업장 만들기 (C3). 사업장, 첫 관리자, 알림 정책, 결재선을 함께 만든다."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 
 from __future__ import annotations
 

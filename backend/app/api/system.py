@@ -1,4 +1,6 @@
 """시스템 런타임 모드 조회 및 운영(production) 최초 1회 관리자 부트스트랩 API."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/api/system.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

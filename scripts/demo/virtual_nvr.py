@@ -11,6 +11,8 @@
 
 mediamtx와 ffmpeg가 필요하다 (맥: brew install mediamtx ffmpeg).
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 from __future__ import annotations
 
 import argparse

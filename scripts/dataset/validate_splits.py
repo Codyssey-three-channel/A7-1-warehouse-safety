@@ -14,6 +14,8 @@
 6. chk_label_integrity              : 클래스 ID 범위(0..nc-1) 및 YOLO 정규화 bbox 검증
 7. chk_no_near_duplicate_across_splits  : Pillow 설치 시 64-bit dHash 근사 중복 검사(해밍거리 <= threshold)
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop scripts/dataset/validate_splits.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

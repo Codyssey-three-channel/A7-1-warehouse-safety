@@ -5,6 +5,8 @@ EMBEDDING_BACKEND
 - ollama: 우리 PC나 서버의 임베딩 모델. 뜻이 비슷한 말을 찾는다
 - api   : OpenAI 호환 /embeddings. 용어와 질문이 밖으로 나가므로 이름을 별칭으로 바꿔 보낸다
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 
 from __future__ import annotations
 

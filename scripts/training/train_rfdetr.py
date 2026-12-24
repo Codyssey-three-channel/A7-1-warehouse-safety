@@ -5,6 +5,8 @@
   학습:      train_rfdetr.py --data <COCO 폴더> --output runs/rfdetr
   이어서:    train_rfdetr.py --data <COCO 폴더> --output runs/rfdetr --resume
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 from __future__ import annotations
 
 import argparse

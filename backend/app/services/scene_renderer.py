@@ -3,6 +3,8 @@
 주의: 외부 저작권 참고 이미지(`image-search/`)를 일절 사용하지 않고
 100% 자체 생성한 1280×720 3정5S/안전선 기준 이미지를 반환합니다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/services/scene_renderer.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

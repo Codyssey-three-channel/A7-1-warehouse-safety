@@ -1,4 +1,6 @@
 """SQLAlchemy 2.0 데이터베이스 세션 (SQLite 로컬 데모 / PostgreSQL 16 운영 + LLM 읽기 전용 세션)."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/core/database.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

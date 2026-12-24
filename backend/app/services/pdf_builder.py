@@ -5,6 +5,8 @@
 - 미설치/폰트 부재 환경에서는 외부 의존성 없는 표준 `%PDF-1.4`(Courier + ASCII 요약 + JSON 다이제스트)로
   안전하게 폴백하여 승인 스냅샷 발행이 중단되지 않게 보장합니다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/services/pdf_builder.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

@@ -1,3 +1,5 @@
+// 참고한 원본 (표: docs/code_origins.md)
+// - 세 저장소를 합치면서 새로 만들었다.
 export const OBJECT_CLASSES: [string, string][] = [
   ['cardboard_box', '종이 상자'],
   ['wood_crate', '나무 상자'],

@@ -2,6 +2,8 @@
 
 사업장과 사용자 등록만 바로 반영한다. 나머지는 모두 결재를 올리고 승인되면 approval_service가 반영한다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 
 from __future__ import annotations
 

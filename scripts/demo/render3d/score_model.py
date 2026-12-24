@@ -10,6 +10,8 @@
 
 합성 영상이라 실제 현장의 정확도로 읽으면 안 된다. 시연이 어디까지 되는지 보는 도구다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 from __future__ import annotations
 
 import argparse

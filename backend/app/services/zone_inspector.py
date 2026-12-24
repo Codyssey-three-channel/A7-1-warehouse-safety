@@ -6,6 +6,10 @@
 
 look이 CannotInspect를 던지면 그 사진은 "볼 수 없음"이다. 정상으로 바꾸지 않는다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - cheol zonecheck/judge/base.py 74~79행 (커밋 dd4f949): 판정 방식을 바꿔 끼우는 틀. 물건 목록과 바닥 위치도 돌려준다.
+# - cheol zonecheck/judge/floor.py 353~413행 (커밋 dd4f949): 빈 바닥 기준 사진과 비교하기. 탐지 모델에 더해서 쓴다.
+# - cheol zonecheck/judge/detect.py 120~162행 (커밋 dd4f949): 다른 물건과 수량 다름.
 
 from __future__ import annotations
 
@@ -83,6 +87,7 @@ def judge(detections: Iterable[DetectionResult], zone: ZoneSpec) -> ZoneResult:
     return ZoneResult(res["verdict"], res["absence_subtype"], res["matched_detections"], res["detected_qty"], res["other_items"], res["offenders"])
 
 
+# 참고: cheol zonecheck/judge/base.py의 Inspector(74행)를 참고했다.
 class ZoneInspector(Protocol):
     model_id: str
     model_version: str
@@ -111,6 +116,7 @@ class DetectorInspector:
         return self._detector.detect(photo, self.confidence, hint_detections=hints)
 
 
+# 참고: cheol zonecheck/judge/aligned.py와 floor.py의 기준 사진 비교를 참고했다.
 class ReferenceInspector(DetectorInspector):
     """후보 ③: 탐지 모델에 더해, 빈 바닥 기준 사진과 달라진 곳을 '종류를 모르는 물건'으로 돌려준다.
 

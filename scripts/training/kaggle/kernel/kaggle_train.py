@@ -3,6 +3,8 @@
 세션이 끊기기 전에 스스로 멈추고 /kaggle/working/run/resume.pt를 남긴다.
 이어서 하려면 이 커널의 출력을 입력(kernel_sources)으로 붙이고 다시 실행한다. resume.pt가 있으면 이어서 학습한다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 
 import json
 import os

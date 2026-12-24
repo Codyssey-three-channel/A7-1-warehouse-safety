@@ -4,6 +4,8 @@
   python scripts/demo/render3d/judge_truth.py <영상 폴더>                 판정 표
   python scripts/demo/render3d/judge_truth.py <영상 폴더> --write-catalog  시연 서버가 쓰는 구역 목록까지 새로 만든다
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 from __future__ import annotations
 
 import json

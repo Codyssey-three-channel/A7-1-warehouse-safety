@@ -1,4 +1,6 @@
 """현장 안전선 CV 점검 시스템 — FastAPI 메인 엔트리포인트 (Demo/Production 완전 분리)."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/main.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

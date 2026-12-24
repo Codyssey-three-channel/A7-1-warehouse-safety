@@ -1,4 +1,6 @@
 """평가 영상 16편의 줄거리. 물건을 놓고 치우는 시각이 곧 정답이 된다."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 from __future__ import annotations
 
 import math

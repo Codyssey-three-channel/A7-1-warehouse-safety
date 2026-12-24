@@ -16,6 +16,8 @@
 - `test` 평가셋은 `--real-eval-dir` (직접 촬영 실촬영 데이터) 경로로만 별도 주입한다.
 - SHA-256 중복 제거 및 `image-search/` 참고 전용 폴더 즉시 차단.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop scripts/dataset/remap_and_merge.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

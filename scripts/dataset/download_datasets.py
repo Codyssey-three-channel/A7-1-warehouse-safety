@@ -8,6 +8,8 @@
 - AI-Hub 「물류창고 내 작업 안전」(`datasetkey=510`, 522.61GB)는 국내 승인·국내 IP 환경에서
   `aihubshell -mode l` → `-filekey` 선택 다운로드 권장(디스크 2~3배 여유 필수).
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop scripts/dataset/download_datasets.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

@@ -1,4 +1,6 @@
 """Run/restart a comparison from existing converted data, without downloading."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - 학습 재현 자료(팀 드라이브의 압축 파일)에서 가져왔다. giyeop 코드 위에서 만든 것이다.
 import argparse
 import json
 import os

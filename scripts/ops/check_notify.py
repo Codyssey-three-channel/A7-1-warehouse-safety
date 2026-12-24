@@ -6,6 +6,8 @@
 
 저장소 폴더에서 실행한다. SENT가 나와도 메일은 스팸함까지 확인한다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 from __future__ import annotations
 
 import argparse

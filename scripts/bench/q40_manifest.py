@@ -8,6 +8,8 @@
 - 확인하는 사람: intended를 보지 않고 checked를 채운다. 모델 결과도 보지 않는다.
 - 둘이 다르면 만들지 않는다. 함께 사진을 보고 checked를 고치고 note에 이유를 적는다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 
 from __future__ import annotations
 

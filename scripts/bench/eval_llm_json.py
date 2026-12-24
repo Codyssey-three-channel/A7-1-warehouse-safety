@@ -15,6 +15,8 @@
        --ollama-url http://127.0.0.1:11434 \
        --report-out runs/eval_llm_qwen3_4b.json
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop scripts/bench/eval_llm_json.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

@@ -4,6 +4,8 @@ api 컨테이너 안에서 scripts/ops/backup_restore.sh가 부른다.
   python -m app.storage_backup export > objects.tar
   python -m app.storage_backup import < objects.tar
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 
 from __future__ import annotations
 

@@ -1,4 +1,6 @@
 """수집(Edge/업로드/SSE) · 안전 알림 이벤트 · 공통 전자결재(F-15) API."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/api/events_approvals.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

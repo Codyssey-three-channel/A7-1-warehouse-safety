@@ -6,6 +6,8 @@
 GPU 메모리가 모자라면 --batch 2, 그래도 모자라면 --save-memory를 더한다.
 단계별 설명과 결과 읽는 법: docs/rfdetr_comparison.md
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 from __future__ import annotations
 
 import argparse

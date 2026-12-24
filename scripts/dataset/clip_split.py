@@ -8,6 +8,8 @@
   2) 다음 학습을 준비할 때: 정한 장소를 통째로 검증으로 뺀다. 거르기 전 데이터에 쓴다
      clip_split.py --dataset <폴더> --output <새 폴더> --holdout-places G03,F02
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 from __future__ import annotations
 
 import argparse

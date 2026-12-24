@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """파인튜닝 CLI (`ultralytics` 선택 의존성, Q7 사전 검증 + weights_sha256 산출)."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop scripts/training/train_yolo.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

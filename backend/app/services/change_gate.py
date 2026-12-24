@@ -9,6 +9,8 @@ KEEP_OUT 규칙은 구역 밖 안전 마진 안의 물체를 위반으로 보기
 
 판단이 애매하면(어두움, 카메라 이동, 해상도 변경, 디코딩 실패) 항상 탐지기를 돌린다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - cheol zonecheck/judge/aligned.py 50~164행 (커밋 dd4f949): 달라졌을 때만 자세히 보기. 정상 기준 사진이 아니라 마지막으로 탐지한 사진과, 구역이 아니라 화면 전체를 비교한다.
 
 from __future__ import annotations
 
@@ -171,6 +173,7 @@ def _difference(
     return np.maximum.reduce([_window_mean((c * keep)[m:-m, m:-m], _WINDOW) for c in channels]), "OK"
 
 
+# 참고: cheol zonecheck/judge/aligned.py의 AlignedFilter.check(92행)를 참고했다. 코드는 새로 썼다.
 def compare_frames(
     reference: bytes,
     current: bytes,

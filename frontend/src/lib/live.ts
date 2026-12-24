@@ -1,3 +1,5 @@
+// 참고한 원본 (표: docs/code_origins.md)
+// - 세 저장소를 합치면서 새로 만들었다.
 import { useEffect, useRef } from 'react';
 
 const SITE_UPDATE = 'site-update';

@@ -3,6 +3,8 @@
 
   render.py --assets <자료 폴더> --out <결과 폴더> --scene uc01-1_exit_box [--check]
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 from __future__ import annotations
 
 import argparse

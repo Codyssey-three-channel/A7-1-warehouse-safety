@@ -1,4 +1,7 @@
 """보고서(F-10) · 교육(F-11) · 로컬 LLM(F-12) · 관리/감사/보존(F-14) API."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/api/reports_admin.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
+# - cho backend/app/routers/dashboard.py 170~200행 (커밋 108dc32): 일간 보고서. 최근 24시간이 아니라 한국 시간의 하루로 센다.
 
 from __future__ import annotations
 

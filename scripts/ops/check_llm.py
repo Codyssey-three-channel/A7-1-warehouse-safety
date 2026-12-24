@@ -7,6 +7,8 @@
 저장소 폴더에서 실행한다. api면 사용량이 한 번 차감된다. 질문에 실제 구역이나 사람 이름을 쓰지 않는다
 (여기서는 화면과 달리 별칭으로 바꾸지 않는다).
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - 세 저장소를 합치면서 새로 만들었다.
 from __future__ import annotations
 
 import sys

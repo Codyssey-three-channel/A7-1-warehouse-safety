@@ -1,4 +1,6 @@
 """Keep only 510 images that match the selected label IDs."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop scripts/dataset/aihub_selected.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 import csv
 import argparse
 import getpass

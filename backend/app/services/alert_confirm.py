@@ -3,6 +3,9 @@
 규칙마다 상태별 연속 횟수를 센다. 더 심한 상태는 덜한 상태의 횟수에도 들어간다.
 예) 걸침, 걸침, 이탈 -> 걸침 3회, 이탈 1회. 이탈은 이탈만으로 횟수를 채워야 알린다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - cho backend/app/judgment.py 197~222행 (커밋 108dc32): 이어서 본 횟수를 세고 채우면 확정하기. 횟수를 구역마다 다르게 하고 걸침과 이탈을 따로 센다.
+# - cheol zonecheck/core/events.py 309~321행 (커밋 dd4f949): 사진 수를 채운 뒤에 처음 알리기.
 
 from __future__ import annotations
 
@@ -127,6 +130,7 @@ def needs_real_detection(db: Session, ctx: RuleContext) -> bool:
     return any(ctx.would_newly_alert(s, open_level) for s in due)
 
 
+# 참고: cho backend/app/judgment.py의 next_consecutive_count, is_confirmed(197~203행)를 참고했다. 코드는 새로 썼다.
 def observe(
     db: Session,
     ctx: RuleContext,

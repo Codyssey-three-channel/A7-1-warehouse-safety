@@ -1,4 +1,6 @@
 """보안 유틸리티: 비밀번호 해싱(scrypt), JWT, 4-eyes, 마스킹."""
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/core/security.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 

@@ -3,6 +3,8 @@
 Celery/Redis 미연결 개발 환경에서는 주기적인 보존 정리 및 미결 결재 에스컬레이션 루프를 실행하며,
 운영 환경(REDIS_URL 설정 시)에서는 큐 상태를 점검하고 안전한 스케줄러 데몬으로 동작합니다.
 """
+# 참고한 원본 (표: docs/code_origins.md)
+# - giyeop backend/app/workers/worker_entry.py (커밋 12d669b): 이 파일의 바탕. 바뀐 줄은 git blame으로 본다.
 
 from __future__ import annotations
 
