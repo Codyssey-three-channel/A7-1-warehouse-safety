@@ -36,7 +36,7 @@ LLAMA_BIN = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_TAG
 LLAMA_BIN_SHA = "c18a6b8f911517735661d5e8715c7f9a6136fc80e50a36431556f114ad29d56d"
 LLAMA_SRC = f"https://github.com/ggml-org/llama.cpp/archive/refs/tags/{LLAMA_TAG}.zip"
 LLAMA_DIR = ROOT / "models" / f"llama.cpp-{LLAMA_TAG}"
-DATA = ROOT / "data/processed/llm_qwen_v3"
+DATA = ROOT / "data/processed/llm_qwen_v4"
 
 
 def paths(size: str) -> dict[str, Path]:
