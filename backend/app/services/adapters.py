@@ -649,6 +649,24 @@ QUERY_PLAN_JSON_SCHEMA: dict[str, Any] = {
     "required": ["reject", "table", "filters", "limit", "summary_ko", "unknown_terms"],
 }
 
+def _local_filter_keys(table: str) -> list[str]:
+    return [k for k in QUERY_PLAN_JSON_SCHEMA["properties"]["filters"]["properties"] if table and k in ALLOWED_TABLES[table]["filters"]]
+
+
+def _local_plan_schema(table: str) -> dict[str, Any]:
+    """표 하나의 답 형식. 그 표의 조건을 모두 적되, 묻지 않은 조건은 null이다. table이 빈 문자열이면 거절이다.
+
+    Ollama는 형식에 적힌 순서대로만 조건을 쓰게 한다. 빠뜨려도 되게 두면 물건을 먼저 적은 모델이 등급을 적을 수 없다.
+    """
+    props = QUERY_PLAN_JSON_SCHEMA["properties"]
+    keys = _local_filter_keys(table)
+    filters = {**props["filters"], "properties": {k: {"anyOf": [props["filters"]["properties"][k], {"type": "null"}]} for k in keys}, "required": keys}
+    own = {"reject": {"type": "boolean", "enum": [not table]}, "table": {"type": "string", "enum": [table]}, "filters": filters}
+    return {**QUERY_PLAN_JSON_SCHEMA, "properties": {**{k: v for k, v in props.items() if k != "reason"}, **own}}
+
+
+LOCAL_QUERY_PLAN_JSON_SCHEMA: dict[str, Any] = {"anyOf": [_local_plan_schema(t) for t in (*ALLOWED_TABLES, "")]}
+
 # approval_service.py (_apply_approved_domain_change) 허용 ZoneRule 7개 필드와 100% 정합
 CONFIG_DRAFT_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -682,7 +700,32 @@ _TERMS = (
 )
 
 
+def _term_values() -> list[tuple[str, str]]:
+    """_TERMS를 (붙여 쓴 낱말, "조건=값")으로 푼다. 긴 낱말부터."""
+    columns = QUERY_PLAN_JSON_SCHEMA["properties"]["filters"]["properties"]
+    out = []
+    for pair in _TERMS.removeprefix("Terms: ").rstrip(".").split(", "):
+        words, value = pair.split("=")
+        column = next(c for c, spec in columns.items() if value in spec.get("enum", ()))
+        out += [(w.replace(" ", ""), f"{column}={value}") for w in words.split("·") if len(w) > 1]
+    return sorted(out, key=lambda x: -len(x[0]))
+
+
+_TERM_VALUES = _term_values()
+
+
+def _word_hints(question: str) -> str:
+    """질문에 나온 낱말의 뜻을 질문 바로 옆에 적어 준다. 작은 모델은 긴 지시문 속의 뜻을 놓친다."""
+    text, found = question.replace(" ", "").replace("비상구", ""), []
+    for word, meaning in _TERM_VALUES:
+        if word in text:
+            text = text.replace(word, " ")
+            found.append(f"{word} means {meaning}")
+    return f"\nHint: {'; '.join(found)}." if found else ""
+
+
 def _example(question: str, table: str, filters: dict[str, Any], summary: str, limit: int = 50, unknown: tuple[str, ...] = (), reject: bool = False) -> str:
+    filters = {k: filters.get(k) for k in _local_filter_keys(table)}
     plan = {"reject": reject, "table": table, "filters": filters, "limit": limit, "summary_ko": summary, "unknown_terms": list(unknown)}
     return f"Q: {question} A: {json.dumps(plan, ensure_ascii=False)}"
 
@@ -715,7 +758,7 @@ def _glossary_msg(terms: list[tuple[str, str]]) -> str:
     )
 
 
-_LOCAL_HINT = "Add a filter only when the question states it. Never invent a zone, camera, object or status. Most questions need one or two filters, and {} means all rows. The server reads dates and periods from the question itself: ignore them and do not mention them. "
+_LOCAL_HINT = "Add a filter only when the question states it. Never invent a zone, camera, object or status. Write every filter of the table in the given order and use null for each one the question does not ask about. Most questions need one or two filters; all null means all rows. The server reads dates and periods from the question itself: ignore them and do not mention them. "
 _API_HINT = "If a condition such as a date cannot be expressed, leave it out and say so in summary_ko, for example '날짜 조건은 적용하지 못함'. "
 
 
@@ -907,10 +950,12 @@ class LocalLLMAdapter:
             for _ in range(attempts):
                 try:
                     body = self._call_ollama(
-                        f"{system_msg}\nUser: {prompt}",
-                        response_schema=QUERY_PLAN_JSON_SCHEMA,
+                        f"{system_msg}{_word_hints(prompt)}\nUser: {prompt}",
+                        response_schema=LOCAL_QUERY_PLAN_JSON_SCHEMA,
                     )
                     plan = json.loads(body.get("response", "{}"))
+                    if isinstance(plan, dict) and isinstance(plan.get("filters"), dict):
+                        plan["filters"] = {k: v for k, v in plan["filters"].items() if v is not None}
                     if isinstance(plan, dict) and plan.get("reject") is True:
                         return plan, f"ollama:{self.settings.ollama_model}"
                     if _is_valid_query_plan_shape(plan):

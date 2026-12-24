@@ -301,9 +301,11 @@ def test_ollama_strict_schema_no_think_and_reject_guard(
     req_q = captured[0]
     assert req_q["model"] == "qwen3:4b"
     assert req_q["think"] is False
-    assert req_q["format"] == adapters.QUERY_PLAN_JSON_SCHEMA
-    assert isinstance(req_q["format"], dict)
-    assert set(llm_query.ALLOWED_TABLES).issubset(set(req_q["format"]["properties"]["table"]["enum"]))
+    assert {b["properties"]["table"]["enum"][0] for b in req_q["format"]["anyOf"]} == {*llm_query.ALLOWED_TABLES, ""}
+    for branch in req_q["format"]["anyOf"]:  # 표마다 그 표의 조건을 빠짐없이 적는다
+        table, filters = branch["properties"]["table"]["enum"][0], branch["properties"]["filters"]
+        assert set(filters["required"]) == set(filters["properties"]) == (llm_query.ALLOWED_TABLES[table]["filters"] if table else set())
+    assert "우선확인 means alert_level=PRIORITY" in req_q["prompt"]
     assert req_q["options"]["temperature"] == 0.0
     assert req_q["options"]["num_ctx"] == 4096
 
@@ -554,3 +556,17 @@ def test_edge_outbox_mock_transport_base64_and_priority_metadata(tmp_path: Path)
     assert r_fail == {"sent": 0, "failed": 1, "pending": 1}
     sent_payload = transport.requests[0]["payload"]
     assert sent_payload["image_base64"] == base64.b64encode(MOCK_PNG_NORMAL[:120]).decode("ascii")
+
+
+def test_word_hints_for_the_local_model():
+    hints = adapters._word_hints
+    assert hints("조치 중인 확인 필요 알림") == "\nHint: 확인필요 means alert_level=NEEDS_REVIEW; 조치중 means action_status=IN_PROGRESS."
+    assert "PRIORITY" not in hints("비상구 앞 점검")  # "비상"이 아니다
+    assert hints("점검 기록") == ""
+
+
+def test_ollama_null_filters_are_dropped(monkeypatch):
+    monkeypatch.setattr(cfg_mod.get_settings(), "llm_backend", "ollama")
+    plan = {"reject": False, "table": "zones", "filters": {"is_active": False, "is_priority_safety": None}, "limit": 5, "summary_ko": "", "unknown_terms": []}
+    adapter = adapters.LocalLLMAdapter(http_post_json=lambda url, payload: {"response": json.dumps(plan)})
+    assert adapter.generate_query_plan("꺼 둔 구역")[0]["filters"] == {"is_active": False}
