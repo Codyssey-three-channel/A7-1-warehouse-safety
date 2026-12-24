@@ -55,7 +55,7 @@
 
 ## 3. 넣는 법
 
-1. [모델 파일](https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx)을 받아 저장소의 `models/` 폴더에 넣는다. 이 폴더는 Git에 올라가지 않는다.
+1. 모델 파일은 저장소에 들어 있다(`models/face_detection_yunet_2023mar.onnx`). 저장소를 받으면 함께 온다. `MODELS_DIR`을 다른 폴더로 바꿨으면 그 폴더에 복사한다.
 2. 운영은 `.env.prod`에 아래 줄이 있는지 본다. 예시 파일에는 적혀 있다.
 
    ```

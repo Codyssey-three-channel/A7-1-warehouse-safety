@@ -43,7 +43,7 @@ Step 0  환경·계정·디스크 사전 준비
 | Roboflow API 키 | `ROBOFLOW_API_KEY` (무료 계정, 4종 모두 `CC BY 4.0` 확인 완료) | Step 1 |
 | GPU 서버 (`Q41` Tier 1) | `RTX 3060 12GB` / `4060 8GB+`, `32GB RAM`, CUDA + `pip install ultralytics onnx onnxruntime` | Step 3~6, 9 |
 | 운영 서버 추가 패키지 | `backend`: `reportlab` + 한글 TTF(`NotoSansKR`/`NanumGothic`), `edge`: `opencv-python-headless` | Step 7~8 |
-| 모델 파일 (`models/` 폴더) | [판정 모델과 윤곽 모델](training_results_2026-12-23.md#5-모델-넣는-법), **[얼굴 찾기 모델](face_blur_check.md#3-넣는-법)**. 얼굴 모델이 없으면 30일이 지난 미결 사진을 가리지 못해 **지운다.** `preflight_check.py`가 0 오류인지 본다 | Step 7 |
+| 모델 파일 (`models/` 폴더) | [판정 모델과 윤곽 모델](training_results_2026-12-23.md#5-모델-넣는-법), **[얼굴 찾기 모델](face_blur_check.md#3-넣는-법)**(저장소에 들어 있다). 얼굴 모델이 없으면 30일이 지난 미결 사진을 가리지 못해 **지운다.** `preflight_check.py`가 0 오류인지 본다 | Step 7 |
 | 현장 정보 | 사내 도메인/TLS 인증서(`fullchain.pem`, `privkey.pem`), NVR/CCTV 읽기 전용 RTSP URL, NTP 서버 주소, 줄자(바닥 `cm` 실측) | Step 7~8 |
 
 ```bash

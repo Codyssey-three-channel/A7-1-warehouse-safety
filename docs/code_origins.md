@@ -72,7 +72,9 @@
 - `scripts/ops/`: `run_training_comparison.py`, `restore_demo.ps1`의 고친 부분
 - `docs/training_evidence_2026-12-23/`: 학습 수치와 보고서
 
-모델 파일과 사진은 Git에 없다.
+모델 파일과 사진은 Git에 없다. 얼굴 찾기 모델 하나만 예외다.
+
+- `models/face_detection_yunet_2023mar.onnx`: [OpenCV가 배포하는 YuNet](https://huggingface.co/opencv/face_detection_yunet)을 고치지 않고 넣었다. MIT이고 라이선스는 옆의 `face_detection_yunet_LICENSE.txt`에 있다
 
 ## 6. 통합 저장소에서 새로 만든 것
 

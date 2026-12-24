@@ -66,7 +66,7 @@ FACE_BLUR_ENABLED=true DATABASE_URL=sqlite:///./data/virtual_cctv.db LOCAL_STORA
 PYTHONPATH=backend .venv/bin/uvicorn app.main:app --port 8000
 ```
 
-보고서에 사진을 넣는 것까지 보이려면 [얼굴 찾기 모델](face_blur_check.md#3-넣는-법)을 받아 두고 명령 맨 앞에 `FACE_MODEL_PATH=models/face_detection_yunet_2023mar.onnx`를 더한다.
+보고서에 사진을 넣는 것까지 보이려면 [얼굴 찾기 모델](face_blur_check.md#3-넣는-법)은 저장소에 들어 있으니 명령 맨 앞에 `FACE_MODEL_PATH=models/face_detection_yunet_2023mar.onnx`를 더한다.
 
 **2번: 화면**
 
