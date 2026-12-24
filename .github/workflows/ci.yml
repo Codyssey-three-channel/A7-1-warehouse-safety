@@ -70,6 +70,7 @@ jobs:
           python -m unittest scripts/training/test_resource_guard.py -v
           python -m unittest scripts/training/test_resized_image_cache.py -v
           python -m unittest scripts/training/test_resume_relocation.py -v
+          python -m unittest scripts/training/qwen/test_qwen_pipeline.py -v
       - name: Verify LLM gold evaluation set & scorer tests
         run: |
           python scripts/bench/eval_llm_json.py --validate-only
