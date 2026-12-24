@@ -535,6 +535,11 @@ def _open_smtp(host: str, port: int) -> smtplib.SMTP:
     return server
 
 
+def mask_mail(text: str) -> str:
+    """메일 주소의 앞 두 글자만 남긴다. 서버의 오류 글에 주소가 들어 있어도 기록에 남지 않게 한다."""
+    return re.sub(r"([\w.+%-]{1,2})[\w.+%-]*@", r"\1***@", text)
+
+
 class DefaultNotifierDriver:
     def send(self, channel: str, title: str, message: str, *, to: list[str] | None = None) -> tuple[str, str | None]:
         settings = get_settings()
@@ -577,7 +582,7 @@ class DefaultNotifierDriver:
                     s.send_message(msg)
                 return "SENT", None
             except Exception as exc:
-                return "FAILED", str(exc)[:200]
+                return "FAILED", mask_mail(str(exc))[:200]
         return "SKIPPED", f"지원하지 않는 채널: {channel}"
 
 

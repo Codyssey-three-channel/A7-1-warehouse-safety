@@ -100,7 +100,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 |---|---|---|
 | `backend/app/` | 38개 `.py` · DB 37개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
 | `backend/alembic/versions/` | 11개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` → `0008_object_margin` → … → `0011_repair_substitute` |
-| `backend/tests/` | 30개 파일 · **451 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
+| `backend/tests/` | 30개 파일 · **452 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
 | `frontend/src/` | 32개 TS/TSX · **36 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
 | `scripts/dataset/` | 파이프라인 + **24 passed** | AI-Hub `510` / Roboflow 매핑·병합·혼입 검증, 촬영분·장소로 다시 나누기(`clip_split.py`), 공개 사진 더하기(`add_open_photos.py`) |
 | `scripts/training/` | 학습/비교/변환/게이트, Kaggle 묶기 + **29 passed** | `train_yolo.py`, `compare_yolo.py`, `train_rfdetr.py`, `score_detectors.py`, `check_pallet_confusion.py`, `export_onnx.py`, `eval_on_q40.py` |
@@ -121,8 +121,8 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 <td width="25%" align="center">
 
 **자동 검증 테스트**
-### 615 passed
-<sub>Backend 451 · FE 36 · Bench/Data/Train/Ops/Demo 128</sub>
+### 616 passed
+<sub>Backend 452 · FE 36 · Bench/Data/Train/Ops/Demo 128</sub>
 
 </td>
 <td width="25%" align="center">
@@ -157,7 +157,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 
 | 검사 | 명령 | 결과 |
 |---|---|---|
-| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **451 passed** |
+| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **452 passed** |
 | Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **36 passed** · 0 error |
 | Dataset 파이프라인 | `for t in scripts/dataset/test_*.py; do .venv/bin/python -m unittest $t; done` | **24 passed** |
 | 학습 · 승격 게이트 | `for t in scripts/training/test_*.py scripts/training/{kaggle,qwen}/test_*.py; do .venv/bin/python -m unittest $t; done` | **59 passed** (4개는 `ultralytics`가 있을 때만 실행) |

@@ -91,4 +91,19 @@ def test_check_notify_mails_each_person_separately(server, capsys):
     spec.loader.exec_module(check)
     assert check.main(["--mail", "a@site.test", "b@site.test"]) == 0
     assert sorted(m["to"] for m in server.inbox.items) == ["a@site.test", "b@site.test"]
-    assert "@" not in capsys.readouterr().out  # 주소를 화면에 남기지 않는다
+    assert check.main(["--mail", "long.name@site.test"]) == 0
+    out = capsys.readouterr().out
+    assert "lo***@site.test" in out and "long.name" not in out
+
+
+def test_refused_address_is_masked_in_the_record(monkeypatch):
+    def refuse(*_):
+        raise smtplib.SMTPRecipientsRefused({"long.name@site.test": (550, b"5.1.1 <long.name@site.test> unknown")})
+
+    monkeypatch.setenv("SMTP_HOST", "mail.site.test")
+    monkeypatch.setenv("SMTP_FROM", "safety@site.test")
+    monkeypatch.setattr("app.services.adapters._open_smtp", refuse)
+    get_settings.cache_clear()
+    status, detail = send_notification("SMTP", "제목", "내용", to=["long.name@site.test"])
+    get_settings.cache_clear()
+    assert status == "FAILED" and "long.name" not in detail and "lo***@site.test" in detail
