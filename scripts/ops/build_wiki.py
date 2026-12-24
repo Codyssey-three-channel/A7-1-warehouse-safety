@@ -40,6 +40,7 @@ GROUPS = {  # 위키의 옆 메뉴 순서. 문서 -> 위키 제목
         "docs/rfdetr_comparison.md": "RF-DETR-비교",
         "docs/fine_tuning_and_continual_learning_plan.md": "다음-학습-계획",
         "docs/kaggle_training_guide.md": "Kaggle-학습",
+        "docs/qwen_finetuning_plan.md": "Qwen-파인튜닝-계획",
         "docs/llm_selection_and_training_plan.md": "LLM-선정",
         "docs/change_gate_and_zone_accuracy.md": "변화-감지와-판정-정확도",
         "docs/q40_test_capture_guide.md": "평가-사진-촬영",
@@ -62,6 +63,7 @@ GROUPS = {  # 위키의 옆 메뉴 순서. 문서 -> 위키 제목
         "docs/external_execution_runbook.md": "현장-설치",
         "docs/llm_connection.md": "LLM-연결",
         "docs/recovery.md": "복구",
+        "docs/wiki_publish.md": "위키-올리기",
         "docs/test_plan_tdd.md": "시험-계획",
     },
 }
