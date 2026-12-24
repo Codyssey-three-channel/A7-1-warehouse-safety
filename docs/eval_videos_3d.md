@@ -54,6 +54,8 @@ FACE_BLUR_ENABLED=true DATABASE_URL=sqlite:///./data/virtual_videos.db LOCAL_STO
 PYTHONPATH=backend .venv/bin/uvicorn app.main:app --port 8000
 ```
 
+보고서에 사진을 넣는 것까지 보이려면 [얼굴 찾기 모델](face_blur_check.md#3-넣는-법)을 받아 두고 명령 맨 앞에 `FACE_MODEL_PATH=models/face_detection_yunet_2023mar.onnx`를 더한다.
+
 질문 조회까지 시연하려면 먼저 `.env`에 LLM 주소와 키를 적는다([LLM 연결](llm_connection.md)). 위 명령은 저장소 폴더의 `.env`를 함께 읽는다.
 
 **2번: 화면**
