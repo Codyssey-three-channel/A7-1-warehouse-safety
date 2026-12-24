@@ -33,7 +33,7 @@
 - 여럿이 쓰는 브랜치에는 강제 푸시(`--force`)를 하지 않는다.
 - AI 도구가 만드는 브랜치는 `claude/...`, `codex/...`처럼 도구 이름으로 시작한다. **[기존]**
 
-> **지금 상태:** 이 저장소에는 `main`만 있다. `development`와 `release`는 아직 만들지 않았고, 보호 설정도 켜져 있지 않다. 누가 언제 만들지 회의에서 정한다([이슈 52](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/52)).
+> **지금 상태 (2026-12-24):** `main`과 작업 브랜치만 쓴다. 작업 브랜치에서 `main`으로 PR을 올린다. `main`, `release`, `development`에는 두 명의 승인과 CI 3개가 필요하도록 [규칙](../.github/rulesets/two-reviews.json)을 켜 두었다. **`release`와 `development`는 현장에 처음 설치할 때 만든다(임시).** 세 명이 일하는 지금 만들면 PR마다 두 명의 승인을 세 번 받아야 한다. 검토하는 두 사람이 승인하면 확정한다([이슈 52](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/52)).
 
 ## 3. 커밋
 
@@ -176,7 +176,7 @@ cd frontend && npx tsc --noEmit && npm test && npm run build
 
 | # | 질문 | 임시안 |
 |---|---|---|
-| 1 | `development`, `release` 브랜치를 만들까 | 만든다. 사람이 적으면 `release`는 배포할 때 만들어도 된다 |
+| 1 | `development`, `release` 브랜치를 만들까 | 현장에 처음 설치할 때 만든다. 그때까지는 `main`과 작업 브랜치만 쓴다 ([2절](#2-브랜치)) |
 | 2 | ~~검토 승인을 1명으로 할까~~ | **정함(2026-12-24):** 올린 사람을 뺀 두 명 |
 | 3 | 커밋 설명을 한국어로 통일할까 | 한국어 |
 | 4 | GitHub에서 브랜치 보호를 켤까 | **정함(2026-12-24):** 켠다. [4절](#4-pr과-검토)의 규칙 파일을 쓴다 |

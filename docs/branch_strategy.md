@@ -1,7 +1,7 @@
 # 브랜치 전략 및 README 분리 운영 가이드 (`main` / `release` / `development`)
 
 - **작성일:** `2026-12-20`
-- **현재 저장소 상태:** `main` (기본 브랜치, 최신 머지 `eb560b9`) + 작업 브랜치 `arena/e8cfbc49-a7-1-kim-giyeop`
+- **지금 상태 (2026-12-24):** `main`과 작업 브랜치만 쓴다. `release`와 `development`는 현장에 처음 설치할 때 아래 3절대로 만든다(임시, [컨벤션 2절](conventions.md#2-브랜치)). 아래 글의 커밋과 PR 번호는 giyeop 원본 저장소의 것이다
 - **목적:** 발표·기준 스냅샷(`main`), 현장 배포(`release`), 일상 통합(`development`)의 역할을 명확히 나누고 각 브랜치의 `README.md`가 해당 독자에게 맞는 정보를 보여주도록 운영합니다.
 
 ---
@@ -82,7 +82,10 @@ on:
   pull_request:
 ```
 
-### GitHub Branch Protection 권장 설정 (`Settings → Branches`)
+### GitHub 브랜치 보호 (2026-12-24에 켬)
+
+규칙 파일은 [`two-reviews.json`](../.github/rulesets/two-reviews.json)이고 `Settings → Rules → Rulesets`에 켜져 있다. `release`와 `development`를 만들면 따로 설정하지 않아도 적용된다.
+
 - 대상: `main`, `release`, `development`
 - 필수 체크: `backend-and-migrations`, `frontend`, `secret-scan`
 - Force push 금지, Branch deletion 금지

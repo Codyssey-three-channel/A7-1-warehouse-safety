@@ -295,6 +295,7 @@
 - 확인만 하고 1시간 동안 조치가 없으면 다시 연다
 - 중요 구역이 10분 가려지거나 90초 끊기면 '확인 필요'로 알린다
 - 메신저와 메일은 글자만 보낸다
+- 구역 담당자는 맡은 구역의 알림만 처리한다. 담당자가 없는 구역은 모든 구역 담당자가 처리한다 (임시)
 
 **끝난 기준**
 
@@ -307,7 +308,7 @@
 
 **구현한 곳:** [`alert_confirm.py`](../../backend/app/services/alert_confirm.py), [`reminders.py`](../../backend/app/services/reminders.py), [`unseen.py`](../../backend/app/services/unseen.py), [`adapters.py`](../../backend/app/services/adapters.py)
 
-**시험:** [`test_alert_confirm.py`](../../backend/tests/test_alert_confirm.py), [`test_team_decisions.py`](../../backend/tests/test_team_decisions.py)
+**시험:** [`test_alert_confirm.py`](../../backend/tests/test_alert_confirm.py), [`test_team_decisions.py`](../../backend/tests/test_team_decisions.py), [`test_zone_permission.py`](../../backend/tests/test_zone_permission.py)
 
 **원본에서 참고한 곳**
 
@@ -336,7 +337,8 @@
 **끝난 기준**
 
 - [x] 화면, CSV, 공식본의 숫자가 같다
-- [ ] **실제 사진**이 들어간 PDF에서 얼굴이 보이지 않는다
+- [x] 실제 사진 400장으로 얼굴이 가려지는 비율을 쟀다 ([94.6%](../face_blur_check.md))
+- [ ] **현장 사진**이 들어간 PDF에서 얼굴이 보이지 않는다
 
 **남은 것**
 
