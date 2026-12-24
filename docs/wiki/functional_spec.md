@@ -463,11 +463,11 @@
 
 - [x] 보기만 하는 사용자의 저장 요청을 거부한다
 - [x] 기한이 지난 사진과 기록이 지워진다
-- [ ] 보관 기간의 **법령 원문**을 확인했다
+- [x] 보관 기간의 **법령 원문**을 확인했다
 
 **남은 것**
 
-- 법령 원문은 [할 일] B3 이슈에서 확인한다
+- 사진을 지운 기록에 파일 이름과 담당자를 남길지 정한다 ([법령 참고표](../legal_reference_table.md#3-보관-기간의-근거-b3))
 
 **구현한 곳:** [`deps.py`](../../backend/app/api/deps.py), [`security.py`](../../backend/app/core/security.py), [`record_retention.py`](../../backend/app/services/record_retention.py), [`sites.py`](../../backend/app/services/sites.py)
 
