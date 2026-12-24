@@ -306,6 +306,7 @@ def ask_service(prompt: str) -> dict[str, Any]:
         return {"error": "모델이 답하지 못해 모의 답으로 바뀌었습니다", "latency_ms": (time.perf_counter() - began) * 1000.0}
     plan = aliases.restore(plan)
     glossary.use_object_names(plan)
+    glossary.split_other_objects(plan, prompt)
     return {"plan": plan, "model": model, "latency_ms": (time.perf_counter() - began) * 1000.0}
 
 

@@ -72,7 +72,9 @@
 - `scripts/ops/`: `run_training_comparison.py`, `restore_demo.ps1`의 고친 부분
 - `docs/training_evidence_2026-12-23/`: 학습 수치와 보고서
 
-모델 파일과 사진은 Git에 없다.
+모델 파일과 사진은 Git에 없다. 얼굴 찾기 모델 하나만 예외다.
+
+- `models/face_detection_yunet_2023mar.onnx`: [OpenCV가 배포하는 YuNet](https://huggingface.co/opencv/face_detection_yunet)을 고치지 않고 넣었다. MIT이고 라이선스는 옆의 `face_detection_yunet_LICENSE.txt`에 있다
 
 ## 6. 통합 저장소에서 새로 만든 것
 
@@ -82,6 +84,8 @@
 - 사진 백업·복구: `storage_backup.py`
 - 평가 사진 정답표 도구: `scripts/bench/q40_manifest.py`, `q40_boxes.py`
 - 촬영분·장소로 다시 나누기: `scripts/dataset/clip_split.py`
+- 공개 사진을 학습 목록에 더하기: `scripts/dataset/add_open_photos.py`
+- 팔레트와 나무상자를 헷갈리는지 재기: `scripts/training/check_pallet_confusion.py`
 - Kaggle 학습 묶음: `scripts/training/kaggle/`
 - 가상 NVR·CCTV 시연: `scripts/demo/virtual_nvr.py`, `services/virtual_cctv.py`, `virtual_cctv.json`
 - 3D 평가 영상: `scripts/demo/render3d/`, `virtual_videos.json`. 물건은 Poly Haven(CC0), 작업자와 동작은 Microsoft Rocketbox(MIT) 자료다. 그린 영상과 사진은 `docs/assets/eval_videos/`에 있고 3D 자료 원본은 Git에 없다 ([출처](eval_videos_3d.md#5-자료의-출처))

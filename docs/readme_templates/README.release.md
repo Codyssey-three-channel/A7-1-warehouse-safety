@@ -62,6 +62,7 @@ curl -X POST https://safety.your-company.internal/api/v1/system/bootstrap-admin 
 
 - [ ] GitHub Actions CI `3/3 pass` (`backend-and-migrations`, `frontend`, `secret-scan`)
 - [ ] `preflight_check.py --env-file .env.prod --check-compose docker-compose.yml` **0 오류**
+- [ ] 얼굴 찾기 모델 파일이 `MODELS_DIR` 폴더에 있고 `FACE_MODEL_PATH`를 넣었다. 없으면 보고서에 사진을 넣지 못하고 30일이 지난 미결 사진이 지워진다 ([넣는 법](../face_blur_check.md#3-넣는-법))
 - [ ] `Q40` 실촬영 `test v1.0` 기준 `eval_on_q40.py` 승격 게이트 통과 + **`F-15` 결재 승인**
 - [ ] `eval_llm_json.py --mode ollama` 보안 거부율 **`100%`**, JSON 파싱 ≥ `98%`, `p90` ≤ `3~5초`
 - [ ] `TLS` 인증서·방화벽(`ai_net` 차단)·`backup_restore.sh` 실제 복구 리허설 완료

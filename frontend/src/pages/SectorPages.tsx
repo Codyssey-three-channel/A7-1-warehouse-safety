@@ -373,6 +373,7 @@ export function CalibrationPage() {
               <div className="text-[11px] text-slate-500">
                 상태: {selected.health?.status} · 마지막 성공: {formatKST(selected.health?.last_success_at)}
               </div>
+              <div className="text-[11px] text-slate-500">카메라 ID (촬영 장비의 CAMERA_ID에 적는 값): <code className="select-all break-all">{selected.id}</code></div>
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2 text-xs">

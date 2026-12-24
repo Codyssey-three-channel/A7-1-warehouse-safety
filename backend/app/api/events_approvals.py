@@ -54,6 +54,7 @@ from app.services.approval_service import (
 )
 from app.services.inspection_service import PhotoUnavailable, blurred_event_photo, ingest_frame_and_evaluate, save_asset
 from app.services.date_range import kst_days
+from app.services.faces import MAX_BOXES, check_boxes
 from app.services.photos import read_photo
 from app.services.pubsub import broker
 from app.services.demo_scenes import demo_frame, scene_for
@@ -473,13 +474,17 @@ def bulk_in_use(body: BulkInUseBody, ctx: AuthContext = Depends(get_current_user
 
 
 @router.get("/events/{event_id}/blurred-photo")
-def get_blurred_photo(event_id: str, ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> Response:
-    """보고서에 넣기 전에 얼굴이 가려졌는지 사람이 확인하는 사진."""
+def get_blurred_photo(event_id: str, box: list[str] = Query(default=[], max_length=MAX_BOXES), ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> Response:
+    """보고서에 넣기 전에 얼굴이 가려졌는지 사람이 확인하는 사진. box=x1,y1,x2,y2 는 직접 더 가릴 곳이다."""
+    try:
+        boxes = check_boxes([[float(v) for v in b.split(",")] for b in box])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="가릴 네모가 올바르지 않습니다.") from exc
     e = db.scalar(select(Event).where(Event.id == event_id, Event.site_id == ctx.site_id))
     if not e:
         raise HTTPException(status_code=404, detail="이벤트를 찾을 수 없습니다.")
     try:
-        return Response(content=blurred_event_photo(db, e), media_type="image/png", headers={"Cache-Control": "no-store"})
+        return Response(content=blurred_event_photo(db, e, boxes), media_type="image/png", headers={"Cache-Control": "no-store"})
     except PhotoUnavailable as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

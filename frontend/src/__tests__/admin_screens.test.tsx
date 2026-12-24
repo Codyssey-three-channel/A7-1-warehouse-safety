@@ -6,7 +6,7 @@ import DatasetUpload from '../components/DatasetUpload';
 import { AuditLog, DelegationForm, delegationState, PolicyEditor, TemplateEditor } from '../pages/AdminEditors';
 import { formatKST, kstDate } from '../lib/api';
 import { AlertDetailPage, AlertListPage } from '../pages/AlertPages';
-import { TrainingPage } from '../pages/ReportsTrainingLlm';
+import { ReportsPage, TrainingPage } from '../pages/ReportsTrainingLlm';
 
 type Call = { path: string; method: string; body: any };
 
@@ -46,6 +46,33 @@ describe('이슈 12·14·21~23·25·28·29 화면', () => {
     await waitFor(() => expect(calls.at(-1)!.path).toBe('/events?tab=action_required&zone_id=z1&assignee_id=u1&date_from=2026-03-01&date_to=2026-03-02'));
     fireEvent.click(screen.getByText('조건 지우기'));
     await waitFor(() => expect(calls.at(-1)!.path).toBe('/events?tab=action_required'));
+  });
+
+  it('보고서 사진에서 못 가린 얼굴을 직접 가리면 확인을 다시 받는다', async () => {
+    const { calls, sent } = mockApi({ '/events': [{ id: 'e1', title: '막힘', opened_at: '2026-03-01T00:00:00Z' }], '/reports/submit-official': { approval_request_id: 'abcdefgh' } });
+    render(<MemoryRouter><ReportsPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByText('사진 고르기'));
+    fireEvent.click((await screen.findAllByLabelText(/막힘/))[0]);
+    const checked = screen.getByLabelText(/얼굴이 보이지 않는 것을 확인했습니다/) as HTMLInputElement;
+    fireEvent.click(checked);
+    expect(checked.checked).toBe(true);
+    fireEvent.click(screen.getByText('얼굴 직접 가리기'));
+    const area = screen.getByTestId('face-draw-e1');
+    area.setPointerCapture = () => {};
+    area.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 360 }) as DOMRect;
+    const drag = (from: number[], to: number[]) => {
+      fireEvent(area, new MouseEvent('pointerdown', { bubbles: true, clientX: from[0], clientY: from[1] }));
+      fireEvent(area, new MouseEvent('pointerup', { bubbles: true, clientX: to[0], clientY: to[1] }));
+    };
+    drag([10, 10], [10, 10]); // 그냥 누른 것
+    expect(checked.checked).toBe(true);
+    drag([100, 80], [50, 20]); // 거꾸로 끌어도 된다
+    expect(checked.checked).toBe(false);
+    await waitFor(() => expect(calls.at(-1)!.path).toBe('/events/e1/blurred-photo?box=100,40,200,160'));
+    fireEvent.click(checked);
+    fireEvent.click(screen.getByText(/결재 상신/));
+    await waitFor(() => expect(sent().length).toBe(1));
+    expect(sent()[0].body).toMatchObject({ photo_event_ids: ['e1'], faces_checked: true, photo_boxes: { e1: [[100, 40, 200, 160]] } });
   });
 
   it('조치 사진은 내용과 함께 올린다', async () => {
