@@ -8,7 +8,7 @@
 
 어기면 되돌리기 어려운 것들이다.
 
-1. **Git에 올리지 않는다:** 비밀번호와 키, `.env`, 원본 사진과 라벨, 모델 파일(`.pt`, `.onnx`), 실제 개인정보. **[기존]**
+1. **Git에 올리지 않는다:** 비밀번호와 키, `.env`, 원본 사진과 라벨, 모델 파일(`.pt`, `.onnx`), 실제 개인정보. 얼굴 찾기 모델(YuNet, 230KB, MIT) 하나만 예외로 넣는다. **[기존]**
 2. **키를 채팅이나 화면 공유에 붙여 넣지 않는다.** 서버의 `.env.prod`에 직접 적는다. 올렸다면 지우는 것으로 끝내지 말고 **그 키를 바로 폐기하고 새로 만든다.** **[cheol]**
 3. **AI-Hub 사진을 Kaggle 등 외부에 올리지 않는다.** 직접 찍은 평가 사진도 외부 GPU로 보내지 않는다. **[기존]**
 4. **평가 사진(Q40)으로 학습하거나 설정을 맞추지 않는다.** 맞췄다면 새 사진으로 다시 잰다. **[기존][cheol]**
@@ -33,7 +33,7 @@
 - 여럿이 쓰는 브랜치에는 강제 푸시(`--force`)를 하지 않는다.
 - AI 도구가 만드는 브랜치는 `claude/...`, `codex/...`처럼 도구 이름으로 시작한다. **[기존]**
 
-> **지금 상태 (2026-12-24):** `main`과 작업 브랜치만 쓴다. 작업 브랜치에서 `main`으로 PR을 올린다. `main`, `release`, `development`에는 두 명의 승인과 CI 3개가 필요하도록 [규칙](../.github/rulesets/two-reviews.json)을 켜 두었다. **`release`와 `development`는 현장에 처음 설치할 때 만든다(임시).** 세 명이 일하는 지금 만들면 PR마다 두 명의 승인을 세 번 받아야 한다. 검토하는 두 사람이 승인하면 확정한다([이슈 52](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/52)).
+> **지금 상태 (2026-12-24):** `main`과 작업 브랜치만 쓴다. 작업 브랜치에서 `main`으로 PR을 올린다. `main`, `release`, `development`에는 두 명의 승인과 CI 3개가 필요하도록 [규칙](../.github/rulesets/two-reviews.json)을 켜 두었다. **`release`와 `development`는 현장에 처음 설치할 때 만든다.** 세 명이 일하는 지금 만들면 PR마다 두 명의 승인을 세 번 받아야 한다. 2026-12-24에 정했다([이슈 52](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/52)).
 
 ## 3. 커밋
 
@@ -139,6 +139,7 @@ cd frontend && npx tsc --noEmit && npm test && npm run build
 
 - 시스템은 **본 것만** 말한다. 법을 어겼다거나 누구의 책임이라고 쓰지 않는다. **[기존]**
 - 물건 이름은 6개로 고정한다: `cardboard_box`, `wood_crate`, `fire_extinguisher`, `jerrycan`, `hand_cart`, `person`. 바꾸려면 학습 자료와 모델도 함께 바꿔야 한다. **[기존]**
+- **말통에는 제리캔이 들어간다. 드럼통은 다른 물건이다. 나무 팔레트는 나무상자가 아니다.** 드럼통과 팔레트는 찾지 않으며, 다른 물건의 이름으로 바꿔 세지 않는다. **[2026-12-24 결정]**
 
 ## 7. 시험과 측정
 
@@ -152,7 +153,7 @@ cd frontend && npx tsc --noEmit && npm test && npm run build
 - 사진은 `data/raw/`, `data/processed/`, `data/q40/`에, 모델은 `models/`, 학습 결과는 `runs/`에 둔다. 이 폴더들은 Git에서 빠져 있다. `data/` 아래에 다른 폴더를 만들면 `.gitignore`에 먼저 더한다. **[기존]**
 - 학습과 검증은 **장소나 촬영분 단위로** 나눈다. 같은 촬영분이 양쪽에 있으면 점수가 부풀려진다. `scripts/dataset/clip_split.py`로 나눈다. **[제안]**
 - 새 모델을 쓰려면 `backend/app/model_cards.json`에 파일 이름, SHA-256, 물건별 학습 개수를 적는다. **[제안]**
-- 모델은 팀 드라이브로 주고받고, 받은 뒤 SHA-256을 확인한다. **[기존]**
+- 학습한 모델은 비공개 저장소 [`A7-1-models`](https://github.com/Codyssey-three-channel/A7-1-models)로 주고받고, 받은 뒤 SHA-256을 확인한다. **[기존]**
 - 자료마다 출처와 이용 조건을 적는다. **[기존]**
 
 ## 9. 문서
@@ -176,7 +177,7 @@ cd frontend && npx tsc --noEmit && npm test && npm run build
 
 | # | 질문 | 임시안 |
 |---|---|---|
-| 1 | `development`, `release` 브랜치를 만들까 | 현장에 처음 설치할 때 만든다. 그때까지는 `main`과 작업 브랜치만 쓴다 ([2절](#2-브랜치)) |
+| 1 | `development`, `release` 브랜치를 만들까 | **정함(2026-12-24):** 현장에 처음 설치할 때 만든다. 그때까지는 `main`과 작업 브랜치만 쓴다 ([2절](#2-브랜치)) |
 | 2 | ~~검토 승인을 1명으로 할까~~ | **정함(2026-12-24):** 올린 사람을 뺀 두 명 |
 | 3 | 커밋 설명을 한국어로 통일할까 | 한국어 |
 | 4 | GitHub에서 브랜치 보호를 켤까 | **정함(2026-12-24):** 켠다. [4절](#4-pr과-검토)의 규칙 파일을 쓴다 |

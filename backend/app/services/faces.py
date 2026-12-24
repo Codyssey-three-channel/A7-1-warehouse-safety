@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import math
 import threading
 from functools import lru_cache
 from pathlib import Path
@@ -19,6 +20,17 @@ PERSON_SCORE = 0.8  # 사람이 있다고 거절할 때. 헛것으로 사진을 
 SIZES = (640, 1280)  # 긴 변의 길이. 작은 얼굴과 큰 얼굴을 모두 찾으려고 두 번 본다
 MARGIN = 0.2  # 얼굴 네모를 사방으로 넓히는 비율
 _LOCK = threading.Lock()
+
+
+MAX_BOXES = 20  # 담당자가 사진 한 장에 직접 그릴 수 있는 네모 수
+
+
+def check_boxes(boxes: list[list[float]]) -> list[list[float]]:
+    """담당자가 그린 네모 [x1, y1, x2, y2](픽셀)인지 본다. 잘못된 값을 조용히 넘기면 얼굴이 안 가려진 채 나간다."""
+    for b in boxes:
+        if len(b) != 4 or not all(math.isfinite(v) and v >= 0 for v in b) or b[2] - b[0] < 1 or b[3] - b[1] < 1:
+            raise ValueError("가릴 네모가 올바르지 않습니다.")
+    return boxes
 
 
 class FaceModelMissing(Exception):

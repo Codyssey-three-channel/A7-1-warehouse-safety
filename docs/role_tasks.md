@@ -31,7 +31,7 @@
 
 | 명세 | 할 일 | 상태 | 끝난 기준 |
 |---|---|---|---|
-| **A11** 학습 자료 | 평가 사진 촬영. 말통과 소화기 학습 사진 모으기. 나무상자를 점검 대상으로 둘지 결정 | 자료 필요 | 말통이 "점검 불가"가 아니라 개수로 나온다 |
+| **A11** 학습 자료 | 평가 사진 촬영. 말통, 소화기, 나무상자 학습 사진 모으기 | 자료 필요 | 말통과 나무상자가 "점검 불가"가 아니라 개수로 나온다 |
 | **A14** 카메라 입력 | 실제 NVR 연결, 끊겼다가 다시 이어지는지 확인 | 확인 필요 | 실제 카메라 사진이 30초마다 들어오고, 선을 뽑았다 꽂아도 이어진다 |
 | **A7** 알림 채널 | 실제 메일 서버와 메신저로 보내 보기. 이 PC 안의 시험 서버로는 확인했다. `scripts/ops/check_notify.py`로 한 번 보낸다 | 확인 필요 | 구역 담당자가 메일을 받고, 메신저 방에 글자만 온다 |
 | **B2** 얼굴 가리기 | 공개 사진 400장으로 재고 고쳤다([결과](face_blur_check.md)). 현장 사진으로 만든 보고서 PDF를 사람이 보는 일이 남았다 | 확인 필요 | 사람이 있는 사진 여러 장에서 보이는 얼굴이 없다 |
@@ -108,7 +108,7 @@
 | 넘겨주는 것 | 누가 → 누구에게 | 약속한 형식 |
 |---|---|---|
 | 평가 사진 | giyeop → cho → cheol | [촬영 가이드](q40_test_capture_guide.md)의 정답표 |
-| 학습한 모델 | giyeop → cheol | 모델 파일은 팀 드라이브, 해시와 학습 개수는 `backend/app/model_cards.json` |
+| 학습한 모델 | giyeop → cheol | 모델 파일은 비공개 저장소 [`A7-1-models`](https://github.com/Codyssey-three-channel/A7-1-models), 해시와 학습 개수는 `backend/app/model_cards.json` |
 | 구역 판정 결과 | cheol → cho | `backend/app/services/zone_inspector.py`의 `ZoneResult`. 바꿀 때는 먼저 알린다 |
 | 알릴 이벤트 | cho → cheol, giyeop | `backend/app/services/alert_confirm.py`가 횟수를 채운 것만 이벤트가 된다 |
 

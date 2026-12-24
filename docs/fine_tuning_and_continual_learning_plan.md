@@ -31,7 +31,7 @@
 |---:|---|---|---:|---|
 | `0` | `person` | 사전학습 활용 + 도메인 보정 | — | AI-Hub `510` (`WO-01`/`WO-02`) |
 | `1` | `cardboard_box` | 파인튜닝 | — | AI-Hub `510` (`SO-03`) + 현장 `train` 보강 |
-| `2` | `wood_crate` | 파인튜닝 | — | AI-Hub `510` / Roboflow `wood pallet` 검색군(CC BY 4.0) |
+| `2` | `wood_crate` | 파인튜닝 | — | AI-Hub `510` / Roboflow `wooden crate` 검색군(CC BY 4.0. 팔레트는 다른 물건이라 쓰지 않는다) |
 | `3` | `fire_extinguisher` | 파인튜닝 (소형 객체 주의) | **`2`** | AI-Hub `510` (`SO-12`, `UC-18` 빈 라벨) + Roboflow `z5atr`(3,262장) + `projet-3a` v3(580장) |
 | `4` | `jerrycan` | **집중 보강** (공개셋 희소) | **`3`** | Roboflow `jerrycans` v2(원본 36/증강 86장) + **합성(`train` 전용)** + 현장 `train` 촬영 + `SO-22` 수동 선별 |
 | `5` | `hand_cart` | **집중 보강** (공개셋 희소) | — | AI-Hub `510` 대차/파렛트트럭 + Roboflow `cart-detection`(102장) + 현장 `train` 촬영 |

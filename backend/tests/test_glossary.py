@@ -189,3 +189,29 @@ def test_same_object_by_another_name(api, db):  # noqa: F811
     api.plan = {**api.plan, "filters": {"object_class": "%"}, "unknown_terms": []}
     assert not api.ask("알림").json()["valid"]
     assert ["대차", "끌차"] == next(n for n in api.client.get(URL, headers=_headers(api)).json()["builtin"] if n[0] == "대차")[:2]
+
+
+@pytest.mark.parametrize(
+    ("question", "cls", "said"),
+    [("파레트 알림 보여줘", "wood_crate", "파레트"), ("나무 팔레트 알림", "wood_crate", "팔레트"), ("파렛트 알림", "hand_cart", "파렛트"), ("드럼통 알림", "jerrycan", "드럼통")],
+)
+def test_similar_but_different_object_is_not_queried_as_the_other(api, question, cls, said):  # noqa: F811
+    api.plan = {**api.plan, "filters": {"object_class": cls}}
+    r = api.ask(question).json()
+    assert not r["valid"] and r["rows"] == [] and r["unknown_terms"] == [said]
+
+
+@pytest.mark.parametrize(
+    ("question", "cls"),
+    [("팔레트 위 나무 상자 알림", "wood_crate"), ("핸드 파렛트 알림", "hand_cart"), ("핸드 팔레트 알림", "hand_cart"), ("제리캔 알림", "jerrycan"), ("드럼통 옆 말통 알림", "jerrycan")],
+)
+def test_the_right_object_is_still_queried(api, question, cls):  # noqa: F811
+    api.plan = {**api.plan, "filters": {"object_class": cls}}
+    r = api.ask(question).json()
+    assert r["valid"] and r["applied_plan"]["filters"] == {"object_class": cls}
+
+
+def test_site_can_explain_the_similar_word(api):  # noqa: F811
+    _add(api, "드럼통", "우리 현장에서 말통을 부르는 말")
+    api.plan = {**api.plan, "filters": {"object_class": "jerrycan"}}
+    assert api.ask("드럼통 알림").json()["valid"]

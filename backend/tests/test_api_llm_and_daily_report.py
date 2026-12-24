@@ -165,3 +165,21 @@ def test_daily_official_report_goes_to_approval(demo_client):
     headers = get_demo_user_headers(demo_client, "manager@local")
     r = demo_client.post("/api/v1/reports/submit-official", headers=headers, json={"granularity": "DAILY"})
     assert r.status_code == 200 and r.json()["approval_request_id"]
+
+
+def test_local_llm_also_gets_aliases_so_the_zone_filter_matches(api, db, monkeypatch):  # noqa: F811
+    """밖으로 나가지 않아도 별칭이 필요하다. 이름을 그대로 주면 모델이 이름을 적고, 이름은 zone_id와 같지 않아 결과가 빈다."""
+    monkeypatch.setenv("LLM_BACKEND", "ollama")
+    cfg_mod.get_settings.cache_clear()
+    sent = []
+
+    def post(_url, payload):
+        sent.append(json.loads(payload)["prompt"])
+        return {"response": json.dumps({**api.plan, "filters": {"zone_id": "구역1"}})}
+
+    adapters.set_llm_adapter(LocalLLMAdapter(http_post_json=post))
+    zone = db.scalar(select(Zone).order_by(Zone.id))
+    r = api.ask(f"{zone.name} 알림 보여줘").json()
+    assert sent[0].endswith("User: 구역1 알림 보여줘")
+    assert r["valid"] and r["applied_plan"]["filters"] == {"zone_id": zone.id}
+    assert r["egress_bytes"] == 0

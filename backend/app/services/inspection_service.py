@@ -122,8 +122,11 @@ def _apply_person_face_blur(image_bytes: bytes, detections: list[DetectionResult
     return out.getvalue(), True
 
 
-def blurred_event_photo(db: Session, event: Event) -> bytes:
-    """알림 때 찍은 사진에서 사람의 얼굴 부분을 가린 사본. 밖으로 나가는 보고서에 쓴다 (B2). 원본은 바꾸지 않는다."""
+def blurred_event_photo(db: Session, event: Event, boxes: list[list[float]] | None = None) -> bytes:
+    """알림 때 찍은 사진에서 사람의 얼굴 부분을 가린 사본. 밖으로 나가는 보고서에 쓴다 (B2). 원본은 바꾸지 않는다.
+
+    boxes는 자동으로 못 가린 얼굴을 담당자가 화면에서 직접 그린 네모(픽셀 x1, y1, x2, y2)다.
+    """
     detector = get_detector_adapter()
     known = known_classes(detector)
     if known is not None and "person" not in known:
@@ -138,8 +141,16 @@ def blurred_event_photo(db: Session, event: Event) -> bytes:
         faces = find_faces(data, BLUR_SCORE)
     except FaceModelMissing as exc:
         raise PhotoUnavailable(str(exc)) from exc
-    blurred, _ = _apply_person_face_blur(data, detector.detect(data, 0.10), faces)
-    return blurred
+    # 가릴 것이 없어도 PNG로 다시 저장한다. 원본의 촬영 정보(위치 등)가 나가지 않고, 화면에서 그린 네모와 방향도 맞는다
+    blurred, applied = _apply_person_face_blur(data, detector.detect(data, 0.10), faces + (boxes or []))
+    if applied:
+        return blurred
+    try:
+        out = io.BytesIO()
+        Image.open(io.BytesIO(data)).convert("RGB").save(out, format="PNG")
+    except Exception as exc:
+        raise PhotoUnavailable("알림 사진을 열 수 없습니다.") from exc
+    return out.getvalue()
 
 
 class PhotoUnavailable(Exception):
