@@ -1,8 +1,8 @@
 # Qwen3.5 4B, 9B 파인튜닝 계획
 
-**상태: 준비됨.** 자료와 도구를 만들었고 **4B와 9B는 아직 학습하지 않았다.** GPU가 있어야 한다. 어디까지 했는지는 [9절](#9-진행-기록)에 있다. 2026-12-24에 적었다.
+**상태: 준비됨.** 자료와 도구를 만들었고 **4B와 9B는 아직 학습하지 않았다.** GPU가 있어야 한다. 윈도우 PC에서 하는 차례는 [윈도우 안내](qwen_windows_guide.md)에 있다. 어디까지 했는지는 [9절](#9-진행-기록)에 있다. 2026-12-24에 적었다.
 
-질문 조회(명세 C1)를 로컬 LLM으로도 쓸 만하게 만드는 것이 목적이다. 화면과 조회 방식은 바꾸지 않는다. 처음 계획은 GPT가 쓴 질문으로 가르치는 것이었지만, 써도 되는지 답을 받지 못해 1차 자료는 GPT 없이 만들었다([3절](#3-학습-자료-만들기)).
+질문 조회(명세 C1)를 로컬 LLM으로도 쓸 만하게 만드는 것이 목적이다. 화면과 조회 방식은 바꾸지 않는다. 학습 자료는 프로그램이 만든 질문 3,000개와 GPT가 말투를 바꿔 쓴 516개다([3절](#3-학습-자료-만들기)).
 
 ## 1. 지금 점수와 목표
 
@@ -25,30 +25,39 @@
 | 2 | 어디서 학습하는가 | 지금 학습 PC(RTX 4060 8GB)에서는 9B를 학습할 수 없다(4절) | 24GB 이상 GPU. 없으면 같은 자료로 4B를 먼저 |
 | 3 | COPA 사용량 | 약 4,500번을 보낸다. `gpt-5.4-mini`의 가중치는 0.5다 | 100번만 먼저 보내 실제 차감량을 본다 |
 
+**2026-12-24에 저장소 소유자가 COPA의 GPT를 쓰라고 정해 자료 v2에 넣었다. 1번의 글로 된 답은 아직 없다.** "안 된다"는 답이 오면 `build_llm_dataset.py --no-gpt`로 GPT 질문을 빼고 다시 학습한다. 그때까지 이 자료로 학습한 모델은 팀 밖에 나눠 주지 않는다.
+
 1번에서 "안 된다"는 답이 오면 ③과 ④를 사람이나 출력 사용을 허용하는 공개 모델로 바꾼다. 정답은 어차피 프로그램이 만들어서 나머지 계획은 그대로다.
 
 약관을 볼 곳: [OpenAI Services Agreement](https://cdn.openai.com/osa/openai-services-agreement.pdf)의 "Permitted Exception". 이 문서는 검색 결과의 요약만 보고 적었으니 원문을 직접 확인한다. COPA의 약관은 확인하지 못했다.
 
 ## 3. 학습 자료 만들기
 
-**1차 자료(v1)는 GPT를 부르지 않고 만들었다.** 2절의 1번이 정해지지 않아서 ③은 프로그램이 낱말과 문장 틀로 질문을 조립하고, ④는 뺐다. 정답을 먼저 정하고 그 정답의 낱말로 질문을 만들기 때문에 둘이 어긋나지 않는다. 대신 **말투가 단조롭다.** 허락을 받으면 아래 처음 계획대로 GPT가 쓴 질문을 더한다.
+**지금 자료(v2)는 두 가지를 합친 것이다.** 정답을 먼저 정하고 프로그램이 그 정답의 낱말로 질문을 조립한다. 여기에 GPT가 말투를 바꿔 쓴 질문을 더한다. 프로그램만 쓰면 말투가 단조롭기 때문이다.
 
 ```bash
-PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py --out data/processed/llm_qwen_v1
+PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py --out data/processed/llm_qwen_v2
 ```
 
-| v1 | 개수 | SHA-256 |
-|---|---:|---|
-| `train.jsonl` | 2,688 | `621a584ee7eb5bc2e729c7719855fcf8eb2ea0bae078bebac15c7844aee7d851` |
-| `val.jsonl` (학습 중 확인) | 312 | `0f6f02f983168611ed535c1edbe050c0ef871a3ce525ce9cc2e61ec27e6fcb5a` |
+| v2 | 개수 | 그중 GPT | SHA-256 |
+|---|---:|---:|---|
+| `train.jsonl` | 3,135 | 448 | `66598beb746a9c4251a0f035f4ee7da70123642361ccfa0d9b9f0e33c677ba65` |
+| `val.jsonl` (학습 중 확인) | 381 | 68 | `15378f2a8e98a1eae0639c004b55e2595ea490a9b895955c50eb86d9fe8ee54d` |
+
+GPT 질문은 `scripts/training/qwen/gpt_questions.jsonl`에 있어 학습하는 PC에는 키가 필요 없다. 더 늘리려면 `gpt_questions.py`를 다시 돌린다.
+
+- 프로그램의 질문 400개를 800개로 다시 쓰게 했고 **516개를 남겼다.** GPT에게 다시 물어 답이 정답과 다른 192개, 고치지 않고 그대로 돌려준 69개, 거절할 부탁을 "하지 마"로 뒤집은 19개 따위를 버렸다. 버린 것은 `data/processed/gpt_dropped.tsv`에 남는다. 그 가운데 GPT가 틀린 것도 많아 사람이 살릴 수 있다.
+- 개수를 말하지 않은 질문은 GPT가 적은 개수를 견주지 않았다. GPT는 그럴 때 100으로 적는 일이 많았다.
+- GPT에는 지어낸 질문만 보냈다.
 
 - 같은 명령이면 같은 파일이 나온다. 지시문(`adapters.py`)을 고치면 자료도 달라지니 다시 만들고 다시 학습한다.
 - 답의 뜻이 같은 질문은 학습과 확인 중 한쪽에만 넣었다. 양쪽에 있으면 확인 점수가 부풀려진다.
 - 평가 문항과 닮은 질문 15개를 버렸다. 새 질문 100개를 `scripts/bench/llm_human_v1.jsonl`로 두면 그것도 함께 거른다. **그 파일이 생기면 자료를 다시 만든다.**
 - 질문의 낱말은 AI가 평가 문항 120개를 본 뒤에 골랐다. 문장은 걸렀어도 점수가 후할 수 있으니, 마지막 결정은 새로 쓴 100개로 한다.
+- GPT가 풀지 못한 질문은 빠졌으니, 남은 GPT 질문은 GPT에게 쉬운 쪽으로 치우쳐 있다.
 - `review.tsv`에 사람이 볼 200개가 종류별로 40개씩 들어 있다. 아직 아무도 보지 않았다.
 
-아래는 GPT를 쓰는 처음 계획이다.
+아래는 처음 계획이다. 3,000개를 모두 GPT가 쓰는 대신 일부만 쓰게 했다.
 
 **정답을 먼저 만들고, GPT에는 그 정답에 맞는 질문을 쓰게 한다.** GPT에게 질문의 답을 맡기면 GPT의 실수(조회 50개 중 5개)까지 배운다.
 
@@ -89,64 +98,42 @@ flowchart LR
 | 항목 | 값 | 이유 |
 |---|---|---|
 | 바탕 | `Qwen/Qwen3.5-9B` (Apache 2.0) | 지금 재 본 로컬 모델 중 조회를 가장 많이 맞혔다 |
-| 방식 | LoRA, 16비트(bf16) | Unsloth 문서가 **Qwen3.5는 4비트 학습(QLoRA)을 권하지 않는다.** 줄였을 때의 차이가 보통보다 크다고 한다 |
-| GPU | 24GB 이상 | 어림이다. 16비트면 모델만 약 18GB다(90억 × 2바이트) |
-| 시작값 | rank 16, 학습률 0.0002, 3회 반복, 길이 2,048 | 흔히 쓰는 값이다. v1은 가장 긴 것이 1,726토큰이라 잘리지 않는다. 넘으면 학습이 멈춘다 |
+| 방식 | LoRA. 메모리가 되면 16비트(bf16), 8GB GPU의 4B는 8비트 | Unsloth 문서가 **Qwen3.5는 4비트 학습(QLoRA)을 권하지 않는다.** 줄였을 때의 차이가 보통보다 크다고 한다 |
+| GPU | 9B는 16비트 24GB, 8비트 16GB 이상. 4B는 16비트 12GB, 8비트 8GB 이상 | 어림이다. 16비트면 모델만 9B는 약 18GB, 4B는 8GB가 넘는다. `try`로 실제 값을 잰다 |
+| 시작값 | rank 16, 학습률 0.0002, 3회 반복, 길이 2,048 | 흔히 쓰는 값이다. 넘으면 학습이 멈춘다 |
 | 생각하기 | 끔 | 화면에서도 끄고 쓴다 |
 | 배우는 부분 | 답(JSON)만 | 지시문까지 외우게 하지 않는다 |
 
-1. **시험 삼아 100단계만 돌린다.** 메모리와 한 단계 시간을 재서 전체 시간을 정한다. 지금은 걸리는 시간을 알 수 없다.
-2. 한 번 반복할 때마다 저장하고, 확인용 300개의 점수가 가장 좋은 것을 고른다. 평가 문항으로 고르지 않는다.
+1. **시험 삼아 30단계만 돌린다.** 메모리와 한 단계 시간을 재서 전체 시간을 정한다. 지금은 걸리는 시간을 알 수 없다.
+2. 한 번 반복할 때마다 저장하고, 확인용 381개의 점수가 가장 좋은 것을 고른다. 평가 문항으로 고르지 않는다.
 3. 9B를 돌릴 GPU가 없으면 같은 자료로 **Qwen3.5-4B**를 학습한다. 지금 4B는 조회 36, 거절 50, 새 질문 14로 9B와 차이가 크지 않다.
 
 Kaggle의 GPU 한 장(16GB)에도 9B는 16비트로 들어가지 않는다. T4 두 장(합쳐 32GB)이면 나눠 올릴 수 있고 도구도 그렇게 되어 있지만 해 보지 않았다. 4B도 확인하지 못했다. 이 자료는 모두 지어낸 것이라 Kaggle에 올려도 된다([학습 안내 1절](kaggle_training_guide.md#1-ai-hub-사진은-kaggle에-올리지-않는다)의 금지는 사진 이야기다).
 
-**학습하는 PC에서 할 일.** `Qwen/Qwen3.5-4B`를 `Qwen/Qwen3.5-9B`로 바꾸면 9B다. 받는 양은 4B 9.3GB, 9B 19.3GB다.
+**학습하는 PC에서 할 일.** 차례와 막힐 때 볼 것은 [윈도우 안내](qwen_windows_guide.md)에 있다. 9B는 `--size 9b`를 붙인다.
 
-```bash
-pip install -r scripts/training/qwen/requirements.txt
+```powershell
+.\scripts\training\qwen\windows\qwen.cmd setup
 ```
 
-```bash
-hf download Qwen/Qwen3.5-4B --revision 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a --local-dir models/Qwen3.5-4B
-```
-
-9B의 `--revision`은 `c202236235762e1c871ad0ccb60c8ee5ba337b9a`다. 먼저 100단계로 메모리(`peak_gb`)와 한 단계 시간(`sec_per_step`)을 본다. 값은 `train_log.json`에 남는다.
-
-```bash
-python scripts/training/qwen/train_qwen_lora.py --model models/Qwen3.5-4B --data data/processed/llm_qwen_v1 --out runs/qwen4b_try --max-steps 100
-```
-
-전체는 1,008단계다(336단계 × 3회). 멈추면 같은 명령으로 이어서 한다. 시간이 정해진 GPU에서는 `--max-hours 11`을 붙인다.
-
-```bash
-python scripts/training/qwen/train_qwen_lora.py --model models/Qwen3.5-4B --data data/processed/llm_qwen_v1 --out runs/qwen4b_v1
-```
+그다음 `setup` 자리에 `check`, `prepare`, `base`, `try`, `train`, `export`, `eval`을 차례로 넣는다. 전체는 1,176단계(392단계 × 3회)이고, 멈추면 같은 명령으로 이어서 한다. 리눅스에서는 `python scripts/training/qwen/run_qwen.py <단계>`로 한다.
 
 Qwen3.5는 층의 4분의 3이 선형 어텐션이다. 빠른 계산 패키지(`flash-linear-attention`)가 없으면 느린 기본 계산으로 돈다. 한 단계가 지나치게 느리면 이것부터 본다.
 
 ## 5. 화면에 붙이기
 
+`export` 단계가 아래 1~3을 한 번에 한다.
+
 1. 배운 것을 바탕 모델에 합친다.
-2. GGUF `Q4_K_M`으로 줄인다. 지금 9B를 이 크기로 돌릴 때 메모리를 약 5.7GB 썼다. 1번과 2번을 명령 하나로 한다. [llama.cpp](https://github.com/ggml-org/llama.cpp)의 `llama-quantize`를 먼저 빌드한다.
-3. Ollama에 `a7-qwen3.5-4b:v1`(또는 `a7-qwen3.5-9b:v1`)로 등록하고 `.env`의 `OLLAMA_MODEL`을 바꾼다.
+2. GGUF `Q4_K_M`으로 줄인다. 지금 9B를 이 크기로 돌릴 때 메모리를 약 5.7GB 썼다.
+3. Ollama에 `a7-qwen3.5-4b:v1`(또는 `a7-qwen3.5-9b:v1`)로 등록한다. 화면에서 쓰려면 `.env`의 `OLLAMA_MODEL`을 바꾼다.
 4. **줄인 파일로 점수를 다시 잰다.** 줄이면서 나빠질 수 있다.
-
-```bash
-python scripts/training/qwen/export_qwen_gguf.py --base models/Qwen3.5-4B --adapter runs/qwen4b_v1/best --llama-cpp ../llama.cpp --out models/a7-qwen3.5-4b-v1
-```
-
-```bash
-cd models/a7-qwen3.5-4b-v1 && ollama create a7-qwen3.5-4b:v1 -f Modelfile
-```
 
 `Modelfile`에는 학습할 때와 똑같은 대화 형식이 들어 있다. Ollama에 있는 다른 Qwen3.5의 형식으로 바꾸지 않는다.
 
 Qwen3.5의 GGUF를 Ollama에서 열지 못했다는 보고가 있다. 학습하기 전에 **바탕 모델을 합치고, 줄이고, 여는 것까지 먼저 해 본다.**
 
-```bash
-PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode service --report-out runs/llm_finetuned.json
-```
+이것이 `base` 단계다. 점수는 `eval` 단계가 재고 6절의 기준으로 결론까지 적는다([재는 방법](qwen_windows_guide.md#5-평가)).
 
 ## 6. 쓸지 정하는 기준
 
@@ -187,10 +174,10 @@ PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode servic
 
 | 7절의 할 일 | 상태 |
 |---|---|
-| 1. GPT 출력을 써도 되는지 묻기 | 답을 기다린다. v1은 GPT를 부르지 않았다 |
+| 1. GPT 출력을 써도 되는지 묻기 | **글로 된 답이 아직 없다.** 저장소 소유자가 COPA의 GPT를 쓰라고 정해 v2에 넣었다 |
 | 2. 바탕 모델을 합치고 줄여 Ollama에서 열기 | 0.8B를 GGUF `Q4_K_M`으로 바꾸는 것까지 됐다. 4B는 재는 중이고, Ollama에서는 아직 열어 보지 않았다 |
-| 3. 평가용 새 질문 100개 | **사람이 써야 한다.** 원래 자료보다 먼저 할 일인데 v1을 먼저 만들었다. 쓰는 사람은 학습 자료를 보지 않는다 |
-| 4, 5. 자료 만들기 | 3,000개를 만들었다. 사람이 200개를 보는 일이 남았다 |
+| 3. 평가용 새 질문 100개 | **사람이 써야 한다.** 원래 자료보다 먼저 할 일인데 자료를 먼저 만들었다. 다 쓰면 자료를 다시 만든다. 쓰는 사람은 학습 자료를 보지 않는다 |
+| 4, 5. 자료 만들기 | 3,516개를 만들었다. COPA의 `gpt-5.4-mini`를 약 800번 불렀고 6.7MB를 보냈다. 차감량은 보지 못했다. 사람이 200개를 보는 일이 남았다 |
 | 6. 학습 | **4B와 9B는 하지 않았다.** GPU가 필요하다 |
 | 7. 점수 재고 정하기 | 6번 뒤에 한다 |
 

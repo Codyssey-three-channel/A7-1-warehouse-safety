@@ -5,7 +5,7 @@
   cd models/a7-qwen3.5-4b-v1 && ollama create a7-qwen3.5-4b:v1 -f Modelfile
 
 --adapter를 빼면 바탕 모델을 그대로 바꾼다. 학습하기 전에 이 길이 열리는지 볼 때 쓴다.
-가중치 파일을 하나씩 읽어 합치므로 9B도 메모리 16GB로 된다. --llama-cpp에는 llama-quantize가 빌드돼 있어야 한다.
+가중치 파일을 하나씩 읽어 합치므로 9B도 메모리 16GB로 된다. --llama-cpp에는 llama-quantize가 있어야 한다(빌드하거나, 윈도우 배포본을 bin/에 푼다).
 """
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--quant", default="Q4_K_M")
     ap.add_argument("--keep", action="store_true", help="합친 원본과 줄이기 전 GGUF를 지우지 않는다")
     a = ap.parse_args(argv)
-    quantize = next((p for p in (a.llama_cpp / "build/bin/llama-quantize", a.llama_cpp / "build/bin/Release/llama-quantize.exe", a.llama_cpp / "llama-quantize") if p.exists()), None)
+    quantize = next((p for p in (a.llama_cpp / "build/bin/llama-quantize", a.llama_cpp / "build/bin/Release/llama-quantize.exe", a.llama_cpp / "llama-quantize", a.llama_cpp / "bin/llama-quantize.exe") if p.exists()), None)
     if quantize is None:
         raise SystemExit("llama-quantize가 없다. llama.cpp를 먼저 빌드한다")
     a.out.mkdir(parents=True, exist_ok=True)

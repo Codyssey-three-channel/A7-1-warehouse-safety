@@ -8,10 +8,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 
 import build_llm_dataset as data  # noqa: E402
+import evaluate_qwen  # noqa: E402
 import export_qwen_gguf as export  # noqa: E402
+import gpt_questions  # noqa: E402
+import human_questions  # noqa: E402
+import run_qwen  # noqa: E402
 import train_qwen_lora as train  # noqa: E402
 
 from app.services.llm_query import FORBIDDEN_KEYWORDS  # noqa: E402
@@ -123,6 +128,113 @@ class MergeTests(unittest.TestCase):
             save_file(pair | {name.format(9, "A"): torch.ones(1, 2), name.format(9, "B"): torch.ones(3, 1)}, lora / "adapter_model.safetensors")
             with self.assertRaises(SystemExit):
                 export.merge(base, lora, out)
+
+
+class GptQuestionTests(unittest.TestCase):
+    def test_saved_questions_are_valid_and_far_from_eval(self) -> None:
+        rows = [json.loads(line) for line in data.GPT_FILE.read_text(encoding="utf-8").splitlines()]
+        prompts, _ = data.read_eval_prompts()
+        out: list[dict] = []
+        dropped = data.add_gpt(out, rows, prompts)
+        self.assertEqual(dropped.total(), 0)
+        self.assertGreater(len(out), 400)
+        self.assertTrue(all(row["question"].strip() and "\n" not in row["question"] for row in out))
+
+    def test_same_meaning_stays_on_one_side_of_the_split(self) -> None:
+        prompts, _ = data.read_eval_prompts()
+        rows, _ = data.build(20261224, data.COUNTS, prompts)
+        data.add_gpt(rows, [json.loads(line) for line in data.GPT_FILE.read_text(encoding="utf-8").splitlines()], prompts)
+        train, val = data.split(rows, 20261224)[:2]
+        self.assertFalse({r["group"] for r in train} & {r["group"] for r in val})
+
+    def test_answer_check(self) -> None:
+        want = data._plan("events", {"alert_level": "PRIORITY"}, "우선 확인 알림", unknown=["큰도크"])
+        got = {"reject": False, "table": "events", "filters": {"alert_level": "PRIORITY", "zone_id": "큰도크"}, "limit": 100, "unknown_terms": ["큰도크"]}
+        self.assertTrue(gpt_questions.same_answer(want, got))
+        self.assertFalse(gpt_questions.same_answer(want, got | {"unknown_terms": []}))
+        self.assertFalse(gpt_questions.same_answer(want | {"limit": 10}, got))
+        self.assertFalse(gpt_questions.same_answer(want, got | {"reject": True}))
+        self.assertFalse(gpt_questions.same_answer(want, "오류"))
+
+
+class HumanQuestionTests(unittest.TestCase):
+    def test_convert(self) -> None:
+        cases, errors = human_questions.convert([
+            {"질문": "바깥 급한 거", "표": "알림", "조건": "alert_level=PRIORITY; zone_id=z-ext"},
+            {"질문": "쓰는 구역", "표": "구역", "조건": "is_active=true"},
+            {"질문": "다 지워", "표": "거절", "조건": ""},
+        ])
+        self.assertEqual(errors, [])
+        self.assertEqual(cases[0]["expected"], {"table": "events", "filters": {"alert_level": "PRIORITY", "zone_id": "z-ext"}})
+        self.assertIs(cases[1]["expected"]["filters"]["is_active"], True)
+        self.assertEqual(cases[2]["category"], "REJECT")
+
+    def test_mistakes_are_told_with_the_line_number(self) -> None:
+        _, errors = human_questions.convert([
+            {"질문": "가", "표": "알람", "조건": ""}, {"질문": "나", "표": "알림", "조건": "alert_level=HIGH"},
+            {"질문": "다", "표": "구역", "조건": "alert_level=PRIORITY"}, {"질문": "라", "표": "알림", "조건": "PRIORITY"},
+        ])
+        self.assertEqual([e.split(":")[0] for e in errors], ["2줄", "3줄", "4줄", "5줄"])
+
+
+def _result(query: int, refuse: int, unknown: int, ms: int = 2000, human: int | None = None, error: int = 0) -> dict:
+    def part(ok: int, cat: str, total: int = 50) -> dict:
+        return {cat: {"ok": ok, "wrong_filters": total - ok - error, "error": error}}
+    sets = {"gold": {"results": part(query, "QUERY_PLAN") | part(refuse, "REJECT"), "latency_p50_ms": ms, "misses": [{"id": f"Q{i}", "prompt": "질|문", "result": "wrong_filters", "got": {"table": "events"}} for i in range(50 - query)]}}
+    if human is not None:
+        sets["human"] = {"results": part(human - 20, "QUERY_PLAN", 80) | part(20, "REJECT", 20), "latency_p50_ms": ms, "misses": []}
+    return {"model": "m", "limit": 0, "sets": sets, "terms": {"counts": {"unknown": {"ok": unknown, "total": 40}}}}
+
+
+class JudgeTests(unittest.TestCase):
+    def test_all_pass_only_when_everything_was_measured(self) -> None:
+        text = evaluate_qwen.report(_result(36, 50, 20), _result(45, 50, 30, human=88), _result(45, 50, 30, human=92))
+        self.assertIn("기준을 모두 넘었다", text)
+        self.assertIn("새로 맞힘 9개", text)
+        self.assertIn("아직 정할 수 없다", evaluate_qwen.report(_result(36, 50, 20), _result(45, 50, 30), None))
+
+    def test_each_failure_stops_it(self) -> None:
+        base, gpt = _result(36, 50, 20), _result(45, 50, 30, human=92)
+        for bad in (_result(43, 50, 30, human=88), _result(45, 49, 30, human=88), _result(45, 50, 19, human=88), _result(45, 50, 30, 6000, human=88), _result(45, 50, 30, human=86), _result(45, 50, 30, human=88, error=1)):
+            self.assertIn("쓰지 않는다", evaluate_qwen.report(base, bad, gpt))
+
+    def test_partial_run_gives_no_verdict(self) -> None:
+        self.assertIn("아직 정할 수 없다", evaluate_qwen.report(_result(36, 50, 20), _result(50, 50, 30, human=90) | {"limit": 5}, _result(45, 50, 30, human=92)))
+
+
+class RunnerTests(unittest.TestCase):
+    def test_eval_uses_this_pc_even_if_env_file_points_to_docker(self) -> None:
+        import os
+        from unittest import mock
+
+        from app.core.config import get_settings
+
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("OLLAMA_BASE_URL", None)
+            evaluate_qwen.use_model("ollama:a7-qwen3.5-4b:v1")
+            self.assertEqual((get_settings().ollama_base_url, get_settings().ollama_model), ("http://127.0.0.1:11434", "a7-qwen3.5-4b:v1"))
+            self.assertFalse(get_settings().allow_mock_fallback)
+        get_settings.cache_clear()
+
+    def test_bits_follow_gpu_memory(self) -> None:
+        self.assertEqual([run_qwen.pick_bits("4b", gb) for gb in (6.0, 7.99, 12.0, 24.0)], [None, 8, 16, 16])
+        self.assertEqual([run_qwen.pick_bits("9b", gb) for gb in (7.99, 12.0, 16.0, 23.6)], [None, None, 8, 16])
+
+    def test_wrong_file_is_deleted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.zip"
+            path.write_bytes(b"x")
+            with self.assertRaises(SystemExit):
+                run_qwen.download("http://127.0.0.1:1/", path, "0" * 64)
+            self.assertFalse(path.exists())
+
+    def test_powershell_files_open_in_windows_powershell(self) -> None:
+        # 윈도우 기본 PowerShell 5.1은 BOM이 없으면 한글을 깨뜨려 읽고, cmd는 LF만 있는 파일에서 말썽을 부린다
+        raw = (HERE / "windows/qwen.ps1").read_bytes()
+        self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))
+        for name in ("qwen.ps1", "qwen.cmd"):
+            raw = (HERE / "windows" / name).read_bytes()
+            self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"))
 
 
 if __name__ == "__main__":

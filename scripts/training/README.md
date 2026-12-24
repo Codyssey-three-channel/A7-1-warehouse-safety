@@ -28,6 +28,8 @@ python scripts/dataset/clip_split.py --dataset <폴더> --output <새 폴더> --
 
 # 8) RF-DETR 학습과 YOLO26s와의 비교: docs/rfdetr_comparison.md
 
-# 9) 단위 테스트 (GPU 불필요)
+# 9) Qwen3.5 파인튜닝(윈도우): docs/qwen_windows_guide.md
+
+# 10) 단위 테스트 (GPU 불필요)
 python3 -m unittest scripts/training/test_training_pipeline.py -v
 ```

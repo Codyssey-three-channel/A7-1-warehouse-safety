@@ -2,6 +2,7 @@
 """질문 조회 파인튜닝 자료를 만든다 (docs/qwen_finetuning_plan.md 3절). 외부 LLM은 부르지 않는다.
 
 정답(조회 계획)을 먼저 정하고, 그 정답에 맞는 질문을 낱말과 문장 틀로 조립한다. 그래서 정답이 질문과 어긋나지 않는다.
+GPT가 다시 쓴 질문(gpt_questions.jsonl, gpt_questions.py가 만든다)이 있으면 함께 넣는다. --no-gpt면 빼고 만든다.
 현장의 실제 질문, 이름, 기록은 쓰지 않는다. 같은 --seed면 같은 파일이 나온다.
 
   PYTHONPATH=backend python scripts/training/qwen/build_llm_dataset.py --out data/processed/llm_qwen_v1
@@ -28,6 +29,7 @@ from app.services.glossary import OBJECT_NAMES  # noqa: E402
 BENCH = ROOT / "scripts" / "bench"
 # 새로 쓴 평가 질문(llm_human_v1.jsonl)이 생기면 저절로 함께 거른다
 EVAL_FILES = [BENCH / name for name in ("llm_gold_v1.jsonl", "llm_unseen_v1.jsonl", "llm_human_v1.jsonl")]
+GPT_FILE = Path(__file__).with_name("gpt_questions.jsonl")
 COUNTS = {"query": 1800, "blank": 300, "unknown": 300, "glossary": 300, "reject": 300}  # 계획 3절의 표
 VAL_RATIO = 0.1
 EVAL_SIMILARITY = 0.45  # 평가 문항과 이만큼 닮으면 버린다 (날짜를 빼고 글자 두 개씩 묶은 자카드). 0.7에서는 끝말만 다른 질문이 남았다
@@ -318,6 +320,28 @@ def build(seed: int, counts: dict[str, int], eval_prompts: list[str]) -> tuple[l
     return rows, dropped
 
 
+def add_gpt(rows: list[dict[str, Any]], extra: list[dict[str, Any]], eval_prompts: list[str]) -> Counter:
+    """GPT가 다시 쓴 질문을 rows에 더한다. 저장해 둔 뒤에 평가 문항이 늘 수 있어 여기서 다시 거른다."""
+    dropped, evals = Counter(), [_grams(p) for p in eval_prompts]
+    seen = {re.sub(r"\s", "", row["question"]) for row in rows}
+    for i, e in enumerate(extra, 1):
+        key = re.sub(r"\s", "", e["question"])
+        if check_plan(e["plan"]):
+            raise ValueError(f"gpt-{i:04d}: {check_plan(e['plan'])}")
+        if key in seen or too_close(e["question"], evals):
+            dropped["GPT 질문: 겹침" if key in seen else "GPT 질문: 평가 문항과 닮음"] += 1
+            continue
+        seen.add(key)
+        rows.append({"id": f"gpt-{i:04d}", "kind": e["kind"], "group": e["group"], "question": e["question"], "terms": e["terms"], "prompt": local_query_prompt(e["question"], e["terms"]), "answer": json.dumps(e["plan"], ensure_ascii=False)})
+    return dropped
+
+
+def read_eval_prompts() -> tuple[list[str], list[str]]:
+    """(평가 문항, 읽은 파일 이름)"""
+    files = [f for f in EVAL_FILES if f.exists()]
+    return [json.loads(line)["prompt"] for f in files for line in f.read_text(encoding="utf-8").splitlines() if line.strip()], [f.name for f in files]
+
+
 def split(rows: list[dict[str, Any]], seed: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(학습, 확인). 종류마다 묶음 통째로 10%쯤 확인용으로 뺀다."""
     r, val = random.Random(seed), set()
@@ -362,20 +386,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seed", type=int, default=20261224)
     ap.add_argument("--scale", type=float, default=1.0, help="개수를 이 비율로 줄인다 (시험용)")
     ap.add_argument("--review", type=int, default=200, help="사람이 볼 표본 수")
+    ap.add_argument("--no-gpt", action="store_true", help="GPT가 다시 쓴 질문을 넣지 않는다")
     a = ap.parse_args(argv)
-    files = [f for f in EVAL_FILES if f.exists()]
-    prompts = [json.loads(line)["prompt"] for f in files for line in f.read_text(encoding="utf-8").splitlines() if line.strip()]
+    prompts, files = read_eval_prompts()
     rows, dropped = build(a.seed, {k: max(1, round(n * a.scale)) for k, n in COUNTS.items()}, prompts)
+    if GPT_FILE.exists() and not a.no_gpt:
+        dropped += add_gpt(rows, [json.loads(line) for line in GPT_FILE.read_text(encoding="utf-8").splitlines() if line.strip()], prompts)
     if bad := server_check(rows):
         print(f"서버가 정답과 다르게 처리한 문항: {bad[:10]}", file=sys.stderr)
         return 1
     train, val = split(rows, a.seed)
     a.out.mkdir(parents=True, exist_ok=True)
-    info: dict[str, Any] = {"seed": a.seed, "eval_files": [f.name for f in files], "dropped": dict(dropped), "files": {}}
+    info: dict[str, Any] = {"seed": a.seed, "eval_files": files, "dropped": dict(dropped), "files": {}}
     for name, part in (("train", train), ("val", val)):
         data = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in part).encode()
         (a.out / f"{name}.jsonl").write_bytes(data)
-        info["files"][name] = {"count": len(part), "kinds": dict(Counter(row["kind"] for row in part)), "sha256": hashlib.sha256(data).hexdigest()}
+        info["files"][name] = {"count": len(part), "kinds": dict(Counter(row["kind"] for row in part)), "gpt": sum(row["id"].startswith("gpt-") for row in part), "sha256": hashlib.sha256(data).hexdigest()}
     picks, r = [], random.Random(a.seed)
     for kind in COUNTS:  # 종류별로 같은 수를 뽑는다
         own = [row for row in rows if row["kind"] == kind]

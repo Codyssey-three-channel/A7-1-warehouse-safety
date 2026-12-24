@@ -5,5 +5,8 @@ accelerate
 safetensors
 sentencepiece
 gguf
-# Qwen3.5의 선형 어텐션을 빠르게 계산한다. 없으면 느린 기본 계산으로 돈다 (GPU에서는 확인하지 못했다)
-flash-linear-attention==0.6.2
+# Qwen3.5의 선형 어텐션을 빠르게 계산한다. 없으면 느린 기본 계산으로 돈다 (GPU에서는 확인하지 못했다). 윈도우에는 설치하지 않는다
+flash-linear-attention==0.6.2; sys_platform == "linux"
+# --bits 8, 4에 쓴다
+bitsandbytes==0.51.0
+huggingface_hub

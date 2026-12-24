@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Qwen3.5 4B, 9B를 질문 조회 자료로 LoRA 학습한다 (docs/qwen_finetuning_plan.md 4절). 4비트 학습은 하지 않는다.
+"""Qwen3.5 4B, 9B를 질문 조회 자료로 LoRA 학습한다 (docs/qwen_finetuning_plan.md 4절).
+
+윈도우에서는 scripts/training/qwen/windows/qwen.ps1이 이 파일을 대신 부른다. 메모리가 모자라면 --bits 8로 바탕 모델을 8비트로 올린다.
 
   시험:   python train_qwen_lora.py --model Qwen/Qwen3.5-4B --data data/processed/llm_qwen_v1 --out runs/qwen4b_try --max-steps 100
   학습:   python train_qwen_lora.py --model Qwen/Qwen3.5-4B --data data/processed/llm_qwen_v1 --out runs/qwen4b_v1
@@ -12,6 +14,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import math
 import random
 import sys
@@ -92,12 +95,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--accum", type=int, default=8, help="질문 몇 개마다 한 번 고칠지")
     ap.add_argument("--lr", type=float, default=2e-4)
     ap.add_argument("--rank", type=int, default=16)
+    ap.add_argument("--bits", type=int, choices=(16, 8, 4), default=16, help="바탕 모델을 올리는 크기. 배우는 LoRA는 늘 32비트다. 4는 Qwen3.5에 권하지 않는다고 한다")
     ap.add_argument("--max-len", type=int, default=2048)
     ap.add_argument("--val-limit", type=int, default=0, help="확인용 자료를 이만큼만 쓴다 (0이면 전부)")
     ap.add_argument("--seed", type=int, default=20261224)
     ap.add_argument("--no-checkpointing", action="store_true", help="메모리가 넉넉하면 빨라진다")
     a = ap.parse_args(argv)
 
+    if Path(a.model).is_dir():
+        # 바탕 모델을 이미 받았으면 인터넷이 필요 없다. bitsandbytes가 일부 CPU(AVX512-BF16)에서
+        # 불러오는 순간 계산 부품을 따로 받으려 하는데, 막힌 망에서는 거기서 멈춘다. 그것도 막는다
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")
     import peft
     import torch
     import transformers
@@ -115,7 +123,13 @@ def main(argv: list[str] | None = None) -> int:
     if a.val_limit:
         val = random.Random(a.seed).sample(val, min(a.val_limit, len(val)))
 
-    model = AutoModelForCausalLM.from_pretrained(a.model, revision=a.revision, dtype=dtype, device_map="auto" if cuda else None)
+    more: dict[str, Any] = {"device_map": "auto" if cuda else None}
+    if a.bits != 16:
+        # 양자화한 층을 CPU로 넘기면 학습이 안 된다. 한 GPU에 다 올리고, 안 들어가면 바로 멈추게 한다
+        more = {"device_map": {"": 0} if cuda else None, "quantization_config": transformers.BitsAndBytesConfig(load_in_8bit=a.bits == 8, load_in_4bit=a.bits == 4, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=dtype)}
+    model = AutoModelForCausalLM.from_pretrained(a.model, revision=a.revision, dtype=dtype, **more)
+    if cuda and {"cpu", "disk"} & {str(d) for d in getattr(model, "hf_device_map", {}).values()}:
+        raise SystemExit("GPU 메모리가 모자라 모델의 일부가 CPU로 갔다. --bits 8을 붙이거나 더 작은 모델을 쓴다")
     device = model.get_input_embeddings().weight.device
     model = peft.get_peft_model(model, peft.LoraConfig(r=a.rank, lora_alpha=a.rank, lora_dropout=0.0, target_modules=TARGETS, task_type="CAUSAL_LM"))
     if not a.no_checkpointing:
@@ -129,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
     per_epoch = math.ceil(len(train) / a.accum)
     total = min(a.max_steps or per_epoch * a.epochs, per_epoch * a.epochs)
     data_sha = {n: hashlib.sha256((a.data / f"{n}.jsonl").read_bytes()).hexdigest() for n in ("train", "val")}
-    setup = {"model": a.model, "revision": a.revision, "data_sha256": data_sha, "rank": a.rank, "lr": a.lr, "accum": a.accum, "total_steps": total, "seed": a.seed, "dtype": str(dtype)}
+    setup = {"model": a.model, "revision": a.revision, "data_sha256": data_sha, "rank": a.rank, "lr": a.lr, "accum": a.accum, "total_steps": total, "seed": a.seed, "dtype": str(dtype), "bits": a.bits}
     log: dict[str, Any] = {**setup, "versions": {"torch": torch.__version__, "transformers": transformers.__version__, "peft": peft.__version__},
                            "device": [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())] if cuda else "cpu", "evals": [], "losses": []}
     a.out.mkdir(parents=True, exist_ok=True)
