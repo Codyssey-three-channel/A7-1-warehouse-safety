@@ -75,6 +75,7 @@ jobs:
         run: |
           python -m unittest scripts/bench/test_eval_zone_judgment.py -v
           python -m unittest scripts/bench/test_q40_manifest.py -v
+          python -m unittest scripts/bench/test_q40_boxes.py -v
       - name: Virtual NVR demo tests
         run: python -m unittest scripts/demo/test_virtual_nvr.py -v
       - name: Audit Python dependencies (advisory)
