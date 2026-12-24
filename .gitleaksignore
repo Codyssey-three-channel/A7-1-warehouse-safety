@@ -8,3 +8,13 @@
 01d4f6159057094d0ba746c3d1126a7bde793e6d:docs/assets/eval_videos/uc05-2_cans_refilled.json:generic-api-key:1
 01d4f6159057094d0ba746c3d1126a7bde793e6d:docs/assets/eval_videos/uc07-1_blackout.json:generic-api-key:1
 2cc70055fd1e36dc65158aaabf99d9900e2b6523:.gitleaksignore:generic-api-key:1
+# 과거 기록을 이으면서 커밋 번호가 바뀐 같은 항목. 영상 이름이고 키가 아니다
+971235be6140abe68bd154bf128413ce810c4113:.gitleaksignore:generic-api-key:1
+078cb44701f387e330f9d92c3d2d2dbf3fadb8e0:docs/assets/eval_videos/uc01-1_exit_box.json:generic-api-key:1
+078cb44701f387e330f9d92c3d2d2dbf3fadb8e0:docs/assets/eval_videos/uc01-2_exit_cart.json:generic-api-key:1
+078cb44701f387e330f9d92c3d2d2dbf3fadb8e0:docs/assets/eval_videos/uc01-3_exit_normal.json:generic-api-key:1
+078cb44701f387e330f9d92c3d2d2dbf3fadb8e0:docs/assets/eval_videos/uc03-1_hazmat_left.json:generic-api-key:1
+078cb44701f387e330f9d92c3d2d2dbf3fadb8e0:docs/assets/eval_videos/uc03-2_hazmat_cleared.json:generic-api-key:1
+078cb44701f387e330f9d92c3d2d2dbf3fadb8e0:docs/assets/eval_videos/uc05-1_cans_empty.json:generic-api-key:1
+078cb44701f387e330f9d92c3d2d2dbf3fadb8e0:docs/assets/eval_videos/uc05-2_cans_refilled.json:generic-api-key:1
+078cb44701f387e330f9d92c3d2d2dbf3fadb8e0:docs/assets/eval_videos/uc07-1_blackout.json:generic-api-key:1
