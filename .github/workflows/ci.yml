@@ -72,6 +72,7 @@ jobs:
         run: |
           python scripts/bench/eval_llm_json.py --validate-only
           python -m unittest scripts/bench/test_eval_llm_json.py -v
+          python -m unittest scripts/bench/test_eval_glossary.py -v
       - name: Zone judgment & change gate evaluation tests
         run: |
           python -m unittest scripts/bench/test_eval_zone_judgment.py -v

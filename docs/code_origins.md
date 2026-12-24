@@ -81,6 +81,7 @@
 - 모델이 배운 물건 목록: `model_cards.json`과 `adapters.py`의 `TrainedClassesOnly`
 - 사진 백업·복구: `storage_backup.py`
 - 평가 사진 정답표 도구: `scripts/bench/q40_manifest.py`, `q40_boxes.py`
+- 용어집, 새 평가 질문과 재는 도구: `scripts/bench/glossary_terms_v1.csv`, `llm_human_v1.jsonl`, `eval_glossary.py`. 용어와 질문은 cho 작성자가 새로 썼다
 - 촬영분·장소로 다시 나누기: `scripts/dataset/clip_split.py`
 - Kaggle 학습 묶음: `scripts/training/kaggle/`
 - 가상 NVR·CCTV 시연: `scripts/demo/virtual_nvr.py`, `services/virtual_cctv.py`, `virtual_cctv.json`
