@@ -35,7 +35,9 @@
 
 점검마다 `inspections.detection_source`(`DETECTOR`/`REUSED`/`SHADOW_MATCH`/`SHADOW_MISMATCH`), 비교한 점검 ID, 변화 점수를 남긴다(Alembic `0005_change_gate`). 합계는 `GET /api/v1/inspections/detection-reuse?days=7`에서 본다.
 
-**현장 적용 순서:** `shadow`로 1주 이상 운영 → `reusable_rate`와 `shadow_mismatch_rate` 확인 → 불일치 사진 검토 → `on`. 불일치에는 게이트의 놓침뿐 아니라 탐지기 자체의 흔들림도 섞인다.
+**지금은 끈 채로 쓴다(2026-12-24, [이슈 43](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/43)).** 카메라 몇 대를 30초마다 점검하는 규모에서는 줄어드는 비용이 거의 없고(3절), 바닥과 색이 비슷한 물건을 놓칠 위험만 남는다. 카메라가 많아지거나 더 큰 모델이나 외부 비전 API를 쓰게 되면 아래 순서로 다시 정한다.
+
+**켜려면:** `shadow`로 1주 이상 운영 → `reusable_rate`와 `shadow_mismatch_rate` 확인 → 불일치 사진 검토 → `on`. 불일치에는 게이트의 놓침뿐 아니라 탐지기 자체의 흔들림도 섞인다.
 
 ## 3. 게이트 측정
 

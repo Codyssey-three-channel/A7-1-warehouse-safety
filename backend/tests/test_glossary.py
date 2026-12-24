@@ -179,7 +179,7 @@ def test_same_object_by_another_name(api, db):  # noqa: F811
     api.plan = {**api.plan, "filters": {"object_class": "hand_cart"}}
     r = api.ask("끌차 알림 보여줘").json()
     assert r["valid"] and [x["id"] for x in r["rows"]] == [events[0].id]
-    assert "끌차" in _system(api) and "자키" in _system(api)
+    assert "끌차" in _system(api) and "자키" not in _system(api)  # 자키는 대차가 아니다 (2026-12-25 결정)
 
     # LLM이 아는 이름을 모른다고 해도 물건 조건을 잃지 않는다
     api.plan = {**api.plan, "filters": {}, "unknown_terms": ["핸드 카트"]}
@@ -193,7 +193,8 @@ def test_same_object_by_another_name(api, db):  # noqa: F811
 
 @pytest.mark.parametrize(
     ("question", "cls", "said"),
-    [("파레트 알림 보여줘", "wood_crate", "파레트"), ("나무 팔레트 알림", "wood_crate", "팔레트"), ("파렛트 알림", "hand_cart", "파렛트"), ("드럼통 알림", "jerrycan", "드럼통")],
+    [("파레트 알림 보여줘", "wood_crate", "파레트"), ("나무 팔레트 알림", "wood_crate", "팔레트"), ("파렛트 알림", "hand_cart", "파렛트"), ("드럼통 알림", "jerrycan", "드럼통"),
+     ("자키 이탈 알림", "hand_cart", "자키"), ("핸드자키 알림", "hand_cart", "자키"), ("핸드 파렛트 알림", "hand_cart", "파렛트")],
 )
 def test_similar_but_different_object_is_not_queried_as_the_other(api, question, cls, said):  # noqa: F811
     api.plan = {**api.plan, "filters": {"object_class": cls}}
@@ -203,7 +204,7 @@ def test_similar_but_different_object_is_not_queried_as_the_other(api, question,
 
 @pytest.mark.parametrize(
     ("question", "cls"),
-    [("팔레트 위 나무 상자 알림", "wood_crate"), ("핸드 파렛트 알림", "hand_cart"), ("핸드 팔레트 알림", "hand_cart"), ("제리캔 알림", "jerrycan"), ("드럼통 옆 말통 알림", "jerrycan")],
+    [("팔레트 위 나무 상자 알림", "wood_crate"), ("끌차 알림", "hand_cart"), ("자키 옆 대차 알림", "hand_cart"), ("제리캔 알림", "jerrycan"), ("드럼통 옆 말통 알림", "jerrycan")],
 )
 def test_the_right_object_is_still_queried(api, question, cls):  # noqa: F811
     api.plan = {**api.plan, "filters": {"object_class": cls}}

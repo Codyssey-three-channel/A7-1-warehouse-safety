@@ -33,13 +33,14 @@ OBJECT_NAMES: dict[str, tuple[str, ...]] = {
     "wood_crate": ("나무 상자", "목상자", "나무 박스"),
     "fire_extinguisher": ("소화기",),
     "jerrycan": ("말통", "약품통", "제리캔", "석유통"),
-    "hand_cart": ("대차", "끌차", "핸드카트", "손수레", "구루마", "자키", "핸드 자키", "핸드 파렛트"),
+    "hand_cart": ("대차", "끌차", "핸드카트", "손수레", "구루마"),
     "person": ("사람", "작업자"),
 }
-# 이름이 비슷하지만 다른 물건 (2026-12-24 결정). 모델이 찾지 않으므로 왼쪽 물건의 개수로 답하면 안 된다
+# 이름이 비슷하지만 다른 물건 (팔레트와 드럼통은 2026-12-24, 자키는 2026-12-25 결정). 왼쪽 물건의 개수로 답하면 안 된다.
+# 자키(핸드 파렛트)는 학습 자료에서 대차로 묶여 있어 사진에서는 대차로 찾을 수 있다. 막힌 비상구를 놓치지 않게 그대로 둔다
 OTHER_OBJECTS: dict[str, tuple[str, ...]] = {
     "wood_crate": ("팔레트",),
-    "hand_cart": ("팔레트",),
+    "hand_cart": ("자키", "팔레트"),
     "cardboard_box": ("팔레트",),
     "jerrycan": ("드럼통", "드럼"),
 }
@@ -85,14 +86,14 @@ def use_object_names(plan: dict) -> None:
 
 
 def split_other_objects(plan: dict, question: str, explained: Iterable[str] = ()) -> None:
-    """팔레트를 나무상자로, 드럼통을 말통으로 바꿔 조회하지 않는다. 모르는 말로 돌려 사용자에게 묻는다."""
+    """팔레트를 나무상자로, 드럼통을 말통으로, 자키를 대차로 바꿔 조회하지 않는다. 모르는 말로 돌려 사용자에게 묻는다."""
     filters = plan.get("filters")
     cls = filters.get("object_class") if isinstance(filters, dict) else None
     if not isinstance(cls, str) or cls not in OTHER_OBJECTS:
         return
     words = re.findall(r"\S+", question)
     q, known = _PALLET.sub("팔레트", norm(question)), [_PALLET.sub("팔레트", norm(n)) for n in OBJECT_NAMES[cls]]
-    if any(n in q for n in known):  # "팔레트 위의 나무 상자", "핸드 파렛트"는 그 물건을 묻는 말이 맞다
+    if any(n in q for n in known):  # "팔레트 위의 나무 상자"는 그 물건을 묻는 말이 맞다
         return
     other = next((o for o in OTHER_OBJECTS[cls] if o in q), None)
     if other is None or any(other in _PALLET.sub("팔레트", norm(t)) for t in explained):
