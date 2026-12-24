@@ -80,7 +80,9 @@ jobs:
           python -m unittest scripts/bench/test_q40_manifest.py -v
           python -m unittest scripts/bench/test_q40_boxes.py -v
       - name: Virtual NVR demo tests
-        run: python -m unittest scripts/demo/test_virtual_nvr.py -v
+        run: |
+          python -m unittest scripts/demo/test_virtual_nvr.py -v
+          python -m unittest scripts/demo/test_live_cameras.py -v
       - name: Audit Python dependencies (advisory)
         continue-on-error: true
         run: pip-audit -r backend/requirements.txt

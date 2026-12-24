@@ -1,6 +1,7 @@
 """가상 CCTV 시연 카메라. 평가 사진이나 3D 평가 영상을 틀어 주는 scripts/demo/virtual_nvr.py와 짝이다.
 
 구역은 1920x1080 화면 기준이다. 사진 쪽은 정답 라벨의 위치를 보고 잡았고, 영상 쪽은 3D 장면에서 계산했다.
+실제 카메라(scripts/demo/live_cameras.py)는 1280x720 화면의 가운데를 쓴다.
 """
 # 참고한 원본 (표: docs/code_origins.md)
 # - 세 저장소를 합치면서 새로 만들었다.
@@ -21,6 +22,7 @@ from app.services.inspection_service import save_asset
 SCENES = json.loads((Path(__file__).parents[1] / "virtual_cctv.json").read_text(encoding="utf-8"))
 VIDEO_SCENES = json.loads((Path(__file__).parents[1] / "virtual_videos.json").read_text(encoding="utf-8"))
 REFERENCES = Path(__file__).parents[1] / "virtual_refs"
+LIVE_SCENES = json.loads((Path(__file__).parents[1] / "live_cameras.json").read_text(encoding="utf-8"))
 CHECK_INTERVAL_SEC = 10
 
 
@@ -32,6 +34,11 @@ def ensure_virtual_cctv(db: Session, site: Site) -> None:
 def ensure_virtual_videos(db: Session, site: Site) -> None:
     """3D로 그린 평가 영상을 트는 카메라."""
     _ensure_scenes(db, site, VIDEO_SCENES, "가상 CCTV (3D 평가 영상)", "3D 가상 창고", "DEMO_VIRTUAL_VIDEOS")
+
+
+def ensure_live_cameras(db: Session, site: Site) -> None:
+    """핸드폰, 컴퓨터 캠, IP CCTV. scripts/demo/live_cameras.py가 1280x720으로 맞춰 보낸다."""
+    _ensure_scenes(db, site, LIVE_SCENES, "실제 카메라 시험", "핸드폰·컴퓨터 캠·IP CCTV", "DEMO_LIVE_CAMERAS")
 
 
 def _ensure_scenes(db: Session, site: Site, scenes: list[dict], facility: str, line_name: str, env_name: str) -> None:
@@ -54,7 +61,7 @@ def _ensure_scenes(db: Session, site: Site, scenes: list[dict], facility: str, l
         for role in ("ZONE_ASSIGNEE", "SAFETY_OFFICER")
     }
     for s in scenes:
-        cam = Camera(id=s["camera_id"], site_id=site.id, line_id=line.id, name=s["camera"], input_type="MOCK_RTSP", channel=s["channel"])
+        cam = Camera(id=s["camera_id"], site_id=site.id, line_id=line.id, name=s["camera"], input_type=s.get("input_type", "MOCK_RTSP"), channel=s["channel"])
         db.add(cam)
         db.flush()
         if name := s.get("reference"):  # 정돈된 처음 화면. ZONE_INSPECTOR=reference일 때 쓴다

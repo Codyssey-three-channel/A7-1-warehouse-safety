@@ -66,6 +66,7 @@ from app.services.zone_inspector import CannotInspect, ZoneResult, ZoneSpec, get
 from app.services.scene_renderer import render_overlay
 
 KST = ZoneInfo("Asia/Seoul")
+LEVEL_LABELS = {"PRIORITY": "우선 확인", "NEEDS_REVIEW": "확인 필요", "CAUTION": "주의"}
 log = logging.getLogger(__name__)
 
 
@@ -304,9 +305,10 @@ def dispatch_notifications(
             select(Assignment.user_id).where(Assignment.target_type == "ZONE", Assignment.target_id == zone.id, Assignment.assignment_role == "PRIMARY")
         ))
     emails = list(db.scalars(select(User.email).where(User.id.in_(recipients), User.is_active.is_(True))))
-    title = f"[{event.alert_level}] " + (f"[{prefix}] " if prefix else "") + event.title
+    title = f"[{LEVEL_LABELS.get(event.alert_level, event.alert_level)}] " + (f"[{prefix}] " if prefix else "") + event.title
+    body = f"구역: {zone.name}\n발생: {ensure_utc(event.opened_at).astimezone(KST):%m-%d %H:%M}\n{event.summary}"  # 메일만 보고 어디로 갈지 알 수 있게 한다
     for ch in policy.channels_json if policy else ["SSE"]:
-        status, err = send_notification(ch, title, event.summary, to=emails)
+        status, err = send_notification(ch, title, body, to=emails)
         for user_id in recipients or [None]:
             db.add(
                 NotificationDelivery(

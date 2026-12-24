@@ -89,6 +89,8 @@
 - Kaggle 학습 묶음: `scripts/training/kaggle/`
 - 가상 NVR·CCTV 시연: `scripts/demo/virtual_nvr.py`, `services/virtual_cctv.py`, `virtual_cctv.json`
 - 3D 평가 영상: `scripts/demo/render3d/`, `virtual_videos.json`. 물건은 Poly Haven(CC0), 작업자와 동작은 Microsoft Rocketbox(MIT) 자료다. 그린 영상과 사진은 `docs/assets/eval_videos/`에 있고 3D 자료 원본은 Git에 없다 ([출처](eval_videos_3d.md#5-자료의-출처))
+- 실제 카메라 시험: `scripts/demo/live_cameras.py`, `live_cameras.json`
+- 메일과 메신저 시험 서버: `scripts/ops/notify_test_server.py`
 - 위키 만들기: `scripts/ops/build_wiki.py`
 - 시연 카메라: `backend/app/services/demo_scenes.py`, `frontend/src/components/DemoCameras.tsx`, `scripts/demo/build_demo_scenes.py`. giyeop의 그림 카메라를 3D 영상으로 바꿨다
 - 문서: 통합 명세, 결정이 필요한 것, 명세와 코드의 차이, 이 문서

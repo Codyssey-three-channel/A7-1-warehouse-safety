@@ -20,7 +20,7 @@ from app.core.security import hash_password
 from app.models import ApprovalTemplate, Camera, EvidenceAsset, Inspection, NotificationPolicy, ObjectProfile, Site, User, UserRole, Zone, ZoneRule
 from app.services.adapters import get_storage_adapter
 from app.services.approval_service import create_and_submit_request, write_audit
-from app.services.inspection_service import save_asset
+from app.services.inspection_service import LEVEL_LABELS, save_asset
 from app.services.photos import person_problem
 from app.services.sites import create_site
 
@@ -324,7 +324,7 @@ class PolicyUpdateBody(BaseModel):
 @router.patch("/notification-policies/{policy_id}")
 def request_policy_change(policy_id: str, body: PolicyUpdateBody, ctx: AuthContext = Depends(managers), db: Session = Depends(get_db)) -> dict[str, Any]:
     policy = _get(db, ctx, NotificationPolicy, policy_id, "알림 정책")
-    level = {"PRIORITY": "우선 확인", "NEEDS_REVIEW": "확인 필요", "CAUTION": "주의"}.get(policy.alert_level, policy.alert_level)
+    level = LEVEL_LABELS.get(policy.alert_level, policy.alert_level)
     return _submit(db, ctx, "POLICY_CHANGE", "NOTIFICATION_POLICY", policy.id, f"'{level}' 알림 정책 변경", body.model_dump(exclude_none=True, exclude={"reason"}), body.reason)
 
 

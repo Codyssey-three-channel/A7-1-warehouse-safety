@@ -43,3 +43,6 @@ frontend/dist/
 # 얼굴 찾기 모델만 넣는다. 작고(230KB) MIT라 나눠 줄 수 있다 (docs/face_blur_check.md)
 !/models/face_detection_yunet_2023mar.onnx
 !/models/face_detection_yunet_LICENSE.txt
+
+# 실제 카메라 시험에서 찍은 확인용 사진 (scripts/demo/live_cameras.py)
+data/live_check/
