@@ -363,8 +363,10 @@ def llm_query(
     embedder = glossary.get_embedder()
     names = _names_to_hide(db, ctx.site_id)
     period = read_period(Aliases(names).hide(body.prompt))  # "12월 창고" 같은 이름을 날짜로 읽지 않는다
-    aliases = Aliases(names if external or embedder.backend == "api" else {})
-    terms = glossary.find_terms(db, ctx.site_id, body.prompt, embedder, aliases.hide)
+    # 로컬 LLM에도 별칭을 준다. 이름을 그대로 주면 모델이 이름을 돌려주는데, 조회는 id로 하므로 결과가 빈다
+    aliases = Aliases(names)
+    outside = aliases if external or embedder.backend == "api" else Aliases({})
+    terms = glossary.find_terms(db, ctx.site_id, body.prompt, embedder, outside.hide)
     try:
         plan, model_used = adapter.generate_query_plan(aliases.hide(body.prompt), [(aliases.hide(t.term), aliases.hide(t.meaning)) for t in terms])
     except RuntimeError as exc:
