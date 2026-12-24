@@ -129,6 +129,17 @@ def test_report_embeds_blurred_copy_and_keeps_original(db, demo_client, monkeypa
         r = demo_client.post("/api/v1/reports/submit-official", headers=headers, json={**body, "faces_checked": True})
         assert r.status_code == 200, r.text
         adapters.set_detector_adapter(Fake())
+        # 자동으로 못 찾은 얼굴은 담당자가 네모를 그려 가린다 (이슈 68)
+        url = f"/api/v1/events/{ev.id}/blurred-photo"
+        missed = demo_client.get(url, headers=headers)
+        by_hand = demo_client.get(url, headers=headers, params={"box": ["50,250,150,350", "300,300,380,390"]})
+        for bad in ("1,2,3", "a,b,c,d", "nan,0,9,9", "9,9,9,9", "-5,0,9,9"):
+            assert demo_client.get(url, headers=headers, params={"box": bad}).status_code == 422, bad
+        hand = {**body, "faces_checked": True, "photo_boxes": {ev.id: [[50, 250, 150, 350], [300, 300, 380, 390]]}}
+        r_hand = demo_client.post("/api/v1/reports/submit-official", headers=headers, json=hand)
+        assert r_hand.status_code == 200, r_hand.text
+        for wrong in ({"other": [[0, 0, 9, 9]]}, {ev.id: [[0, 0, 9]]}, {ev.id: [[0, 0, 9, 9]] * 21}):
+            assert demo_client.post("/api/v1/reports/submit-official", headers=headers, json={**hand, "photo_boxes": wrong}).status_code == 422
         adapters._DETECTOR_OVERRIDE.class_names = ["bus"]
         assert demo_client.get(f"/api/v1/events/{ev.id}/blurred-photo", headers=headers).status_code == 422
     finally:
@@ -138,6 +149,14 @@ def test_report_embeds_blurred_copy_and_keeps_original(db, demo_client, monkeypa
     assert after[20:120, 120:280].std() < before[20:120, 120:280].std() / 4  # 얼굴 부분
     assert (after[200:, :] == before[200:, :]).all()
     assert storage.read_bytes(raw.storage_key, bucket=raw.bucket) == noisy.getvalue()
+    auto, hand_drawn = (np.asarray(Image.open(io.BytesIO(p.content)).convert("RGB"), dtype=float) for p in (missed, by_hand))
+    assert (auto == before).all()
+    assert hand_drawn[260:340, 60:140].std() < before[260:340, 60:140].std() / 4
+    assert (hand_drawn[:240] == before[:240]).all()
+    rep = db.get(Report, r_hand.json()["report_id"])
+    assert rep.summary_json["photos"][0]["hand_blurred"] == 2
+    sent = db.get(EvidenceAsset, rep.cited_asset_ids_json[0])
+    assert storage.read_bytes(sent.storage_key, bucket=sent.bucket) == by_hand.content  # 화면에서 확인한 사진이 그대로 나간다
 
     db.expire_all()
     rep = db.get(Report, r.json()["report_id"])

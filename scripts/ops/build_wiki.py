@@ -59,6 +59,7 @@ GROUPS = {  # 위키의 옆 메뉴 순서. 문서 -> 위키 제목
     "실행": {
         "docs/demo_runbook.md": "데모-실행",
         "docs/virtual_cctv.md": "가상-CCTV",
+        "docs/phone_camera.md": "핸드폰-카메라",
         "docs/eval_videos_3d.md": "3D-평가-영상",
         "docs/external_execution_runbook.md": "현장-설치",
         "docs/llm_connection.md": "LLM-연결",
