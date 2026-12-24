@@ -467,7 +467,7 @@
 
 **남은 것**
 
-- 사진을 지운 기록에 파일 이름과 담당자를 남길지 정한다 ([법령 참고표](../legal_reference_table.md#3-보관-기간의-근거-b3))
+- 자동 삭제가 되는지 얼마나 자주 확인할지 사업장이 정한다 ([법령 참고표](../legal_reference_table.md#3-보관-기간의-근거-b3))
 
 **구현한 곳:** [`deps.py`](../../backend/app/api/deps.py), [`security.py`](../../backend/app/core/security.py), [`record_retention.py`](../../backend/app/services/record_retention.py), [`sites.py`](../../backend/app/services/sites.py)
 

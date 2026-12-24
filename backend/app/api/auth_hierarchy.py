@@ -52,6 +52,7 @@ from app.services.approval_service import create_and_submit_request, write_audit
 from app.services.inspection_service import KST, planned_now, save_asset
 from app.services.photos import person_problem, read_photo
 from app.services.geometry import compute_homography, polygon_area, validate_polygon
+from app.services.record_retention import disposal_manager
 
 router = APIRouter()
 
@@ -197,7 +198,7 @@ def stream_asset(asset_id: str, ctx: AuthContext = Depends(get_current_user), db
 @router.get("/sites")
 def list_sites(ctx: AuthContext = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     sites = db.scalars(select(Site).where(Site.id == ctx.site_id)).all()
-    return [{"id": s.id, "name": s.name, "timezone": s.timezone, "annual_report_basis": s.annual_report_basis} for s in sites]
+    return [{"id": s.id, "name": s.name, "timezone": s.timezone, "annual_report_basis": s.annual_report_basis, "disposal_manager_id": m.id if (m := disposal_manager(db, s.id)) else None} for s in sites]
 
 
 @router.get("/facilities")

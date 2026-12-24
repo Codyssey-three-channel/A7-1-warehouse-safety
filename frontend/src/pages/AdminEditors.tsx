@@ -153,6 +153,39 @@ export function PolicyEditor({ policy, onDone, onCancel }: { policy: any; onDone
 
 const text = (v: any) => (v === undefined || v === null ? '없음' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
+/** 사진 파기 담당자. 관리자 한 사람을 고르면 바로 반영한다. */
+export function DisposalManager({ users, onDone }: { users: any[]; onDone: (m: string) => void }) {
+  const [id, setId] = useState<string | null | undefined>(undefined); // undefined: 아직 읽지 않음
+  const admins = users.filter((u) => u.is_active && u.roles?.includes('SITE_ADMIN'));
+
+  useEffect(() => {
+    apiFetch<any[]>('/sites').then((s) => setId(s[0]?.disposal_manager_id ?? null)).catch((e) => onDone(`오류: ${e.message}`));
+  }, [users]);
+
+  async function save(user_id: string) {
+    try {
+      await apiFetch('/sites/disposal-manager', { method: 'PUT', body: JSON.stringify({ user_id }) });
+      setId(user_id);
+      onDone('사진 파기 담당자를 바꿨습니다. 다음에 지우는 사진부터 감사 기록에 남습니다.');
+    } catch (e: any) {
+      onDone(`오류: ${e.message}`);
+    }
+  }
+
+  return (
+    <div className="mt-3 border-t border-slate-200 pt-2 text-xs">
+      <label className="flex items-center justify-between gap-2 font-bold text-slate-700">사진 파기 담당자
+        <select className={box} value={id ?? ''} disabled={id === undefined} onChange={(e) => save(e.target.value)}>
+          <option value="" disabled>고르세요</option>
+          {admins.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+        </select>
+      </label>
+      {id === null && <p role="alert" className="mt-1 text-red-700">담당자가 없습니다. 사진은 기한대로 지워지지만 책임자가 기록되지 않습니다.</p>}
+      <p className="mt-1 text-slate-500">기한이 지난 사진은 자동으로 지우고, 파일 이름과 담당자를 감사 기록에 남깁니다. 담당자는 자동 삭제가 잘 되는지 확인합니다.</p>
+    </div>
+  );
+}
+
 /** 감사 기록. 기간과 사람으로 거르고 한 줄을 누르면 바뀌기 전과 뒤의 값을 보여 준다. */
 export function AuditLog({ users }: { users: any[] }) {
   const [f, setF] = useState({ date_from: '', date_to: '', actor_id: '' });
@@ -160,6 +193,7 @@ export function AuditLog({ users }: { users: any[] }) {
   const [open, setOpen] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const last = useRef(0);
+  const show = (key: string, v: any) => (key === 'disposal_manager_id' ? (v ? users.find((u) => u.id === v)?.name || v : '정하지 않음') : text(v));
 
   useEffect(() => {
     const id = ++last.current;
@@ -202,7 +236,7 @@ export function AuditLog({ users }: { users: any[] }) {
                 {open === a.id && (
                   <tr><td colSpan={5} className="bg-slate-50 px-2 py-2">
                     <table className="w-full text-left"><thead><tr><th className="px-2 py-1">항목</th>{a.before_json && <th className="px-2 py-1">바뀌기 전</th>}<th className="px-2 py-1">{a.before_json ? '바뀐 뒤' : '값'}</th></tr></thead>
-                      <tbody>{keys.map((k) => <tr key={k} className="align-top"><td className="px-2 py-1">{k}</td>{a.before_json && <td className="px-2 py-1 break-all text-slate-600">{text(a.before_json[k])}</td>}<td className="px-2 py-1 break-all font-semibold">{text(a.after_json?.[k])}</td></tr>)}</tbody>
+                      <tbody>{keys.map((k) => <tr key={k} className="align-top"><td className="px-2 py-1">{k}</td>{a.before_json && <td className="px-2 py-1 break-all text-slate-600">{show(k, a.before_json[k])}</td>}<td className="px-2 py-1 break-all font-semibold">{show(k, a.after_json?.[k])}</td></tr>)}</tbody>
                     </table>
                   </td></tr>
                 )}

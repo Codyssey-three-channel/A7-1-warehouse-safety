@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ApprovalDiff from '../components/ApprovalDiff';
 import DatasetUpload from '../components/DatasetUpload';
-import { AuditLog, DelegationForm, delegationState, PolicyEditor, TemplateEditor } from '../pages/AdminEditors';
+import { AuditLog, DelegationForm, DisposalManager, delegationState, PolicyEditor, TemplateEditor } from '../pages/AdminEditors';
 import { formatKST, kstDate } from '../lib/api';
 import { AlertDetailPage, AlertListPage } from '../pages/AlertPages';
 import { ReportsPage, TrainingPage } from '../pages/ReportsTrainingLlm';
@@ -192,6 +192,20 @@ describe('이슈 12·14·21~23·25·28·29 화면', () => {
     change(screen.getByLabelText('한 사람'), 'system');
     change(screen.getByLabelText('기록 시작일'), '2026-03-01');
     await waitFor(() => expect(calls.at(-1)!.path).toBe('/audit-logs?date_from=2026-03-01&actor_id=system'));
+  });
+
+  it('파기 담당자는 관리자 가운데서 고르고, 없으면 알려 준다', async () => {
+    const { sent } = mockApi({ '/sites': [{ id: 's', disposal_manager_id: null }] });
+    const done = vi.fn();
+    const users = [{ id: 'a', name: '관리 가', is_active: true, roles: ['SITE_ADMIN'] }, { id: 'b', name: '담당 나', is_active: true, roles: ['VIEWER'] }, { id: 'c', name: '관리 다', is_active: false, roles: ['SITE_ADMIN'] }];
+    render(<DisposalManager users={users} onDone={done} />);
+    expect(await screen.findByText(/담당자가 없습니다/)).toBeTruthy();
+    expect(screen.queryByText('담당 나')).toBeNull();
+    expect(screen.queryByText('관리 다')).toBeNull();
+    change(screen.getByLabelText('사진 파기 담당자'), 'a');
+    await waitFor(() => expect(done).toHaveBeenCalled());
+    expect(sent()).toEqual([{ path: '/sites/disposal-manager', method: 'PUT', body: { user_id: 'a' } }]);
+    expect(screen.queryByText(/담당자가 없습니다/)).toBeNull();
   });
 
   it('결재 화면은 결재선과 알림 정책을 말로 보여 준다', async () => {
