@@ -20,12 +20,12 @@ sys.path.insert(0, str(BENCH.parents[1] / "backend"))
 from app.services.glossary import Embedder, norm  # noqa: E402
 
 TOP_K = 10
-# 조건의 값 -> 용어집의 뜻. 용어집에 뜻이 없는 값(탐지 결과, 수량 부족)과 이름은 재지 않는다
+# 조건의 값 -> 용어집의 뜻. 용어집에 뜻이 없는 값(탐지됨, 탐지 안 됨, 수량 부족)과 이름은 재지 않는다
 MEANING = {
     "CAUTION": "주의", "PRIORITY": "우선 확인",
     "ALERT_OPEN": "미조치", "ACKNOWLEDGED": "확인함", "IN_PROGRESS": "조치 중", "POST_ACTION_PENDING": "사후 처리 대기", "RESOLVED": "종결", "FALSE_POSITIVE": "오탐",
     "NORMAL": "정상", "BOUNDARY": "걸침", "VIOLATION_CANDIDATE": "이탈", "ABSENCE_CANDIDATE": "부재", "OVER_QUANTITY": "수량 초과", "WRONG_ITEM": "다른 물건",
-    "NEEDS_REVIEW": "확인 필요", "UNVERIFIABLE": "재확인 불가", "INSPECTION_UNAVAILABLE": "점검 불가", "FULL_ABSENCE": "부재",
+    "NEEDS_REVIEW": "확인 필요", "AMBIGUOUS": "애매함", "UNVERIFIABLE": "재확인 불가", "INSPECTION_UNAVAILABLE": "점검 불가", "FULL_ABSENCE": "부재",
     "cardboard_box": "종이상자", "wood_crate": "나무상자", "fire_extinguisher": "소화기", "jerrycan": "말통", "hand_cart": "대차", "person": "사람",
 }
 FLAGS = {"is_active": "사용 중", "is_priority_safety": "우선 안전 구역"}

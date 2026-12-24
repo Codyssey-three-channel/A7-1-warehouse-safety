@@ -16,14 +16,14 @@ from app.services import glossary  # noqa: E402
 class GlossaryDataTests(unittest.TestCase):
     def test_terms_are_unique_and_leave_drums_out(self) -> None:
         terms = g.load_terms()
-        self.assertEqual(len(terms), 488)
+        self.assertEqual(len(terms), 481)
         self.assertEqual(len({glossary.norm(t) for t, _ in terms}), len(terms))
-        self.assertFalse([t for t, _ in terms if "드럼" in t])  # 드럼통은 말통이 아니다 (2026-12-24 결정)
+        self.assertFalse([t for t, _ in terms if "드럼" in t or t in ("철통", "철제통", "금속통", "강철통")])  # 드럼통은 말통이 아니다 (2026-12-24 결정)
 
     def test_human_questions_are_valid_and_new(self) -> None:
         human = eval_llm_json.load_gold_cases(g.BENCH / "llm_human_v1.jsonl")
         self.assertEqual(eval_llm_json.validate_gold_cases(human), [])
-        self.assertEqual(sum(c["category"] == "QUERY_PLAN" for c in human), 69)
+        self.assertEqual(sum(c["category"] == "QUERY_PLAN" for c in human), 70)
         self.assertEqual(sum(c["category"] == "REJECT" for c in human), 30)
         old = {c["prompt"] for name in ("llm_gold_v1.jsonl", "llm_unseen_v1.jsonl") for c in eval_llm_json.load_gold_cases(g.BENCH / name)}
         self.assertFalse(old & {c["prompt"] for c in human})
@@ -31,7 +31,7 @@ class GlossaryDataTests(unittest.TestCase):
 
 class NearestTests(unittest.TestCase):
     def test_same_order_as_the_service(self) -> None:
-        terms, engine = g.load_terms()[::9], create_engine("sqlite://")
+        terms, engine = sorted(g.load_terms()[::9]), create_engine("sqlite://")
         Base.metadata.create_all(engine)
         embedder = glossary.Embedder()
         self.assertEqual(embedder.name, glossary.NGRAM)
