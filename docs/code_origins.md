@@ -84,6 +84,7 @@
 - 사진 백업·복구: `storage_backup.py`
 - 평가 사진 정답표 도구: `scripts/bench/q40_manifest.py`, `q40_boxes.py`
 - 촬영분·장소로 다시 나누기: `scripts/dataset/clip_split.py`
+- 공개 사진을 학습 목록에 더하기: `scripts/dataset/add_open_photos.py`
 - Kaggle 학습 묶음: `scripts/training/kaggle/`
 - 가상 NVR·CCTV 시연: `scripts/demo/virtual_nvr.py`, `services/virtual_cctv.py`, `virtual_cctv.json`
 - 3D 평가 영상: `scripts/demo/render3d/`, `virtual_videos.json`. 물건은 Poly Haven(CC0), 작업자와 동작은 Microsoft Rocketbox(MIT) 자료다. 그린 영상과 사진은 `docs/assets/eval_videos/`에 있고 3D 자료 원본은 Git에 없다 ([출처](eval_videos_3d.md#5-자료의-출처))

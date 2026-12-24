@@ -101,8 +101,8 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 | `backend/app/` | 34개 `.py` · DB 37개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
 | `backend/alembic/versions/` | 11개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` → `0008_object_margin` → … → `0011_repair_substitute` |
 | `backend/tests/` | 27개 파일 · **421 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
-| `frontend/src/` | 29개 TS/TSX · **23 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
-| `scripts/dataset/` | 파이프라인 + **21 passed** | AI-Hub `510` / Roboflow 매핑·병합·혼입 검증, 촬영분·장소로 다시 나누기(`clip_split.py`) |
+| `frontend/src/` | 29개 TS/TSX · **24 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
+| `scripts/dataset/` | 파이프라인 + **24 passed** | AI-Hub `510` / Roboflow 매핑·병합·혼입 검증, 촬영분·장소로 다시 나누기(`clip_split.py`), 공개 사진 더하기(`add_open_photos.py`) |
 | `scripts/training/` | 학습/비교/변환/게이트, Kaggle 묶기 + **26 passed** | `train_yolo.py`, `compare_yolo.py`, `train_rfdetr.py`, `score_detectors.py`, `export_onnx.py`, `eval_on_q40.py` |
 | `scripts/bench/` | 벤치/골드셋 + **19 passed** | `llm_gold_v1.jsonl` (`100건`), `eval_llm_json.py`, `eval_zone_judgment.py`, `benchmark_inference.py` |
 | `scripts/ops/` | 운영 도구 + **5 passed** | `preflight_check.py`(모델 해시 확인 포함), `check_llm.py`, `check_notify.py`, `backup_restore.sh`, `run_training_comparison.py`, `build_wiki.py`(위키 만들기) |
@@ -158,8 +158,8 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 | 검사 | 명령 | 결과 |
 |---|---|---|
 | Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **421 passed** |
-| Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **23 passed** · 0 error |
-| Dataset 파이프라인 | `for t in scripts/dataset/test_*.py; do .venv/bin/python -m unittest $t; done` | **21 passed** |
+| Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **24 passed** · 0 error |
+| Dataset 파이프라인 | `for t in scripts/dataset/test_*.py; do .venv/bin/python -m unittest $t; done` | **24 passed** |
 | 학습 · 승격 게이트 | `for t in scripts/training/test_*.py scripts/training/kaggle/test_*.py; do .venv/bin/python -m unittest $t; done` | **27 passed** (4개는 `ultralytics`가 있을 때만 실행) |
 | LLM 골드셋 무결성 · 스코어러 | `python3 scripts/bench/eval_llm_json.py --validate-only && .venv/bin/python -m unittest scripts/bench/test_eval_llm_json.py -v` | **100건 valid · 7 passed** |
 | 구역 판정 · 변화 감지 평가 도구 | `.venv/bin/python -m unittest scripts/bench/test_eval_zone_judgment.py scripts/bench/test_q40_manifest.py scripts/bench/test_q40_boxes.py -v` | **20 passed** · [합성 장면 측정값](docs/change_gate_and_zone_accuracy.md) |

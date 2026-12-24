@@ -92,12 +92,31 @@ RF-DETR도 같은 사진으로 학습해 비교한다. 순서는 [YOLO26s와 RF-
 
 | 물건 | 지금 | 필요한 것 |
 |---|---|---|
-| 말통 | 0장 | 자료를 새로 모아야 한다. Roboflow `jerrycans`([받는 법](kaggle_training_guide.md))와 직접 찍은 학습용 사진 |
-| 소화기 | 촬영분 하나 | 다른 장소의 사진. Roboflow 소화기 자료와 직접 찍은 학습용 사진 |
-| 나무상자 | 0장 | 점검하기로 정했다. 직접 찍은 학습용 사진과 공개 자료를 모은다([이슈 49](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/49)). 나무 팔레트는 다른 물건이라 쓰지 않는다 |
+| 말통 | 창고 사진 0장, 공개 사진 16장 | **여전히 모자란다.** Roboflow `jerrycans`([받는 법](kaggle_training_guide.md))와 직접 찍은 학습용 사진 |
+| 소화기 | 촬영분 하나, 공개 사진 66장 | 우리 창고와 비슷한 곳에서 직접 찍은 학습용 사진 |
+| 나무상자 | 창고 사진 0장, 공개 사진 32장 | 점검하기로 정했다. 직접 찍은 학습용 사진을 더한다([이슈 49](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/49)). 나무 팔레트는 다른 물건이라 쓰지 않는다 |
 | 손수레 | 촬영분 12개 | 놓치는 비율이 15%로 가장 높다. 4-2로 사진을 되살린 뒤 다시 본다 |
 
 학습용으로 찍은 사진은 평가 사진(Q40)과 **장소와 날짜를 다르게** 한다.
+
+**공개 사진 114장을 모아 두었다(2026-12-24).** 비공개 저장소 [`A7-1-models`](https://github.com/Codyssey-three-channel/A7-1-models/tree/main/photos-2026-12-24)의 `photos-2026-12-24` 폴더에 라벨, 출처, 이용 조건(CC BY 2.0, CC BY-SA 2.0)과 함께 있다. 라벨은 AI가 그리고 고쳤고 사람은 아직 확인하지 않았다. 다음 학습에 넣는 순서는 이렇다.
+
+1. 4-2의 `clip_split.py`로 장소를 나눈 목록을 만든다.
+2. 사진 저장소를 받는다.
+
+   ```powershell
+   git clone https://github.com/Codyssey-three-channel/A7-1-models.git
+   ```
+
+3. 목록에 공개 사진을 더한다. 사진이 적어서 한 바퀴에 10번씩 보여 준다(`--repeat`).
+
+   ```powershell
+   python scripts/dataset/add_open_photos.py --base "<1의 새 폴더>" --photos "<A7-1-models 폴더>/photos-2026-12-24" --output "<또 다른 새 폴더>"
+   ```
+
+4. 새 폴더의 `dataset.yaml`로 학습한다. 창고 검증 사진은 그대로라서 지금 모델과 점수를 견줄 수 있다. 말통, 소화기, 나무상자는 `open_val.yaml`(26장)로 따로 잰다. 장수가 적으니 참고로만 본다.
+
+RF-DETR과 견주는 학습에는 넣지 않는다. 두 모델이 같은 자료로 배워야 하기 때문이다. 부엌이나 거리 사진이 많아 **우리 창고 사진을 대신하지 못한다.** 가르친 뒤 실제 카메라에서 다시 재기 전까지 "점검 불가"로 적는 기준은 그대로 둔다.
 
 ## 5. 모델 넣는 법
 

@@ -38,6 +38,7 @@ jobs:
           bash -n scripts/dataset/run_aihub_510_pipeline.sh
           python -m unittest scripts/dataset/test_dataset_pipeline.py -v
           python -m unittest scripts/dataset/test_clip_split.py -v
+          python -m unittest scripts/dataset/test_add_open_photos.py -v
           python -m unittest scripts/dataset/test_filter_train_near_duplicates.py -v
           python -m unittest scripts/dataset/test_parallel_validation.py -v
           python -m unittest scripts/dataset/test_restore_selected_training_data.py -v
