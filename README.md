@@ -9,7 +9,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](backend/requirements.txt)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)](backend/app/)
 [![React](https://img.shields.io/badge/React%20%2B%20TS-Frontend%201.4.0-61DAFB?logo=react&logoColor=black)](frontend/package.json)
-[![Tests](https://img.shields.io/badge/tests-476%20local-3fb950)](#-검증)
+[![Tests](https://img.shields.io/badge/tests-478%20local-3fb950)](#-검증)
 [![CI](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml/badge.svg)](https://github.com/Codyssey-three-channel/A7-1-integrated/actions/workflows/ci.yml)
 [![Alembic](https://img.shields.io/badge/Alembic-8%20revisions-58a6ff)](backend/alembic/versions/)
 [![LLM%20Gold](https://img.shields.io/badge/LLM%20gold%20set-100%20cases-8957e5)](scripts/bench/llm_gold_v1.jsonl)
@@ -100,7 +100,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 |---|---|---|
 | `backend/app/` | 34개 `.py` · DB 37개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
 | `backend/alembic/versions/` | 11개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` → `0008_object_margin` → … → `0011_repair_substitute` |
-| `backend/tests/` | 23개 파일 · **381 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
+| `backend/tests/` | 23개 파일 · **383 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
 | `frontend/src/` | 26개 TS/TSX · **20 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
 | `scripts/dataset/` | 파이프라인 + **21 passed** | AI-Hub `510` / Roboflow 매핑·병합·혼입 검증, 촬영분·장소로 다시 나누기(`clip_split.py`) |
 | `scripts/training/` | 학습/비교/변환/게이트, Kaggle 묶기 + **26 passed** | `train_yolo.py`, `compare_yolo.py`, `train_rfdetr.py`, `score_detectors.py`, `export_onnx.py`, `eval_on_q40.py` |
@@ -121,8 +121,8 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 <td width="25%" align="center">
 
 **자동 검증 테스트**
-### 476 passed
-<sub>Backend 381 · FE 20 · Bench/Data/Train/Ops/Demo 75</sub>
+### 478 passed
+<sub>Backend 383 · FE 20 · Bench/Data/Train/Ops/Demo 75</sub>
 
 </td>
 <td width="25%" align="center">
@@ -157,7 +157,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 
 | 검사 | 명령 | 결과 |
 |---|---|---|
-| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **381 passed** |
+| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **383 passed** |
 | Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **20 passed** · 0 error |
 | Dataset 파이프라인 | `for t in scripts/dataset/test_*.py; do .venv/bin/python -m unittest $t; done` | **21 passed** |
 | 학습 · 승격 게이트 | `for t in scripts/training/test_*.py scripts/training/kaggle/test_*.py; do .venv/bin/python -m unittest $t; done` | **26 passed** (4개는 `ultralytics`가 있을 때만 실행) |
@@ -165,7 +165,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 | 구역 판정 · 변화 감지 평가 도구 | `.venv/bin/python -m unittest scripts/bench/test_eval_zone_judgment.py scripts/bench/test_q40_manifest.py -v` | **12 passed** · [합성 장면 측정값](docs/change_gate_and_zone_accuracy.md) |
 | LLM Mock 기준선 | `PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode mock` | parse `1.0` · block `1.0` · table `0.90` · filter `0.16` |
 | 실제 GPT로 질문 100개 | `… eval_llm_json.py --mode service` | 조회 45/50, 거절 50/50. [점수를 읽는 법과 한계](docs/llm_connection.md#5-확인한-것) |
-| 로컬 LLM으로 질문 100개 | 위와 같음 | `qwen3:4b` 조회 22/50, 거절 44/50. `qwen3:8b` 조회 24/50, 거절 50/50. 아직 GPT를 대신할 수 없다 |
+| 로컬 LLM으로 질문 100개 | 위와 같음 | Qwen3.5-4B 조회 36/50, 거절 50/50. Qwen3.5-9B 조회 38/50, 거절 48/50. 기본은 GPT다 |
 | 운영 구성 전체 (Docker) | [학습 결과 5절](docs/training_results_2026-12-23.md#5-모델-넣는-법) → [런북 Step 7](docs/external_execution_runbook.md) | 2026-12-23에 한 번 띄워 등록·결재·실제 모델 판정·알림·보고서 PDF·백업·복구·모의 RTSP 끊김까지 확인 |
 | 가상 NVR 시연 도구 | `.venv/bin/python -m unittest scripts/demo/test_virtual_nvr.py -v` | **7 passed** · 실행 방법: [평가 사진](docs/virtual_cctv.md), [3D 평가 영상](docs/eval_videos_3d.md) |
 | 시크릿 스캔 (CI) | `gitleaks v8.30.1` (`--redact`, SHA-256 검증) | **pass** |
