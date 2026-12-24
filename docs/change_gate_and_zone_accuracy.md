@@ -103,7 +103,7 @@ python scripts/bench/eval_zone_judgment.py sensitivity --pairs 100 --start 7000
 DETECTOR_BACKEND=onnx DETECTOR_WEIGHTS_PATH=models/best.onnx python scripts/bench/eval_zone_judgment.py photos --manifest q40.jsonl --report-out runs/yolov8n.json
 ```
 
-모델마다 결과 파일을 만든 뒤 나란히 본다. 기준 사진 비교까지 넣으려면 `ZONE_INSPECTOR=reference`를 함께 준다. 모델이 볼 수 없다고 한 이탈 사진은 놓침으로 센다.
+물건을 놓친 비율과 mAP는 [물건의 위치 정답](q40_test_capture_guide.md#물건의-위치-정답-네모)으로 따로 잰다. 모델마다 결과 파일을 만든 뒤 나란히 본다. 기준 사진 비교까지 넣으려면 `ZONE_INSPECTOR=reference`를 함께 준다. 모델이 볼 수 없다고 한 이탈 사진은 놓침으로 센다.
 
 ```bash
 python scripts/bench/eval_zone_judgment.py compare runs/*.json

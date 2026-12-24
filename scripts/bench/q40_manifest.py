@@ -2,6 +2,7 @@
 """평가 사진의 정답표를 검사하고 q40.jsonl로 바꾼다. 찍은 사람과 정답을 확인하는 사람이 다르다.
 
   python scripts/bench/q40_manifest.py template data/q40      # spots.json, labels.csv 틀을 만든다
+  python scripts/bench/q40_manifest.py upright data/q40       # 휴대폰의 회전 정보가 있는 사진을 바로 세운다
   python scripts/bench/q40_manifest.py build data/q40         # 검사하고 data/q40/q40.jsonl을 만든다
 
 - 찍은 사람: 사진을 넣고 spots.json, labels.csv의 image·spot·scene·zone·intended(의도한 상태)를 채운다.
@@ -19,6 +20,8 @@ import json
 import sys
 from collections import defaultdict
 from pathlib import Path
+
+from PIL import Image, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 from app.services.geometry import compute_homography  # noqa: E402
@@ -62,6 +65,34 @@ def template(root: Path) -> None:
     labels.write_text(",".join(COLUMNS) + "\n001.jpg,장소1,장면001,비상구 앞,이탈,,\n", encoding="utf-8-sig")  # 엑셀에서 한글이 깨지지 않게
 
 
+def turned(path: Path) -> bool:
+    """회전 정보(EXIF)가 있으면 프로그램마다 다른 방향으로 열려 좌표가 어긋난다."""
+    with Image.open(path) as im:
+        return im.getexif().get(0x0112, 1) != 1
+
+
+def upright(root: Path) -> int:
+    """돌아간 사진을 바로 세워 저장한다. 원본은 '원본' 폴더에 남긴다."""
+    count = 0
+    for path in sorted(p for p in root.iterdir() if p.suffix.lower() in {".jpg", ".jpeg", ".png"}):
+        if not turned(path):
+            continue
+        keep = root / "원본" / path.name
+        if keep.exists():
+            raise SystemExit(f"원본이 이미 있습니다. 덮어쓰지 않습니다: {keep}")
+        keep.parent.mkdir(exist_ok=True)
+        path.rename(keep)
+        with Image.open(keep) as im:
+            ImageOps.exif_transpose(im).save(path, quality=95)
+        count += 1
+    return count
+
+
+def read_rows(root: Path) -> list[dict[str, str]]:
+    with (root / "labels.csv").open(encoding="utf-8-sig", newline="") as fh:
+        return [{c: (raw.get(c) or "").strip() for c in COLUMNS} for raw in csv.DictReader(fh)]
+
+
 def build(root: Path) -> tuple[list[dict], list[str], dict[str, dict[str, set[str]]]]:
     """(jsonl 줄, 고칠 것, 규칙별 장면)"""
     spots = json.loads((root / "spots.json").read_text(encoding="utf-8"))
@@ -69,10 +100,7 @@ def build(root: Path) -> tuple[list[dict], list[str], dict[str, dict[str, set[st
     photos: dict[str, dict] = {}
     seen: set[tuple[str, str]] = set()
     scenes: dict[str, dict[str, set[str]]] = defaultdict(lambda: {"위반": set(), "정상": set()})
-    with (root / "labels.csv").open(encoding="utf-8-sig", newline="") as fh:
-        rows = list(csv.DictReader(fh))
-    for n, raw in enumerate(rows, 2):
-        row = {c: (raw.get(c) or "").strip() for c in COLUMNS}
+    for n, row in enumerate(read_rows(root), 2):
         where = f"labels.csv {n}행({row['image']}, {row['zone']})"
         spot = spots.get(row["spot"])
         zone = spot and spot["zones"].get(row["zone"])
@@ -80,6 +108,8 @@ def build(root: Path) -> tuple[list[dict], list[str], dict[str, dict[str, set[st
         problem = None
         if not row["image"] or not (root / row["image"]).is_file():
             problem = "사진 파일이 없습니다"
+        elif turned(root / row["image"]):
+            problem = "회전 정보가 있는 사진입니다. upright를 먼저 실행하세요"
         elif not zone:
             problem = "spots.json에 없는 장소나 구역입니다"
         elif not row["scene"]:
@@ -109,16 +139,21 @@ def build(root: Path) -> tuple[list[dict], list[str], dict[str, dict[str, set[st
     for name, spot in spots.items():
         if spot.get("reference") and not (root / spot["reference"]).is_file():
             errors.append(f"spots.json {name}: 기준 사진이 없습니다: {spot['reference']}")
+        elif spot.get("reference") and turned(root / spot["reference"]):
+            errors.append(f"spots.json {name}: 기준 사진에 회전 정보가 있습니다. upright를 먼저 실행하세요")
     return list(photos.values()), errors, scenes
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["template", "build"])
+    ap.add_argument("cmd", choices=["template", "upright", "build"])
     ap.add_argument("folder", type=Path)
     a = ap.parse_args(argv)
     if a.cmd == "template":
         template(a.folder)
+        return 0
+    if a.cmd == "upright":
+        print(f"바로 세운 사진 {upright(a.folder)}장")
         return 0
     photos, errors, scenes = build(a.folder)
     for rule, s in sorted(scenes.items()):

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from score_detectors import conf_for_extras, count_errors, match, miss_difference, total
+from score_detectors import conf_for_extras, count_errors, match, miss_difference, per_object, to_markdown, total
 from to_coco import convert
 
 BOX = [0, 0, 10, 10]
@@ -39,6 +39,16 @@ class ScoreTests(unittest.TestCase):
         clips = ["a"] * 20 + ["b", "c", "d", "e"]
         d, lo, _ = miss_difference(clips, [0] * 24, [1] * 20 + [0] * 4)
         self.assertEqual((d, lo), (20, 0))
+
+    def test_single_model_report_shows_each_object(self):
+        errors = count_errors([[(0, BOX)], [(0, BOX)]], [[f(0, 0.9)], [f(1, 0.9)]], 0.5)
+        table = per_object(["box", "cart", "can"], {"box": 2, "cart": 0, "can": 0}, errors)
+        self.assertEqual(table["box"], {"objects": 2, "missed": 1, "extra": 0})
+        model = {"name": "m", "conf": 0.5, "map50": 0.5, "map50_95": 0.5, "missed": 1, "extra": 1, "ms": 1,
+                 "per_object": table, "per_class": {"box": 0.5, "cart": None, "can": None}}
+        text = to_markdown({"photos": 2, "clips": 2, "models": [model]})
+        self.assertIn("| m | box | 2 | 1 | 50.0% | 0 | 50.0% |", text)
+        self.assertIn("| m | cart | 0 | 재지 못함 | - | 1 | - |", text)
 
 
 class CocoTests(unittest.TestCase):

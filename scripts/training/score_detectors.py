@@ -77,6 +77,11 @@ def miss_difference(clips: list[str], a: list[int], b: list[int], rounds: int = 
     return sum(values), sums[int(rounds * 0.025)], sums[int(rounds * 0.975)]
 
 
+def per_object(names: list[str], counts: dict[str, int], errors: list[tuple[Counter, Counter]]) -> dict[str, dict]:
+    missed, extra = (sum((e[k] for e in errors), Counter()) for k in (0, 1))
+    return {n: {"objects": counts[n], "missed": missed[i], "extra": extra[i]} for i, n in enumerate(names)}
+
+
 def average_precision(coco: dict, preds: list[list[dict]]) -> dict:
     import numpy as np
     from pycocotools.coco import COCO
@@ -139,6 +144,15 @@ def to_markdown(report: dict) -> str:
     lines = ["# 모델 비교", "", f"사진 {report['photos']}장, 촬영분 {report['clips']}개. 네모가 {MATCH_IOU:.0%} 이상 겹치면 맞힌 것으로 센다.", "",
              "| 모델 | 신뢰도 기준 | mAP50 | mAP50-95 | 놓침 | 헛것 | 사진 한 장 |", "|---|---:|---:|---:|---:|---:|---:|"]
     lines += [f"| {m['name']} | {m['conf']} | {m['map50']:.1%} | {m['map50_95']:.1%} | {m['missed']} | {m['extra']} | {m['ms']}ms |" for m in models]
+    lines += ["", "## 물건별 놓침과 헛것", "", "모델마다 자기 신뢰도 기준을 썼다. 배우지 않은 물건은 모두 놓친 것으로 나온다.", "",
+              "| 모델 | 물건 | 정답 | 놓침 | 놓침 비율 | 헛것 | mAP50-95 |", "|---|---|---:|---:|---:|---:|---:|"]
+    for m in models:
+        for name, c in m["per_object"].items():
+            n, ap = c["objects"], m["per_class"].get(name)
+            cells = [str(c["missed"]), f"{c['missed'] / n:.1%}"] if n else ["재지 못함", "-"]
+            lines.append(f"| {m['name']} | {name} | {n} | {' | '.join(cells)} | {c['extra']} | {'-' if ap is None else f'{ap:.1%}'} |")
+    if len(models) == 1:
+        return "\n".join(lines) + "\n"
     lines += ["", f"## 헛것 수를 {first}에 맞췄을 때의 놓침", "",
               "신뢰도의 뜻이 모델마다 달라 이 표로 비교하는 것이 가장 공정하다. **차이의 범위가 0을 사이에 두면 우열을 말할 수 없다.**", "",
               f"| 물건 | 정답 | {' | '.join(f'''{m['name']} ({m['fair_conf']})''' for m in models)} |", "|---|---:|" + "---:|" * len(models)]
@@ -208,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
         base = base or [per_photo]
         report["models"].append({
             "name": name, "weights": str(weights), "conf": conf, **average_precision(coco, preds),
+            "per_object": per_object(names, report["objects"], errors),
             "missed": total(errors, 0), "extra": total(errors, 1), "ms": round(statistics.median(times)),
             "fair_conf": fair_conf, "fair_extra": total(fair, 1),
             "fair_missed": {n: missed[i] for i, n in enumerate(names)},
