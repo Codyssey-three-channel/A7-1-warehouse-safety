@@ -19,10 +19,10 @@
 
 ```mermaid
 flowchart LR
-    U1["현장 관리자 / 안전 담당자 / 구역 담당자"] -->|HTTPS / 브라우저| SYS["현장 안전선 CV 점검 시스템"]
-    CAM["IP CCTV / 모의 RTSP / (P2) NVR"] -->|RTSP / 프레임 조회 (읽기 전용)| SYS
-    SYS -->|선택적 외부 알림 웹훅/이메일| CH["Slack / SMTP (P1)"]
-    SYS -.->|외부 전송 차단| EXT["외부 LLM / 클라우드 AI (차단)"]
+    U1["현장 관리자 / 안전 담당자 / 구역 담당자"] -->|"HTTPS / 브라우저"| SYS["현장 안전선 CV 점검 시스템"]
+    CAM["IP CCTV / 모의 RTSP / (P2) NVR"] -->|"RTSP / 프레임 조회 (읽기 전용)"| SYS
+    SYS -->|"선택적 외부 알림 웹훅/이메일"| CH["Slack / SMTP (P1)"]
+    SYS -.->|"외부 전송 차단"| EXT["외부 LLM / 클라우드 AI (차단)"]
 ```
 
 ---
@@ -32,38 +32,38 @@ flowchart LR
 ```mermaid
 flowchart TB
     subgraph EDGE["현장 Edge 노드 (Docker Compose: edge profile)"]
-        COL["edge-collector\n(업로드/영상/모의 RTSP/NVR 어댑터)"]
-        INF["edge-detector\n(640px 전처리 · DetectorAdapter · 1회 팬아웃)"]
-        OUT["edge_outbox\n(로컬 SQLite/디스크 버퍼 · idempotency)"]
+        COL["edge-collector<br/>(업로드/영상/모의 RTSP/NVR 어댑터)"]
+        INF["edge-detector<br/>(640px 전처리 · DetectorAdapter · 1회 팬아웃)"]
+        OUT["edge_outbox<br/>(로컬 SQLite/디스크 버퍼 · idempotency)"]
         COL --> INF --> OUT
     end
 
     subgraph CENTRAL["중앙 서버 (Docker Compose: central profile)"]
-        PRX["Reverse Proxy (Nginx/Caddy)\nTLS · /api 프록시 · SSE 무버퍼링"]
-        FE["web (React 19 + Vite + TS)\n대시보드 · 알림 · 등록 · 5탭 결재함"]
-        API["api (FastAPI / Python 3.12)\nRBAC · 스트리밍 프록시 · 결재 엔진 · SSE"]
-        WRK["worker-cv / worker-default (Celery)\n비동기 2단계 재확인 · MobileSAM · 알림 · 승격 · 보존"]
-        BEAT["beat (Celery Beat)\n점검 주기 · 30분 부재 · 2시간 TTL · 결재 독촉 · 90일 정리"]
-        PG[("PostgreSQL 16\n업무 DB + 읽기 전용 LLM Role")]
-        RD[("Redis\nCelery Broker · Pub/Sub SSE")]
-        MO[("MinIO (S3 호환)\n원본/오버레이/재확인/샘플 · 90일 TTL")]
-        LLM["local-llm (Ollama)\nGemma 소형 모델 · 외부 Egress 0"]
+        PRX["Reverse Proxy (Nginx/Caddy)<br/>TLS · /api 프록시 · SSE 무버퍼링"]
+        FE["web (React 19 + Vite + TS)<br/>대시보드 · 알림 · 등록 · 5탭 결재함"]
+        API["api (FastAPI / Python 3.12)<br/>RBAC · 스트리밍 프록시 · 결재 엔진 · SSE"]
+        WRK["worker-cv / worker-default (Celery)<br/>비동기 2단계 재확인 · MobileSAM · 알림 · 승격 · 보존"]
+        BEAT["beat (Celery Beat)<br/>점검 주기 · 30분 부재 · 2시간 TTL · 결재 독촉 · 90일 정리"]
+        PG[("PostgreSQL 16<br/>업무 DB + 읽기 전용 LLM Role")]
+        RD[("Redis<br/>Celery Broker · Pub/Sub SSE")]
+        MO[("MinIO (S3 호환)<br/>원본/오버레이/재확인/샘플 · 90일 TTL")]
+        LLM["local-llm (Ollama)<br/>Gemma 소형 모델 · 외부 Egress 0"]
     end
 
-    USER["사용자 브라우저"] -->|HTTPS| PRX
-    PRX -->|/| FE
-    PRX -->|/api/v1 & /events/stream| API
-    OUT -->|POST /api/v1/edge/ingest (mTLS/토큰)| PRX
+    USER["사용자 브라우저"] -->|"HTTPS"| PRX
+    PRX -->|"/"| FE
+    PRX -->|"/api/v1 & /events/stream"| API
+    OUT -->|"POST /api/v1/edge/ingest (mTLS/토큰)"| PRX
     API --> PG
     API --> RD
     API --> MO
-    API -->|내부 전용 HTTP| LLM
+    API -->|"내부 전용 HTTP"| LLM
     RD --> WRK
     BEAT --> RD
     WRK --> PG
     WRK --> MO
-    WRK -->|Pub/Sub 알림 발행| RD
-    WRK -->|MinIO 적재 원본 조회 (Q29)| MO
+    WRK -->|"Pub/Sub 알림 발행"| RD
+    WRK -->|"MinIO 적재 원본 조회 (Q29)"| MO
 ```
 
 ---
