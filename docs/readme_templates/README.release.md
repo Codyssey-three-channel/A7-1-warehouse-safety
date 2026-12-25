@@ -24,9 +24,9 @@
 | 구성 | 최소 / 권장 사양 |
 |---|---|
 | 서버 | **`32GB RAM` + `RTX 3060 12GB` / `4060 8GB+`**, NVMe SSD |
-| CV 모델 | `YOLOv8n`(`.onnx` / `.pt` 단일 파일) + `MobileSAM`(온디맨드 언로드 `60s`) |
-| 로컬 LLM | `Ollama` `0.40.24` + **`qwen3:4b`** (`OLLAMA_THINK=false`, `OLLAMA_TEMPERATURE=0`, `OLLAMA_KEEP_ALIVE=2m`) |
-| 네트워크 | 외부 AI API egress **`0 bytes`**, `ai_net` 차단, `5432`/`6379`/`9000` 외부 미노출 |
+| CV 모델 | `YOLO26s` 67번째 에폭(임시, `.pt` 단일 파일) + `MobileSAM`(온디맨드 언로드 `60s`) |
+| 로컬 LLM (선택) | `Ollama` `0.40.24` + **`qwen3:4b`** (`OLLAMA_THINK=false`, `OLLAMA_TEMPERATURE=0`, `OLLAMA_KEEP_ALIVE=2m`) |
+| 네트워크 | 기본(`LLM_BACKEND=api`)은 질문 문장을 외부 GPT로 보낸다. 로컬 LLM이면 외부 AI API egress `0 bytes`. `ai_net` 차단, `5432`/`6379`/`9000` 외부 미노출 |
 
 ## 릴리즈 배포 절차 (Step-by-Step)
 
@@ -36,12 +36,11 @@ cp .env.prod.example .env.prod && vi .env.prod
 .venv/bin/python scripts/ops/preflight_check.py \
   --env-file .env.prod --check-compose docker-compose.yml
 
-# 2) 기동 (migrator 원샷 Alembic 0001~0004 후 api/worker 시작)
+# 2) 기동 (migrator 원샷 Alembic 0001~0013, 권한 설정 후 api/worker 시작)
 docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod \
   --profile central --profile llm up -d --build
 
-# 3) PostgreSQL 권한 강화 (append-only, v_llm_* 뷰, llm_ro 분리)
-psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/postgres/post_migrate_hardening.sql
+# 3) PostgreSQL 권한 강화 (append-only, v_llm_* 뷰, llm_ro 분리)는 2)에서 db-hardening이 자동으로 한다
 
 # 4) Ollama 모델 반입 & 100건 골드셋 실측 게이트
 docker compose exec local-llm ollama pull qwen3:4b

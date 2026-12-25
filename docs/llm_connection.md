@@ -263,7 +263,7 @@ PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode servic
 | `ngram` (기본) | 404/481 (84%) | 53/65 (82%) |
 | **`ollama`의 `bge-m3`** | **467/481 (97%)** | **57/65 (88%)** |
 
-용어를 이만큼 넣으면 `bge-m3`를 쓴다. **용어를 넣기 전에 먼저 켠다.** 넣은 뒤에 바꾸면 481개를 한꺼번에 다시 계산하는데, CPU 4개에서 33초가 걸려 시간 제한(20초)을 넘고 `ngram`으로 남는다. 비슷한 말이 사전에 많아 첫 번째 비율은 후하다. 새 질문은 `llm_human_v1.jsonl`이다. 구역 하나를 묻는 7개는 정답이 구역 이름이라 세지 않는다. **LLM이 그 용어를 보고 맞게 답하는지는 재지 않았다.** 이 용어들은 평가 자료이며 서비스의 사전에는 아직 들어 있지 않다.
+용어를 이만큼 넣으면 `bge-m3`를 쓴다. **용어를 넣기 전에 먼저 켠다.** 넣은 뒤에 바꾸면 다음 질문 때 481개를 다시 계산해서, CPU 4개에서는 그 질문이 33초쯤 걸린다. 비슷한 말이 사전에 많아 첫 번째 비율은 후하다. 새 질문은 `llm_human_v1.jsonl`이다. 구역 하나를 묻는 7개는 정답이 구역 이름이라 세지 않는다. **LLM이 그 용어를 보고 맞게 답하는지는 재지 않았다.** 이 용어들은 평가 자료이며 서비스의 사전에는 아직 들어 있지 않다.
 
 ```bash
 EMBEDDING_BACKEND=ollama PYTHONPATH=backend .venv/bin/python scripts/bench/eval_glossary.py

@@ -13,6 +13,7 @@
 /                               SCR-02 초기 대시보드 (담당 섹터 · 실시간 SSE · 장애 배너)
 /sectors/:zoneId                SCR-03 섹터 상세 (공장→라인→구역 트리 + 오버레이)
 /cameras/:cameraId/calibration  SCR-04 카메라 · 4점 Homography 보정 · 헬스
+/zones/new                      구역 등록 (번호 없음, SCR-03에서 들어간다)
 /zones/:zoneId/register         SCR-05 구역 다각형 · 물체 등록 / 세그멘테이션 / 다각도 촬영
 /alerts                         SCR-06 알림 목록 ([당일 종결] | [조치 필요] 탭)
 /alerts/:eventId                SCR-07 알림 상세 (증거 · 타임라인 · 원인/TTL · 조치 · 결재 연계)
@@ -39,14 +40,14 @@
 | `SCR-02` 대시보드 | 전체 | 전체 | 전체 | 담당 구역 기본 | 열람 |
 | `SCR-03` 섹터 상세 | 전체+상신 | 전체+상신 | 전체+상신 | 담당 열람 | 열람 |
 | `SCR-04` 카메라·보정 | 관리+상신 | 관리+상신 | 보정 상신 | 헬스 열람 | 숨김 |
-| `SCR-05` 물체 등록·촬영 | 관리+상신 | 관리+상신 | 관리+상신 | 숨김 | 숨김 |
+| `SCR-05` 물체 등록·촬영 | 관리+상신 | 관리+상신 | 관리+상신 | 맡은 구역 상신 | 숨김 |
 | `SCR-06/07` 알림·조치 | 전체 | 전체+결재요청/확정 | 전체+확정 | `PRIMARY/BACKUP` 조치(`CC` 열람) | 열람 |
 | `SCR-08` 보고서 | 전체+상신 | 전체+상신 | 전체+상신 | 열람 | 열람 |
 | `SCR-09` 교육(P1) | 관리 | 관리 | 관리 | 본인 관련 열람 | 열람 |
 | `SCR-10` LLM(P1/P2) | 조회+초안 | 조회+초안 | 조회+초안 | 조회 | 조회 |
 | `SCR-11` 결재함 | 5탭+결재 | 5탭+결재 | 5탭+결재 | 상신/참조(지정 시 결재) | 숨김 |
 | `SCR-12` 템플릿/대결 | 전체 | 템플릿+본인 대결 | 본인 대결 | 본인 대결 | 숨김 |
-| `SCR-13` 관리·감사 | 전체 | 알림 정책 열람 | 알림 정책 편집 | 숨김 | 숨김 |
+| `SCR-13` 관리·감사 | 전체 | 알림 정책 상신, 감사 기록 열람 | 알림 정책 상신, 감사 기록 열람 | 숨김 | 숨김 |
 
 > 프론트 숨김은 UX 목적일 뿐, 실제 인가는 백엔드 RBAC 미들웨어가 강제한다.
 
@@ -101,14 +102,14 @@
 - **액션:** `[구역/규칙 수정 상신]`(`SCR-05`, `F-15` Draft), `[물체 등록]`(`SCR-05`).
 - **안전 거리 그리기:** 규칙과 물체의 `바꾸기`에서 `[안전 거리를 사진에서 그리기]`를 누르면 사진에 구역과 안전 거리(빨간 점선)가 보이고, 누르거나 끌어 맞추면 cm 칸이 바뀐다. 구역 등록 화면(`/zones/new`)도 같다.
 - **상태:** `결재 대기` 중인 초안이 있을 경우 상단에 *"승인 대기 중인 개정 초안이 있습니다(운영본 유지 중)"* 배너 + `[결재 보기]` 링크.
-- **API:** `GET /zones/{id}`, `GET /zones/{id}/objects`, `GET /zones/{id}/rules`, `GET /assignments`, `GET /inspections?zone_id=...`.
+- **API:** `GET /zones/{id}`(물체, 규칙, 담당자, 최근 점검 포함).
 
 ### SCR-04. 카메라 · 4점 Homography 보정 (`/cameras/:cameraId/calibration`)
 - **구성:** 카메라 목록·입력 유형(`UPLOAD`/`VIDEO`/`MOCK_RTSP`/`NVR`)·환경변수 키명(값 마스킹)·헬스 타임라인, **4점 보정 캔버스**(기준 이미지 위 바닥 사각 4점 클릭 + 실제 가로/세로 `cm` 입력 + 변환 격자 미리보기 + `재투영 오차` 표시).
 - **특수 UX:** 미보정 시 저장 가능하나 경고 배너 유지; 기존 보정 수정 시 `[보정 변경 결재 상신]`(`RULE_CALIB_CHANGE`).
 - **수동 테스트 입력(P0):** 이미지 파일 업로드. 동영상(`F-17`)은 파일, 간격(초), 찍기 시작한 시각을 받고, 끝나면 사진마다 시각과 판정 단추, 고른 사진의 판정 그림, 알림 링크를 보인다. 모의 RTSP는 화면 대신 `scripts/demo/virtual_nvr.py`로 한다.
 - **카메라 이동 안내:** 움직인 것으로 보면 언제부터인지와 할 일을 위에 보인다.
-- **API:** `GET/POST/PATCH /cameras`, `GET /cameras/{id}/health`, `PUT /cameras/{id}/calibration`(초안 상신), `POST /inspections/upload`, `POST /inspections/video`, `POST /streams/mock-rtsp/start`.
+- **API:** `GET/POST /cameras`, `POST /cameras/{id}/reference-photo`, `GET /cameras/{id}/health`, `PUT /cameras/{id}/calibration`(초안 상신), `POST /inspections/upload`, `POST /inspections/video`.
 
 ### SCR-05. 구역 다각형 · 물체 등록 / 세그멘테이션 / 다각도 촬영 (`/zones/:zoneId/register`)
 - **3개 모드 탭:**
@@ -117,15 +118,15 @@
      - **등록한 모습(`F-16`):** 종류에서 `목록에 없음`을 고르면 물체명을 종류로 쓰고 윤곽을 필수로 받는다. `등록할 것`에서 이미 등록한 물체를 고르면 다른 면의 모습을 더한다. 특징점이 적으면 결재를 올린 뒤 알려 준다. 섹터 상세의 물체 편집에서 모습을 보고 지운다.
   3. **맞춤 데이터셋 다각도 촬영(`P2`):** 사진 다중 업로드/웹캠 촬영, 라벨 보정, `split` 선택(`train`/`val`/`test`, `is_synthetic=true`일 때 `test` 옵션 비활성화).
 - **결재 연계:** 핵심 항목 변경은 `[결재 상신]`(diff 미리보기 표시), 사소한 메모 수정은 `[즉시 저장(사후 통보)]`.
-- **API:** `POST /objects/segment-preview`, `POST /zones/{id}/objects`, `POST /approvals`, `POST /custom-datasets/{id}/samples`.
+- **API:** `POST /objects/segment-preview`, `POST /zones/{id}/objects`, `POST /approvals`, `POST /custom-datasets/{id}/photos`, `POST /custom-datasets/{id}/samples`.
 
 ### SCR-06. 알림 목록 (`/alerts`)
 - **탭 분리 (`[확정]` Q10):**
   - **`당일 종결` 탭:** 당일(KST `00:00~23:59`, **`resolved_at` 기준 `Q31`**) `RESOLVED`/`FALSE_POSITIVE`로 최종 종결된 건만 표시.
   - **`조치 필요` 탭:** 열린·진행·사후처리 대기·결재 대기 건 모두 표시(해소/최종 결재 전까지 절대 사라지지 않음).
-- **필터:** `"안전 알림"` 3단계(`주의`/`확인 필요`/`우선 확인`), `잠정`/`확정`, `FULL_ABSENCE`/`LOW_QUANTITY`, `걸침`, `점검 불가`, 섹터, 담당자, 기간.
+- **필터:** `"안전 알림"` 3단계(`주의`/`확인 필요`/`우선 확인`), 구역, 주 담당자, 발생일.
 - **표시 컬럼:** 등급 배지, 구역/객체, 판정·세부유형, 최초/최근 관측 시각(`captured_at` KST), 반복 횟수(`occurrence_count`), 조치 상태, 결재 상태, 주 담당자.
-- **API:** `GET /events?tab=today_closed|action_required&...`, `GET /events/stream`(SSE 신규/갱신 즉시 반영).
+- **API:** `GET /events?tab=today_closed|action_required&...`, `POST /events/bulk-in-use`, `GET /events/stream`(SSE 신규/갱신 즉시 반영).
 
 ### SCR-07. 알림 상세 (`/alerts/:eventId`)
 ```text
@@ -147,7 +148,7 @@
 +-----------------------------------+-------------------------------------+
 ```
 - **권한 제어:** 증거 이미지는 **FastAPI 스트리밍 프록시**로 서빙(`Q30`, 90일 만료·파기된 일반 증빙은 **`보존 기간 만료로 파기됨(해시 보존)` 플레이스홀더** 표시). `CC`·`VIEWER`는 폼 읽기 전용; `ZONE_ASSIGNEE`는 `[조치 저장]`/`[결재 상신]`만 가능(직접 오탐 확정/`우선 확인` 종결 버튼 비활성). `'주의'` 등급은 현장 해소 시 자동 종결 사유 로그 표시.
-- **API:** `GET /events/{id}`, `GET /events/{id}/deliveries`, `POST /events/{id}/ack`, `POST /events/{id}/verdict`, `POST /events/{id}/actions`, `POST /events/{id}/recheck`, `POST /approvals`.
+- **API:** `GET /events/{id}`(보낸 알림 포함), `POST /events/{id}/ack`, `POST /events/{id}/verdict`, `POST /events/{id}/actions`, `POST /events/{id}/action-photo`, `POST /events/{id}/recheck`, `POST /events/{id}/resolve`, `POST /approvals`.
 
 ### SCR-08. 보고서 (`/reports`)
 - **필터:** 단위(`주간` / `월간` / **`연간(달력연도 1~12월)`**), 연도/기간, 데이터 유형(**`내부 3정5S`** | **`법정 참고`**), 공장/라인/구역, 담당자, 버전(`실시간 초안` | `승인 확정본 v1/v2`).
@@ -155,17 +156,17 @@
 - **차트/표:** 기간별 추이 막대/선 차트(`captured_at` KST 기준), 반복 위반 TOP 구역, 담당자별 처리 현황.
 - **액션:** `[CSV 내보내기]`(감사 로그 기록), `[공식 보고서 결재 상신]`(`REPORT_OFFICIAL`, 확정 시 JSON+SHA-256 잠금 + **`PDF` 다운로드(P1, `Q33`)**, 인용 증빙 `is_pinned` 파기 제외 `Q30`, 재수정은 개정판 `v2` 상신).
 - **고지:** 법정 참고 탭 상단에 *"참고용 초안 — 안전 담당자 최신 법령 검증 필수, 법정 점검 미대체"* 고정 배너.
-- **API:** `GET /reports/summary`, `GET /reports/export.csv`, `POST /approvals`.
+- **API:** `GET /reports/summary`, `GET /reports/export.csv`, `POST /reports/submit-official`, `GET /reports/{id}/pdf`.
 
 ### SCR-09. 교육 · 개선 관리 (`/training`, `P1`)
 - **구성:** 교육 이력 테이블(일자, 대상 그룹, 내용, 연관 반복 위반 수, 확인자), `[교육 등록]` 모달(연관 이벤트 다중 연결, 참석자 입력, 즉시 반영 + 결재선 사후 통보 안내 배지).
-- **API:** `GET/POST/PATCH /training-records`.
+- **API:** `GET/POST /training-records`.
 
 ### SCR-10. 내부 소형 LLM 질의 · 설정 초안 (`/assistant`, `P1`/`P2`)
 - **표시 배지:** `"내부 로컬 LLM · 외부 전송 0"`.
 - **탭 1 — 자연어 조회(`P1`):** 질문 입력 → 생성된 JSON 조회 계획/검증 필터 투명 표시 → 결과 표(row limit 안내) → 오류 시 허용 질문 예시 제안.
 - **탭 2 — 설정 초안(`P2`):** 자연어 설정 요청 → 변경 전/후 diff JSON 미리보기 → `[결재라인으로 상신]` 버튼(직접 저장 버튼 **없음**).
-- **API:** `POST /llm/query`, `POST /llm/config-drafts`, `POST /approvals`.
+- **API:** `POST /llm/query`, `POST /llm/config-drafts`, `POST /llm/config-drafts/{id}/submit-approval`, `GET/POST /llm/glossary`, `DELETE /llm/glossary/{id}`, `POST /llm/glossary/gaps/{id}/dismiss`.
 
 ### SCR-11. 전자결재함 (`/approvals`, `F-15`)
 ```text
@@ -189,7 +190,7 @@
 ### SCR-12. 결재 템플릿 · 대결 위임 관리 (`/approvals/admin`, `P1`)
 - **탭 1 — 템플릿:** 업무 유형(`doc_type`)·구역·중요도별 정책(`MANDATORY`/`NOTIFY_ONLY`/`EXEMPT`), 단계 빌더(`REVIEW`/`AGREE`/`DELEGATED_FINAL`/`FINAL_APPROVE`/`CC`), 기한(`due_hours`), 승격 대상 설정.
 - **탭 2 — 대결 위임:** 위임자, 대결자, 문서 범위, `valid_from`~`valid_to`, 사유, 활성 토글.
-- **API:** `GET/POST/PUT /approval-templates`, `GET/POST/PATCH /approval-delegations`.
+- **API:** `GET /approval-templates`, `PUT /approval-templates/{id}`, `GET/POST /approval-delegations`, `POST /approval-delegations/{id}/end`.
 
 ### SCR-13. 관리 · 감사 로그 · 시스템 설정 (`/admin`)
 - **탭 구성:**
@@ -197,4 +198,4 @@
   2. **알림 정책:** `"안전 알림"` 3단계별 채널(`SSE`/외부 웹훅·이메일), 재알림 간격, 승격 시간, 운영 시간표(`zone_schedules`).
   3. **시스템 설정:** 증거 보존기간(기본 `90일` `[임시 프리셋]`), 얼굴 블러 토글(기본 `OFF`), 쿨다운 기본값, 연간 기준(`CALENDAR_YEAR` 고정 안내), Edge/LLM 상태.
   4. **감사 로그:** 기간·사용자·액션·리소스 필터, `before_json`/`after_json` diff 뷰어(수정·삭제 버튼 없음).
-- **API:** `GET/PUT /notification-policies`, `GET /audit-logs`, `GET/PUT /settings`, `POST /retention/run`.
+- **API:** `GET /notification-policies`, `PATCH /notification-policies/{id}`, `GET /audit-logs`, `GET /settings`(값은 서버의 환경 변수로 바꾼다), `POST /retention/run`.

@@ -2,14 +2,14 @@
 
 두 가지를 나눠 적는다. **1~3절은 팀에서 누가 무엇을 맡는지**, **4절은 프로그램 안에서 사용자가 무엇을 할 수 있는지**다.
 
-> **상태: 정함(2026-12-23).** 영역별 담당은 "각 부분을 가져온 원본 저장소의 작성자가 맡는다"는 기준으로 정했다. 그 기준으로 나뉘지 않는 일은 맡은 양과 만들어 본 경험을 보고 나눴다. **cho와 cheol 작성자 본인의 확인은 아직 받지 않았다.** 어렵다고 하면 이 문서를 고친다.
+> **상태: 정함(2026-12-23).** 영역별 담당은 "각 부분을 가져온 원본 저장소의 작성자가 맡는다"는 기준으로 정했다. 그 기준으로 나뉘지 않는 일은 맡은 양과 만들어 본 경험을 보고 나눴다. cho와 cheol 작성자 모두 2026-12-24에 맡은 역할을 확인했다([이슈 53](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/53), [이슈 54](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/54)). 일부 담당은 그 뒤인 2026-12-25에 바뀌었다. 어렵다고 하면 이 문서를 고친다.
 
 ## 1. 정해진 것
 
 | 할 일 | 맡은 사람 | 기한 | 상태 |
 |---|---|---|---|
 | 평가 사진 만들기 | giyeop 작성자 | 12/28 | 정함. 직접 찍지 않고 [합성](synthetic_data_guide.md#구역-판정을-재는-사진)으로 대신한다(2026-12-25) |
-| 평가 사진 정답 확인 | cho 작성자 | 12/30 | **본인 확인을 기다린다** |
+| 평가 사진 정답 확인 | cho 작성자 | 12/30 | 확인용 30장을 보는 일이 남았다 |
 
 정답은 프로그램이 3D 위치로 계산하고, 만들지 않은 사람이 30장을 골라 맞는지 본다.
 
@@ -22,7 +22,7 @@
 | **giyeop 작성자** | 서버와 DB, 로그인·권한, 전자결재, 보고서 PDF | `backend/app/`, `backend/alembic/` |
 | | 화면 | `frontend/src/` |
 | | 현장 장비, 배포, 백업, 보안 | `edge/`, `infra/`, `docker-compose*.yml`, `scripts/ops/` |
-| | 데이터 준비와 학습 | `scripts/dataset/`, `scripts/training/`, `configs/` |
+| | 데이터 준비와 학습 도구 (학습은 아래 "팀 전체의 일"에서 모델별로 나눈다) | `scripts/dataset/`, `scripts/training/`, `configs/` |
 | | 결정 로그와 설계 문서 | `docs/` |
 | **cho 작성자** | 연속 관측 뒤 알림 | `backend/app/services/alert_confirm.py` |
 | | 질문 조회와 외부 LLM API | `backend/app/services/llm_query.py`, `backend/app/services/adapters.py`의 LLM 부분 |
@@ -54,7 +54,7 @@
 |---|---|
 | 회의와 일정, 명세 관리 | giyeop 작성자 |
 | 법령 원문 확인([참고표](legal_reference_table.md), 보관 기간) | cho 작성자. 최종 검토는 안전 담당자나 멘토에게 부탁한다 |
-| YOLO26s와 RF-DETR 비교([이슈 32](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/32)) | cho 작성자. 2026-12-25에 옮겼다 |
+| YOLO26s와 RF-DETR 비교([이슈 32](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/32)) | giyeop 작성자. 2026-12-25에 cho 작성자에게서 옮겼다 |
 | 개수, 다른 물건, Qwen 점수 재기 | cheol 작성자. 어느 모델을 쓸지는 팀이 정한다 |
 | 걸침 기준 다시 재기 | cho 작성자 |
 | 합성 사진과 라벨 만들기 | 세 사람 모두. 물건을 나눠 맡고 [기준](synthetic_data_guide.md)을 따르고, 학습용과 평가용은 서로 바꿔 만든다([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82), [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)) |

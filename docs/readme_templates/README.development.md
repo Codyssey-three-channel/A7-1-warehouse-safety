@@ -6,7 +6,7 @@
 
 [![Branch](https://img.shields.io/badge/branch-development-d29922)](../branch_strategy.md)
 [![CI](https://img.shields.io/badge/CI-3%2F3%20pass-3fb950)](../../.github/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-117%20passed-3fb950)](#-pr-전-필수-체크)
+[![Tests](https://img.shields.io/badge/tests-726-3fb950)](#-pr-전-필수-체크)
 
 [**`main` 기준선**](../../README.md) · [**브랜치 전략**](../branch_strategy.md) · [**TDD 계획**](../test_plan_tdd.md) · [**LLM 계획**](../llm_selection_and_training_plan.md)
 
@@ -36,11 +36,11 @@ docker compose --profile central --profile edge up -d
 
 | 검사 | 명령 | 기대 결과 |
 |---|---|---|
-| Alembic 왕복 + Backend TDD | `.venv/bin/pytest backend/tests -v` | 전체 pass (`86+`) |
-| Frontend 타입 · 테스트 · 빌드 | `cd frontend && npx tsc --noEmit && npm test && npm run build` | 0 error (`13+`) |
-| Dataset 파이프라인 | `.venv/bin/python -m unittest scripts/dataset/test_dataset_pipeline.py -v` | `10/10 OK` |
+| Alembic 왕복 + Backend TDD | `.venv/bin/pytest backend/tests -v` | 전체 pass (`516`) |
+| Frontend 타입 · 테스트 · 빌드 | `cd frontend && npx tsc --noEmit && npm test && npm run build` | 0 error (`45`) |
+| Dataset 파이프라인 | `.venv/bin/python -m unittest scripts/dataset/test_dataset_pipeline.py -v` | `13/13 OK` |
 | 학습 · 승격 게이트 | `.venv/bin/python -m unittest scripts/training/test_training_pipeline.py -v` | `4/4 OK` |
-| LLM 골드 평가셋 | `python3 scripts/bench/eval_llm_json.py --validate-only && .venv/bin/python -m unittest scripts/bench/test_eval_llm_json.py -v` | `100건 valid · 4/4 OK` |
+| LLM 골드 평가셋 | `python3 scripts/bench/eval_llm_json.py --validate-only && .venv/bin/python -m unittest scripts/bench/test_eval_llm_json.py -v` | `100건 valid · 7/7 OK` |
 | 시크릿 스캔 | `gitleaks git --no-banner --redact --verbose .` | 0 leak |
 
 ## 개발 규칙
@@ -54,8 +54,7 @@ docker compose --profile central --profile edge up -d
 
 ## 현재 개발 백로그
 
-- [ ] `docs/design/`·`demo_runbook.md`·`meeting_2026-12-22_pack.md` 내 구 `gemma3` 표기를 `qwen3:4b`(기본)·Tier 2 폴백으로 일괄 동기화
-- [ ] `approval_service.py`·`CONFIG_DRAFT_JSON_SCHEMA`에 `ZoneRule` 6개 외 설정 필드 확장 검토
+- [ ] `approval_service.py`·`CONFIG_DRAFT_JSON_SCHEMA`에 `ZoneRule` 7개 외 설정 필드 확장 검토
 - [ ] GitHub Actions `Node.js 20` deprecation 경고 대응 (`actions/checkout`, `setup-python`, `setup-node`)
 - [x] `minio/minio` 아카이브(`2026-04-25`) → SeaweedFS로 교체
 

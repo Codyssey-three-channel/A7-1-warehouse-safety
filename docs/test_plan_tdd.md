@@ -1,6 +1,6 @@
 # TDD 테스트 계획 및 추적성 매트릭스 (Test Plan v1.4)
 
-> **먼저 읽을 것:** 아래 내용 가운데 보관 기간, 알림 조건, 외부 LLM 사용 등은 2026-12-22에 바뀌었다. 다른 곳은 [통합 명세](team_spec_2026-12-22.md)가 우선한다.
+> **먼저 읽을 것:** 아래 내용 가운데 보관 기간, 알림 조건, 외부 LLM 사용 등은 2026-12-22에 바뀌었다. 다른 곳은 [통합 명세](team_spec_2026-12-22.md)가 우선한다. 2026-12-20 뒤에 더한 시험은 이 표에 없다. 전체는 [`backend/tests/`](../backend/tests/)에 있다.
 
 - **작성일:** 2026-12-20
 - **목적:** 요구사항(`F-01`~`F-15`), 유즈 케이스(`UC-01`~`UC-11`), 결정 로그(`Q1`~`Q42`), **데모/실제 서비스(운영) 완전 분리**, 보안/RBAC, Edge 버퍼, 프론트엔드 UI, 데이터셋 파이프라인에 대한 TDD 테스트 항목 및 자동화 검증 매트릭스 정의.
@@ -71,7 +71,7 @@
 |---|---|---|---|
 | `T-INSP-01` | `idempotency_key` 중복 방지 | 재전송 시 `duplicate=true`, DB 중복 `0건` | `test_inspection_events.py` |
 | `T-INSP-02` | 업로드 용량/빈 파일/잘못된 Edge 토큰 | 빈 파일 `422`, `20MB` 초과 `413`, 오토큰 `401` | `test_inspection_events.py` |
-| `T-INSP-03` | `UC-01`/`UC-02` `KEEP_OUT` → `PRIORITY` | `is_provisional_alert=true`, SSE 브로커 전파 | `test_inspection_events.py` |
+| `T-INSP-03` | `UC-01`/`UC-02` `KEEP_OUT` → `PRIORITY` | 두 번째 관측에서 알림(`is_provisional_alert=false`), SSE 브로커 전파 | `test_inspection_events.py` |
 | `T-INSP-04` | `UC-03` 비상구 해소 시 자동 종결 금지 | `PRIORITY` → `POST_ACTION_PENDING` (자동 `RESOLVED` 금지) | `test_inspection_events.py` |
 | `T-INSP-05` | `UC-04` 소화기 부재 / `UC-05` 말통 `3→2→0` | `소화기존-03`(`is_priority_safety=true`) `FULL_ABSENCE`→`PRIORITY`(일반 필수품은 `NEEDS_REVIEW`), `LOW_QUANTITY` 자동 종결 허용, `FULL_ABSENCE` 미허용 | `test_inspection_events.py` |
 | `T-INSP-06` | `UC-06` 경계 걸침 / `UC-07` 재확인 불가 / `UC-08` 장애 | `BOUNDARY`(위반 제외), `UNVERIFIABLE`(정상 치환 금지), `INSPECTION_UNAVAILABLE` | `test_inspection_events.py` |
@@ -104,7 +104,7 @@
 | `T-LLM-02` | `F-12b` LLM 설정 초안 → `F-15` 승인 전 미반영 | 직접 저장 차단, `LLM_CONFIG` 승인 후에만 적용 | `test_llm_reports_admin.py` |
 | `T-DS-01` | 맞춤 데이터셋 `is_synthetic=true` + `test` 차단 | `422` 거부, `train`/`val` 허용 | `test_llm_reports_admin.py` |
 | `T-RET-01` | 30일 보관 정리 (보고서 사진 1년, 보고서 PDF 3년) | 만료 비고정 증빙 `410 Gone`, 고정 증빙 `200 OK` | `test_llm_reports_admin.py` |
-| `T-DS-02` | AI-Hub `510` / Roboflow 리매핑·분할 검증 | `test_dataset_pipeline.py` 10건 통과 (`image-search/` 차단, `UA-02/04`·`UC-18/19/20` 필터, `UC-18` 빈 라벨 보존, `SO-22` 수동 선별 jsonl, 래퍼 CLI 플래그 검증 포함) | `test_dataset_pipeline.py` |
+| `T-DS-02` | AI-Hub `510` / Roboflow 리매핑·분할 검증 | `test_dataset_pipeline.py` 13건 통과 (`image-search/` 차단, `UA-02/04`·`UC-18/19/20` 필터, `UC-18` 빈 라벨 보존, `SO-22` 수동 선별 jsonl, 래퍼 CLI 플래그 검증 포함) | `test_dataset_pipeline.py` |
 
 ### G. Edge `edge_outbox` (`T-EDGE-*`)
 

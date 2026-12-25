@@ -101,7 +101,7 @@
 
 | 구역 | 규칙 유형 | 촬영 목표 클래스 | 최소 권장 장수 |
 |---|---|---|---|
-| 복도·비상구 앞 | `KEEP_OUT` | `cardboard_box`, `wood_crate`, `hand_cart`, `person` | 상황별 각 20장+ (정상 포함) |
+| 복도·비상구 앞 | `KEEP_OUT` | `cardboard_box`, `wood_crate`, `hand_cart` | 상황별 각 20장+ (정상 포함) |
 | 자재 정위치 3정5S 구역 | `KEEP_IN` | `cardboard_box`, `wood_crate`, `hand_cart` | 정상/걸침(`BOUNDARY`)/이탈 각 15장+ |
 | 말통 세트(`jerrycan` PoC) | `ABSENCE_WATCH` | `jerrycan` | **3개(정상) / 2개(`LOW`) / 0개(`FULL`)** 각 15장+ |
 | 소화기 세트(`fire_extinguisher` PoC) | `ABSENCE_WATCH` | `fire_extinguisher` | **2개 / 1개 / 0개** 각 15장+ |

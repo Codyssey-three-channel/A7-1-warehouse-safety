@@ -1,7 +1,7 @@
 # YOLO26s와 RF-DETR 비교
 
-- **지금 상태:** 도구는 준비됐고 **RF-DETR은 아직 우리 사진으로 학습하지 않았다.** 사진과 GPU가 있는 학습 PC에서 3절을 실행해야 한다.
-- 쓸 모델은 YOLO26s로 정했다. 이 비교에서 RF-DETR이 뚜렷하게 나으면 바꾼다([학습 결과](training_results_2026-12-23.md)).
+- **지금 상태:** **학습 PC에서 RF-DETR을 학습하는 중이다.** 끝난 결과는 아직 없다([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)).
+- 쓸 모델은 아직 정하지 않았다. 그때까지 YOLO26s를 임시로 쓰고, 이 비교를 보고 정한다([학습 결과](training_results_2026-12-23.md)).
 
 ## 1. 구조가 다른데 비교해도 되나
 
@@ -130,4 +130,4 @@ RF-DETR로 바꾸게 되면 `train_manifest.json`의 `model_card`를 `backend/ap
 | 학습한 RF-DETR을 서비스의 탐지기(`RFDETRDetector`)로 열기 | 열리고 물건을 찾는다 |
 | 한 장에 걸리는 시간 (CPU 4개, 1920×1080) | YOLO26s 약 0.06초, RF-DETR Small 약 0.17초 |
 
-합성 사진은 색칠한 네모라서 **이 점수로 두 모델의 우열을 말할 수 없다.** Windows와 RTX 4060 8GB에서 도는지, 얼마나 걸리는지는 확인하지 못했다. 그래서 ③을 먼저 한다.
+합성 사진은 색칠한 네모라서 **이 점수로 두 모델의 우열을 말할 수 없다.** 이 시험을 할 때는 Windows와 RTX 4060 8GB에서 도는지, 얼마나 걸리는지 확인하지 못했다. 그래서 ③을 먼저 한다.

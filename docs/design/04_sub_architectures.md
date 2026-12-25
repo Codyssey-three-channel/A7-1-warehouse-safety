@@ -135,7 +135,7 @@ Heartbeat / Error ───────► DetectorAdapter (1회 추론)        
 [Prompt Builder]  ← 허용 스키마 메타데이터만 주입 (이미지·개인정보·타 site 미주입)
           │
           ▼
-[LLMAdapter] ──► 내부 로컬 서빙 (Ollama: Gemma 소형 모델, Q39 · Mock 병행)
+[LLMAdapter] ──► 내부 로컬 서빙 (Ollama: 기본값 qwen3:4b, Q39 · Mock 병행)
                  * 외부 인터넷 Egress 완전 차단
           │
           ▼ (원시 텍스트 응답)
@@ -152,7 +152,7 @@ Heartbeat / Error ───────► DetectorAdapter (1회 추론)        
 (SELECT 전용 · read_only)
 ```
 
-- **소형 모델 안정성 · 메모리 대책 (`Q41`):** JSON 모드/Grammar 제약(서빙 엔진 지원 시) + 서버 측 결정론적 검증 + 파라미터화된 쿼리 빌더(LLM이 원시 SQL 문자열을 실행하지 않음; **AST가 아닌 구조화된 JSON 조회 계획 → 서버가 안전 SQL 생성**). 서빙 시 **`OLLAMA_KEEP_ALIVE=2m` + `num_ctx=4096` 기본 제한**을 적용하고, 권장 GPU 서버는 **`gemma3:4b` Q4_K_M**, 소형 CPU 환경은 **`gemma3:1b` Q4_K_M** 또는 `MockLLMAdapter`로 전환한다.
+- **소형 모델 안정성 · 메모리 대책 (`Q41`):** JSON 모드/Grammar 제약(서빙 엔진 지원 시) + 서버 측 결정론적 검증 + 파라미터화된 쿼리 빌더(LLM이 원시 SQL 문자열을 실행하지 않음; **AST가 아닌 구조화된 JSON 조회 계획 → 서버가 안전 SQL 생성**). 서빙 시 **`OLLAMA_KEEP_ALIVE=2m` + `num_ctx=4096` 기본 제한**을 적용하고, 모델의 기본값은 **`qwen3:4b`**다(`OLLAMA_MODEL`). 소형 CPU 환경은 더 작은 모델 또는 `MockLLMAdapter`로 전환한다.
 
 ---
 

@@ -15,7 +15,7 @@
 | 자료 | Kaggle | 학습할 곳 |
 |---|---|---|
 | Roboflow 공개 자료 4종 (CC BY 4.0), 우리가 만든 합성 사진 | 가능 | Kaggle 또는 우리 PC |
-| AI-Hub 510 | **불가** | RTX 3060 Ti 8GB PC ([7절](#7-ai-hub-사진은-우리-pc에서-학습한다)) |
+| AI-Hub 510 | **불가** | RTX 4060 8GB PC ([7절](#7-ai-hub-사진은-우리-pc에서-학습한다)) |
 | 현장 사진, 평가용으로 찍은 사진(Q40) | 불가 | 우리 PC. 평가 사진은 학습에 쓰지 않는다 |
 
 ## 2. 준비
@@ -109,7 +109,7 @@ kaggle kernels output <캐글 사용자 이름>/safety-cv-train -p runs/kaggle
 ## 6. 학습한 뒤
 
 1. `train_manifest.json`의 해시와 받은 `best.pt`를 대조한다. 가중치는 Git에 올리지 않는다.
-2. 우리 PC에서 직접 찍은 사진으로 비교한다. **평가 사진은 Kaggle에 올리지 않는다.**
+2. 우리 PC에서 [합성 평가 사진](synthetic_data_guide.md#구역-판정을-재는-사진)으로 비교한다. **평가 사진은 Kaggle에 올리지 않는다.**
 
    ```bash
    DETECTOR_BACKEND=yolov8 DETECTOR_WEIGHTS_PATH=models/best.pt python scripts/bench/eval_zone_judgment.py photos --manifest q40.jsonl --report-out runs/yolov8n.json
@@ -121,7 +121,7 @@ kaggle kernels output <캐글 사용자 이름>/safety-cv-train -p runs/kaggle
 **알아 둘 점**
 
 - 여러 자료를 합치면 클래스마다 라벨이 빠진 사진이 섞인다. 예를 들어 말통 자료에 찍힌 상자에는 상자 라벨이 없어서, 상자를 놓치도록 배울 수 있다. 표본을 눈으로 확인한다.
-- `wood_crate`는 AI-Hub 선별본과 Roboflow 4종 모두에 확인된 사진이 없다. 합성 사진이나 추가 자료가 필요하다.
+- `wood_crate`는 AI-Hub 선별본과 Roboflow 4종 모두에 확인된 사진이 없다. 따로 모은 공개 사진 78장([학습 결과 4-3](training_results_2026-12-23.md))이나 합성 사진을 더한다.
 - Roboflow와 합성만으로는 AI-Hub를 쓴 것보다 사람과 상자의 사진이 적다. Kaggle 학습은 전체 흐름을 시험하는 것으로 보고, 비교에 쓸 모델은 AI-Hub를 넣어 우리 PC에서 학습한다.
 
 ## 7. AI-Hub 사진은 우리 PC에서 학습한다
@@ -130,7 +130,7 @@ kaggle kernels output <캐글 사용자 이름>/safety-cv-train -p runs/kaggle
 
 승인받은 본인의 PC에서만 한다. 받은 자료를 팀원에게 넘기지 않는다. 자료 받기와 변환은 [선별·학습 인수인계](training_handoff.md)의 2절을 따른다.
 
-1. GPU용 PyTorch와 학습 도구를 설치한다([복구 안내](recovery.md)의 `-InstallGpu`). 메모리가 8GB라 배치를 8로 낮춘 설정 `configs/train/local_8gb.yaml`을 쓴다.
+1. GPU용 PyTorch와 학습 도구를 설치한다([복구 안내](recovery.md)의 `-InstallGpu`). 메모리가 8GB라 배치를 2로 낮춘 설정 `configs/train/yolo26s_rtx4060.yaml`을 쓴다.
 2. 30분만 시험해 에폭 하나에 걸린 시간을 본다.
 
    ```bash

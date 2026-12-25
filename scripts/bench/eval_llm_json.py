@@ -40,7 +40,7 @@ try:
     from app.services.llm_query import ALLOWED_TABLES, FORBIDDEN_KEYWORDS  # noqa: E402
 except ImportError:
     ALLOWED_TABLES = {
-        "events": {"filters": {"alert_level", "action_status", "inspection_verdict", "absence_subtype", "zone_id"}},
+        "events": {"filters": {"alert_level", "action_status", "inspection_verdict", "absence_subtype", "zone_id", "object_class"}},
         "zones": {"filters": {"is_active", "is_priority_safety"}},
         "inspections": {"filters": {"is_available", "observation_status", "inspection_verdict", "camera_id"}},
     }

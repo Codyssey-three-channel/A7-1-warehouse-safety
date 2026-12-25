@@ -68,7 +68,7 @@
   - **스냅샷 기반 판정(`Q16`):** 프레임 간 트래킹 ID는 MVP에서 사용하지 않는다.
   - **3상태 관측:** `DETECTED` / `NOT_DETECTED` / `AMBIGUOUS`(신뢰도 구간·최소 박스 크기·블러/저조도·직전 대비 급작 소실).
   - **접지점 우선 판정(`Q17`):** 마스크가 있으면 바닥 접지 영역, 없으면 `bbox` 하단 중앙을 Homography `cm` 좌표로 변환해 판정.
-  - **판정 결과:** `NORMAL` / `BOUNDARY`(`'걸침'`) / `VIOLATION_CANDIDATE` / `ABSENCE_CANDIDATE`(`FULL_ABSENCE` | `LOW_QUANTITY`) / `NEEDS_REVIEW` / `UNVERIFIABLE` / `INSPECTION_UNAVAILABLE`.
+  - **판정 결과:** `NORMAL` / `BOUNDARY`(`'걸침'`) / `VIOLATION_CANDIDATE` / `ABSENCE_CANDIDATE`(`FULL_ABSENCE` | `LOW_QUANTITY`) / `OVER_QUANTITY` / `WRONG_ITEM` / `NEEDS_REVIEW` / `UNVERIFIABLE` / `INSPECTION_UNAVAILABLE`.
 - **수용 기준:** 동일 프레임에 3개 구역이 있어도 탐지 추론은 1회 수행, 원근 때문에 박스 상단만 선 밖으로 나간 케이스에서 접지점이 마진 내이면 `NORMAL`.
 
 ### F-06. 비동기 2단계 원본 재확인 (`P0` / `P2`)
@@ -127,7 +127,7 @@
 - **수용 기준:** 반복 위반 이벤트 상세 화면에서 관련 교육 이력을 역추적 가능.
 
 ### F-12. 내부(로컬) 소형 LLM 조회 & 설정 초안 (`P1` / `P2`)
-- **목적:** 외부망 전송 없이 로컬 소형 LLM(**`Ollama` + `Gemma` 소형 모델**, P1 전 `MockLLMAdapter` 병행, `Q19`·`Q39`)으로 자연어 조회 및 설정 초안 작성을 지원한다.
+- **목적:** 외부망 전송 없이 로컬 소형 LLM(**`Ollama` + 소형 모델(지금 기본값 `qwen3:4b`)**, P1 전 `MockLLMAdapter` 병행, `Q19`·`Q39`)으로 자연어 조회 및 설정 초안 작성을 지원한다.
 - **처리 규칙:**
   - **`F-12a` 조회(`P1`):** 자연어 질문 + 허용 스키마 메타데이터만 로컬 LLM에 전달 → **JSON 조회 계획** 생성(스키마 검증 실패 시 최대 2회 재시도) → 서버 allowlist(테이블/컬럼/연산자/row limit/timeout) 검증 → **PostgreSQL 읽기 전용 계정(`SELECT` 단일 문장)** 실행.
   - **`F-12b` 설정 초안(`P2`):** 자연어 요청 → 섹터/구역/오브젝트 변경 diff JSON 초안 생성 → 미리보기 → **`F-15`(`LLM_CONFIG`, `MANDATORY`, `4-eyes`)** 상신.

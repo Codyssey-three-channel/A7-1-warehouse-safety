@@ -212,7 +212,7 @@ def ensure_demo_seed(db: Session) -> Site:
     for key, camera, scene, minutes, count in (
         ("seed-cam1-uc01", cam1, "exit_blocked", 18, 3),  # 비상구 막힘 (UC-01 우선 확인)
         ("seed-cam2-ext-low", cam2, "ext_low", 12, 2),  # 소화기 1/2 (법정 참고)
-        ("seed-cam2-uc05-low", cam2, "cans_low", 6, 2),  # 말통 2/3 (UC-05 주의)
+        ("seed-cam2-uc05-low", cam2, "cans_low", 6, 2),  # 말통 2/3 (UC-05 확인 필요. 위험물)
     ):
         _seed_observations(
             db, site_id=site.id, camera=camera, image_bytes=demo_frame(scene), hint_detections=demo_detections(scene),

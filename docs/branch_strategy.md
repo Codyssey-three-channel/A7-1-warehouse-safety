@@ -9,7 +9,7 @@
 ## 1. 핵심 권장안 (히스토리 재작성 대신 **앞으로 분기**)
 
 1. **`main` 이름 유지 권장 (`master`로 개명하지 않음):**
-   - GitHub 기본 브랜치와 `.github/workflows/ci.yml` (`on.push.branches: [main]`)이 이미 `main`으로 구성되어 있습니다.
+   - GitHub 기본 브랜치와 `.github/workflows/ci.yml` (`on.push.branches: [main, release, development]`)이 이미 `main`으로 구성되어 있습니다.
    - `master`로 바꾸면 PR 링크·북마크·CI 설정이 불필요하게 깨집니다.
 2. **기존 머지 커밋을 강제로 재배치(`rebase` / `force-push`)하지 않음:**
    - 이미 PR `#2`~`#22`와 이슈 `#1`~`#23`이 `main`의 실제 커밋 SHA에 연결되어 있습니다.
@@ -73,7 +73,7 @@ git push -u origin release
 ```
 
 ### CI 트리거 확장 (`.github/workflows/ci.yml`)
-`development` / `release` 푸시에도 자동 CI를 돌리려면 `.github/workflows/ci.yml` 상단을 아래처럼 수정하세요:
+`development` / `release` 푸시에도 자동 CI가 돌도록 `.github/workflows/ci.yml` 상단이 이미 아래처럼 되어 있습니다:
 
 ```yaml
 on:

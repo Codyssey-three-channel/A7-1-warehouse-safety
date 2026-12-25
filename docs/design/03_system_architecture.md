@@ -19,7 +19,7 @@
 >
 > | 설계 | 지금 |
 > |---|---|
-> | 외부 LLM 차단, 로컬 Gemma | **GPT(API)가 기본**이고 로컬 Ollama는 선택이다. LLM에는 질문과 용어, 조회 형식만 보내고 사진과 조회 결과는 보내지 않는다 ([LLM 연결](../llm_connection.md)) |
+> | 외부 LLM 차단, 로컬 Gemma | **GPT(API)가 기본**이고 로컬 Ollama(기본값 `qwen3:4b`)는 선택이다. LLM에는 질문과 용어, 조회 형식만 보내고 사진과 조회 결과는 보내지 않는다 ([LLM 연결](../llm_connection.md)) |
 > | Edge에서 물건 찾기 (YOLOv8n) | Edge는 사진을 찍어 보내기만 하고, 중앙의 `api`가 YOLO26s로 찾고 판정한다 |
 > | Celery와 Beat | 워커 2개가 1분마다 할 일을 찾아 처리한다 |
 > | Redis로 화면 알림 전달 | `api` 안에서 바로 전달한다. Redis는 켜지지만 아직 쓰지 않는다 |

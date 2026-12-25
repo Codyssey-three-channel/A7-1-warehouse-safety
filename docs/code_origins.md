@@ -34,7 +34,7 @@
 | 탐지·LLM·저장소 연결부 | `services/adapters.py` | 83% | YOLO26s, RF-DETR, 외부 API, 배우지 않은 물건 처리 |
 | 질문 조회 안전장치 | `services/llm_query.py` | 88% | 이름을 별칭으로 바꾸기 |
 | 보고서 PDF | `services/pdf_builder.py` | 92% | 얼굴을 가린 사진 넣기 |
-| DB 표 | `models.py`, `backend/alembic/versions/0001`~`0004` | 93% (`models.py`) | `0005`~`0008` 추가 |
+| DB 표 | `models.py`, `backend/alembic/versions/0001`~`0004` | 93% (`models.py`) | `0005`~`0013` 추가 |
 | 현장 장비 | `edge/edge_agent.py` | 86% | 원본 24시간 보관, 중앙이 정한 주기 따르기 |
 | 화면 | `frontend/src/pages/` | 72% | 구역·카메라·사용자 등록 화면 |
 | 데이터 준비 | `scripts/dataset/` | 85% | 촬영분별 나누기, 학습 재현 자료의 도구 |
@@ -49,6 +49,7 @@
 | 외부 LLM API를 쓴다 | `text_to_sql.py`의 `llm_settings`, `llm_generate` | `services/adapters.py`의 `_call_api` | LLM이 SQL을 쓰지 않고 정해진 조회 계획만 만든다. 이름은 별칭으로 보낸다 |
 | 일간 보고서 | `routers/dashboard.py`의 `report` | `api/reports_admin.py` | 최근 24시간이 아니라 한국 시간의 하루로 센다 |
 | 올린 영상에서 간격마다 사진을 뽑아 점검한다 | `routers/inspections.py`의 `inspect_video` | `services/video_check.py` | 길이와 크기 제한, 찍은 시각, 옛 영상은 기록만 하기를 더했다. 알림까지의 시간은 간격에 맞춰 센다 |
+| 조치한 뒤 다시 생겼는지 본다 | `services.py`의 `follow_up` | `services/recurrence.py` | 표를 더하지 않고 조회로 잇는다. 종결한 뒤 30일 안에 다시 생긴 것만 재발로 본다 |
 | YOLO26s를 후보로 쓴다 | `detector_yolo.py` | `services/adapters.py` | ONNX 대신 우리가 학습한 `.pt` 모델을 쓴다 |
 
 ## 4. cheol에서 참고한 것
@@ -106,10 +107,9 @@
 
 | 출처 | 내용 | 지금 |
 |---|---|---|
-| cho | 조치한 뒤 나아졌는지, 다시 생겼는지 기록 (`follow_up`) | 만들었다(2026-12-25, 이슈 50). 표를 더하지 않고 `backend/app/services/recurrence.py`가 조회로 잇는다 |
-| cho | 신뢰도 값을 바꿔 가며 재는 도구 (`samples/confidence_sweep.py`) | 평가 사진이 생기면 우리 채점 도구로 잰다 |
+| cho | 신뢰도 값을 바꿔 가며 재는 도구 (`samples/confidence_sweep.py`) | 합성 평가 사진이 생겼다. 신뢰도 맞추기는 이슈 32에 남아 있다 |
 | cheol | 사진 재생기와 가상 시계 | cheol 코드는 쓰지 않았다. 사진을 RTSP로 트는 [가상 NVR](virtual_cctv.md)을 새로 만들었고, 가상 시계는 없다 |
-| cheol | RF-DETR 학습 자료 변환 (`tools/train/`) | RF-DETR을 학습하기로 하면 다시 본다 |
+| cheol | RF-DETR 학습 자료 변환 (`tools/train/`) | cheol 코드는 쓰지 않았다. 변환은 `scripts/dataset/to_coco.py`, 학습은 `scripts/training/train_rfdetr.py`로 한다 |
 
 일부러 가져오지 않은 것과 이유는 [차용 계획 4절](adoption_plan_2026-12-22.md#4-가져오지-않을-것)에 있다.
 
