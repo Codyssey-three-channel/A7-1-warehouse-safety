@@ -668,9 +668,6 @@ def ingest_frame_and_evaluate(
         # 볼 수 없는 사진. 정상으로 바꾸지 않고, 오래 이어질 때만 알린다 (B4)
         worst_global_verdict = "UNVERIFIABLE"
         zone_verdicts = {c.zone.id: "UNVERIFIABLE" for c in contexts}
-        if not uploaded:  # 화면은 가려졌어도 사진은 다시 들어온다. 끊김은 끝났다
-            for zone in zones:
-                _handle_resolved_observation(db, site_id=site_id, zone=zone, rule=None, captured_at=cap_utc, verdict="INSPECTION_UNAVAILABLE")
     else:
         for zone in zones:
             keep_photo |= _handle_resolved_observation(db, site_id=site_id, zone=zone, rule=None, captured_at=cap_utc)
@@ -814,6 +811,9 @@ def ingest_frame_and_evaluate(
     if keep_photo or first_detection:
         keep_evidence(db, insp.id, first_detection=not keep_photo)
     if recheck_result == "UNVERIFIABLE":
+        if not uploaded:  # 화면은 가려졌어도 사진은 다시 들어온다. 끊김은 끝났다
+            for zone in zones:
+                _handle_resolved_observation(db, site_id=site_id, zone=zone, rule=None, captured_at=cap_utc, verdict="INSPECTION_UNAVAILABLE")
         db.flush()
         created_event_ids += _check_unseen(db, camera, cap_utc)
 
