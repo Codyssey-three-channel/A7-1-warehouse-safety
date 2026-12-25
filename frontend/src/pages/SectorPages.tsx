@@ -524,7 +524,7 @@ export function RegisterObjectPage() {
                   <button type="button" onClick={() => setSegPoly(null)} className="underline">윤곽 지우기</button>
                 </div>
               )}
-              {mode === 'segment' && <p className="text-slate-500">윤곽 안쪽의 모습을 저장해 두고 점검 사진에서 같은 면을 찾습니다. 상표나 글자, 무늬가 잘 보이는 면을 고르고, 윤곽을 바닥에 닿는 곳까지 넣어야 위치를 맞게 잽니다. 틈으로 비치는 바닥은 빼세요. 민무늬이거나 멀리 작게 보이면 찾지 못할 수 있습니다.</p>}
+              {mode === 'segment' && <p className="text-slate-500">윤곽 안쪽의 모습을 저장해 두고 점검 사진에서 같은 면을 찾습니다. 상표나 글자, 무늬가 잘 보이는 면을 고르세요. 바코드나 공용 주의 스티커처럼 다른 물건에도 붙은 것만 보이는 면은 피하고, 윤곽을 바닥에 닿는 곳까지 넣어야 위치를 맞게 잽니다. 틈으로 비치는 바닥은 빼세요. 민무늬이거나 멀리 작게 보이면 찾지 못할 수 있습니다.</p>}
               <button disabled={!segPoly && (adding || clsName === NEW_KIND)} className="w-full rounded-lg bg-sky-600 py-2 font-semibold text-white hover:bg-sky-700 disabled:opacity-50">{adding ? '모습 더하기 결재 올리기' : '등록 결재 올리기'}</button>
             </form>
           ) : (

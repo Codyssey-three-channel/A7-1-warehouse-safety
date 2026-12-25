@@ -5,6 +5,7 @@ BOP 형식(https://bop.felk.cvut.cz)의 공개 사진을 쓴다. 같은 물건�
 - 보는 방향의 차이로 나눠 센다. 방향의 차이가 작으면 같은 면이다
 - 같은 자리: 등록한 사진과 같은 장소에서 빛이나 카메라만 달라진 사진에서 찾는다
 - 그 물건이 없는 사진에서 찾았다고 하면 헛것, 있는데 엉뚱한 자리를 가리키면 엉뚱한 자리로 센다
+- 똑같은 여러 개: 똑같은 물건이 둘 이상 있는 사진에서 몇 개를 찾고, 실제보다 많이 세는지 본다
 - 여러 면: 한 장소만 빼고 나머지 장소의 모습을 5개까지 등록한 뒤, 뺀 장소에서 찾는다
 
     python scripts/dataset/eval_registered_look_real.py 폴더 --part 0/4 --out part0.json   # 폴더/장소/rgb, mask_visib, scene_gt*.json
@@ -113,6 +114,16 @@ def measure(folder: Path, part: int, parts: int) -> list[dict]:
             here = [o for o in p["objects"] if o["obj_id"] == obj and o["visib_fract"] > 0]
             boxes = [[v * scale for v in (x, y, x + w, y + h)] for x, y, w, h in (o["bbox_visib"] for o in here)]
             clear = [o for o in here if o["visib_fract"] >= SHOWN]
+            for look in group if len(here) >= 2 else []:  # 똑같은 물건이 여러 개인 사진
+                if look["path"] == p["path"]:
+                    continue
+                hits = [[*s.min(0), *s.max(0)] for s, _ in rl._locate(ready[id(look)], scene, size)]
+                row = {"object": obj, "features": len(ready[id(look)].points)}
+                facing = [any(rl._overlap(h, b) > 0.3 for h in hits) for o, b in zip(here, boxes) if o["visib_fract"] >= SHOWN and view_angle(look, o) <= 30]
+                out += [{**row, "case": "똑같은 여러 개, 30도 안의 것을 찾음", "found": f} for f in facing]
+                if len(facing) >= 2:
+                    out.append({**row, "case": "똑같은 여러 개, 둘 다 30도 안일 때 둘 다 찾음", "found": all(facing)})
+                out.append({**row, "case": "똑같은 여러 개, 실제보다 많이 셈", "found": len(hits) > len(here)})
             right = wrong = used = 0
             nearest = 180.0
             for look in group:  # 등록한 때와 같은 자리에서 빛이나 카메라만 달라진 사진
