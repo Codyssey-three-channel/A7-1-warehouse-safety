@@ -15,55 +15,75 @@
 
 ---
 
+> **그림은 지금 코드의 구조다 (2026-12-25에 고침).** 글과 표(1절, 4~7절)는 2026-12-20의 설계 기록이라 그림과 다른 곳이 있다. 다르면 그림과 [통합 명세](../team_spec_2026-12-22.md)를 따른다.
+>
+> | 설계 | 지금 |
+> |---|---|
+> | 외부 LLM 차단, 로컬 Gemma | **GPT(API)가 기본**이고 로컬 Ollama는 선택이다. LLM에는 질문과 용어, 조회 형식만 보내고 사진과 조회 결과는 보내지 않는다 ([LLM 연결](../llm_connection.md)) |
+> | Edge에서 물건 찾기 (YOLOv8n) | Edge는 사진을 찍어 보내기만 하고, 중앙의 `api`가 YOLO26s로 찾고 판정한다 |
+> | Celery와 Beat | 워커 2개가 1분마다 할 일을 찾아 처리한다 |
+> | Redis로 화면 알림 전달 | `api` 안에서 바로 전달한다. Redis는 켜지지만 아직 쓰지 않는다 |
+> | MinIO | SeaweedFS (같은 S3 방식) |
+> | 사진 90일 보관 | 평소 사진 60분, 첫 감지 24시간, 알림 증거 30일 |
+
+---
+
 ## 2. C4 Level 1 — 시스템 컨텍스트
 
 ```mermaid
 flowchart LR
-    U1["현장 관리자 / 안전 담당자 / 구역 담당자"] -->|HTTPS / 브라우저| SYS["현장 안전선 CV 점검 시스템"]
-    CAM["IP CCTV / 모의 RTSP / (P2) NVR"] -->|RTSP / 프레임 조회 (읽기 전용)| SYS
-    SYS -->|선택적 외부 알림 웹훅/이메일| CH["Slack / SMTP (P1)"]
-    SYS -.->|외부 전송 차단| EXT["외부 LLM / 클라우드 AI (차단)"]
+    U1["현장 관리자 / 안전 담당자 / 구역 담당자"] -->|"브라우저"| SYS["현장 안전선 CV 점검 시스템"]
+    CAM["IP CCTV / NVR / 핸드폰 / 가상 카메라"] -->|"RTSP (읽기 전용)"| SYS
+    SYS -->|"알림"| CH["Slack / 메일"]
+    SYS -->|"질문과 용어만 (사진·조회 결과는 보내지 않음)"| EXT["GPT API (기본)"]
 ```
 
 ---
 
 ## 3. C4 Level 2 — 컨테이너 아키텍처
 
+점선은 골라서 켜는 것이다.
+
 ```mermaid
 flowchart TB
-    subgraph EDGE["현장 Edge 노드 (Docker Compose: edge profile)"]
-        COL["edge-collector\n(업로드/영상/모의 RTSP/NVR 어댑터)"]
-        INF["edge-detector\n(640px 전처리 · DetectorAdapter · 1회 팬아웃)"]
-        OUT["edge_outbox\n(로컬 SQLite/디스크 버퍼 · idempotency)"]
-        COL --> INF --> OUT
+    CAM["IP CCTV / NVR / 핸드폰 / 가상 카메라"]
+    USER["사용자 브라우저"]
+
+    subgraph EDGE["현장 Edge 노드 (edge 프로필)"]
+        COL["edge-agent<br/>30초마다 사진 찍기"]
+        OUT[("edge_outbox (SQLite)<br/>끊기면 쌓아 두었다가 다시 보냄")]
+        COL --> OUT
     end
 
-    subgraph CENTRAL["중앙 서버 (Docker Compose: central profile)"]
-        PRX["Reverse Proxy (Nginx/Caddy)\nTLS · /api 프록시 · SSE 무버퍼링"]
-        FE["web (React 19 + Vite + TS)\n대시보드 · 알림 · 등록 · 5탭 결재함"]
-        API["api (FastAPI / Python 3.12)\nRBAC · 스트리밍 프록시 · 결재 엔진 · SSE"]
-        WRK["worker-cv / worker-default (Celery)\n비동기 2단계 재확인 · MobileSAM · 알림 · 승격 · 보존"]
-        BEAT["beat (Celery Beat)\n점검 주기 · 30분 부재 · 2시간 TTL · 결재 독촉 · 90일 정리"]
-        PG[("PostgreSQL 16\n업무 DB + 읽기 전용 LLM Role")]
-        RD[("Redis\nCelery Broker · Pub/Sub SSE")]
-        MO[("MinIO (S3 호환)\n원본/오버레이/재확인/샘플 · 90일 TTL")]
-        LLM["local-llm (Ollama)\nGemma 소형 모델 · 외부 Egress 0"]
+    subgraph CENTRAL["중앙 서버 (central 프로필)"]
+        PRX["proxy (Nginx)"]
+        FE["web (React)<br/>대시보드 · 알림 · 등록 · 결재함"]
+        API["api (FastAPI)<br/>물건 찾기(YOLO26s) · 구역 판정 · 알림 · 결재 · 질문 조회"]
+        WD["worker-default (1분마다)<br/>재알림 · 상급자 알림 · 결재 독촉 · 기한 지난 자료 삭제"]
+        WC["worker-cv (1분마다)<br/>애매한 사진 다시 보기"]
+        PG[("PostgreSQL 16<br/>업무 DB · 질문 조회는 읽기 전용 계정")]
+        MO[("SeaweedFS (S3 방식)<br/>사진 · 보고서 PDF")]
     end
 
-    USER["사용자 브라우저"] -->|HTTPS| PRX
-    PRX -->|/| FE
-    PRX -->|/api/v1 & /events/stream| API
-    OUT -->|POST /api/v1/edge/ingest (mTLS/토큰)| PRX
+    LLM["local-llm (Ollama)<br/>선택 (llm 프로필)"]
+    GPT["GPT API<br/>기본"]
+    CH["Slack / 메일"]
+
+    CAM -->|"RTSP"| COL
+    USER --> PRX
+    OUT -->|"사진 (토큰 인증)"| PRX
+    PRX --> FE
+    PRX -->|"/api"| API
     API --> PG
-    API --> RD
     API --> MO
-    API -->|내부 전용 HTTP| LLM
-    RD --> WRK
-    BEAT --> RD
-    WRK --> PG
-    WRK --> MO
-    WRK -->|Pub/Sub 알림 발행| RD
-    WRK -->|MinIO 적재 원본 조회 (Q29)| MO
+    WD --> PG
+    WD --> MO
+    WC --> PG
+    WC --> MO
+    API -->|"질문과 용어"| GPT
+    API -.->|"LLM_BACKEND를 바꿀 때"| LLM
+    API -->|"새 알림"| CH
+    WD -->|"재알림"| CH
 ```
 
 ---
