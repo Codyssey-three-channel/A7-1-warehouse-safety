@@ -28,11 +28,11 @@
 | | 질문 조회와 외부 LLM API | `backend/app/services/llm_query.py`, `backend/app/services/adapters.py`의 LLM 부분 |
 | | 일간 보고서 | `backend/app/api/reports_admin.py` |
 | | YOLO26s 탐지기 | `backend/app/services/adapters.py`의 탐지 부분, `backend/app/model_cards.json` |
-| **미정** (cheol에서 가져온 부분) | 구역 판정기, 기준 사진 비교, 다른 물건과 수량 | `backend/app/services/zone_inspector.py`, `backend/app/services/geometry.py`의 수량·다른 물건 부분 |
+| **cho 작성자** (cheol에서 가져온 부분) | 구역 판정기, 기준 사진 비교, 다른 물건과 수량 | `backend/app/services/zone_inspector.py`, `backend/app/services/geometry.py`의 수량·다른 물건 부분 |
 | | 변화 감지 | `backend/app/services/change_gate.py` |
-| | 재알림, 볼 수 없음 | `backend/app/services/reminders.py`, `backend/app/services/unseen.py` |
+| **giyeop 작성자** (cheol에서 가져온 부분) | 재알림, 볼 수 없음 | `backend/app/services/reminders.py`, `backend/app/services/unseen.py` |
 | **cheol 작성자** | RF-DETR 학습, 학습 사진과 라벨, 모델 채점 도구 | `scripts/training/`의 RF-DETR 부분, `scripts/bench/` |
-| **미정** | 작업 규칙 | [컨벤션](conventions.md) |
+| **giyeop 작성자** | 작업 규칙 | [컨벤션](conventions.md) |
 
 - 한 파일에 여러 출처가 섞이면 **표에 적힌 부분만** 그 사람이 맡고, 나머지는 giyeop 작성자가 맡는다.
 - 통합하면서 새로 만든 것은 그것이 붙는 부분의 담당이 맡는다. 예를 들어 구역 등록 화면은 화면 담당, 모델 비교 도구는 학습 담당이다.
@@ -45,7 +45,8 @@
 | 데이터 준비와 학습 | giyeop 작성자 | cheol 작성자 | 자기 저장소에 RF-DETR 학습 도구를 만들었다 |
 | 알림 확정, 질문 조회, 일간 보고서, YOLO26s | cho 작성자 | giyeop 작성자 | 붙어 있는 서버 코드를 맡고 있다 |
 | RF-DETR 학습, 채점 도구 | cheol 작성자 | giyeop 작성자 | 지금 도는 학습을 하고 있다 |
-| 판정기, 변화 감지, 재알림, 볼 수 없음 | 미정 | cho 작성자 | 자기 저장소에서 구역 판정을 만들어 봤다 |
+| 구역 판정기, 변화 감지 | cho 작성자 | giyeop 작성자 | 붙어 있는 서버 코드를 맡고 있다 |
+| 재알림, 볼 수 없음 | giyeop 작성자 | cho 작성자 | 이어지는 알림 확정을 맡고 있다 |
 
 **팀 전체의 일**
 
@@ -55,7 +56,7 @@
 | 법령 원문 확인([참고표](legal_reference_table.md), 보관 기간) | cho 작성자. 최종 검토는 안전 담당자나 멘토에게 부탁한다 |
 | YOLO26s와 RF-DETR 비교([이슈 32](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/32)) | cho 작성자. 학습한 사람이 자기 모델을 평가하지 않게 2026-12-25에 옮겼다 |
 | 개수, 다른 물건, Qwen 점수 재기 | cheol 작성자. 어느 모델을 쓸지는 팀이 정한다 |
-| 걸침 기준 다시 재기 | 미정 |
+| 걸침 기준 다시 재기 | cho 작성자 |
 | 합성 사진과 라벨 만들기 | 세 사람 모두. 물건을 나눠 맡고 [기준](synthetic_data_guide.md)을 따르고, 학습용과 평가용은 서로 바꿔 만든다([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82), [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)) |
 | YOLO26s 학습([이슈 45](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/45)) | giyeop 작성자 |
 | RF-DETR 학습([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)) | cheol 작성자. 지금 도는 학습은 giyeop 작성자가 끝내고 넘긴다 |
