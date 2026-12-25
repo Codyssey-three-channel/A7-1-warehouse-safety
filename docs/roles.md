@@ -52,10 +52,13 @@
 |---|---|
 | 회의와 일정, 명세 관리 | giyeop 작성자 |
 | 법령 원문 확인([참고표](legal_reference_table.md), 보관 기간) | cho 작성자. 최종 검토는 안전 담당자나 멘토에게 부탁한다 |
-| 판정 정확도를 재고 결과 정리 | cheol 작성자 |
+| YOLO26s와 RF-DETR 비교([이슈 32](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/32)) | cho 작성자. 학습한 사람이 자기 모델을 평가하지 않게 2026-12-25에 옮겼다 |
+| 걸침, 개수, 다른 물건의 판정 정확도 재기 | cheol 작성자 |
+| 합성 사진과 라벨 만들기 | 세 사람 모두. 물건을 나눠 맡고 학습용과 평가용은 서로 바꿔 만든다([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82), [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)) |
 | 모델 학습과 RF-DETR 비교 실행 | giyeop 작성자 |
 | LLM(COPA) 키를 서버에 넣고 관리 | giyeop 작성자 |
-| 나무상자 사진 모으기([이슈 49](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/49)) | giyeop 작성자 |
+| 말통, 소화기 사진 모으기([이슈 46](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/46)) | giyeop 작성자 |
+| 나무상자, 나무 팔레트 사진 모으기([이슈 49](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/49)) | cheol 작성자 |
 
 바탕이 giyeop 저장소라 giyeop 작성자의 몫이 가장 크다. 일이 밀리면 화면부터 cho 작성자와 나눈다.
 
