@@ -21,7 +21,7 @@ import train_qwen_lora as train  # noqa: E402
 
 from app.services.llm_query import FORBIDDEN_KEYWORDS  # noqa: E402
 
-COUNTS = {"query": 180, "blank": 40, "unknown": 40, "glossary": 40, "reject": 40}
+COUNTS = {"query": 180, "blank": 40, "unknown": 40, "glossary": 40, "reject": 40, "zone": 40, "several": 60, "count": 40}
 EVALS = [json.loads(line)["prompt"] for f in data.EVAL_FILES if f.exists() for line in f.read_text(encoding="utf-8").splitlines()]
 
 
@@ -63,6 +63,33 @@ class DatasetTests(unittest.TestCase):
         self.assertEqual(len(tr) + len(val), len(self.rows))
         self.assertFalse({r["group"] for r in tr} & {r["group"] for r in val})
         self.assertEqual({r["kind"] for r in val}, set(COUNTS))
+
+    def test_new_kinds_follow_the_rules(self) -> None:
+        by_kind = {k: [(r["question"], json.loads(r["answer"])) for r in self.rows if r["kind"] == k] for k in data.NEW_COUNTS}
+        for question, plan in by_kind["zone"]:
+            if isinstance(plan["filters"]["zone_id"], str):  # 하나를 물으면 켜졌는지로 거르지 않는다
+                self.assertEqual({v for k, v in plan["filters"].items() if k != "zone_id"}, {None}, question)
+        for question, plan in by_kind["several"]:
+            self.assertEqual(sum(isinstance(v, list) for v in plan["filters"].values()), 1, question)
+        for question, plan in by_kind["count"]:
+            asks_photos = "점검" in question or "카메라" in question or plan["filters"].get("inspection_verdict") == "NORMAL"
+            self.assertEqual(plan["table"], "inspections" if asks_photos else "events", question)
+
+    def test_list_answer_is_refused_when_the_screen_takes_one_value(self) -> None:
+        plan = data._plan("events", {"zone_id": ["구역1", "구역2"]}, "알림")
+        self.assertEqual(data.check_plan(plan, "구역1과 구역2 알림"), [])
+        self.assertTrue(data.check_plan(plan, "구역1 알림"))
+
+    def test_join_keeps_old_questions_and_rewrites_the_prompt(self) -> None:
+        old = [r for r in self.rows if r["kind"] not in data.NEW_COUNTS]
+        new = [r for r in self.rows if r["kind"] in data.NEW_COUNTS]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, part in zip(("train", "val"), data.split(old, 7)):
+                Path(tmp, f"{name}.jsonl").write_text("".join(json.dumps(r | {"prompt": "옛 지시문"}, ensure_ascii=False) + "\n" for r in part), encoding="utf-8")
+            tr, val, notes = data.join(Path(tmp), new, EVALS, 7)
+        self.assertEqual({r["id"]: r["prompt"] for r in tr + val}, {r["id"]: r["prompt"] for r in self.rows})
+        self.assertEqual(notes["지시문을 고쳐 적음"], len(old))
+        self.assertFalse({r["group"] for r in tr} & {r["group"] for r in val})
 
     def test_reading_questions_have_no_blocked_word(self) -> None:
         for row in self.rows:

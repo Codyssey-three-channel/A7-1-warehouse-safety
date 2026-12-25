@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import Event, Zone
-from app.services.adapters import QUERY_PLAN_JSON_SCHEMA, _asked_several, use_status_words
+from app.services.adapters import QUERY_PLAN_JSON_SCHEMA, _asked_several, local_plan_schema, local_query_prompt, use_status_words
 from app.services.glossary import split_other_objects
 from app.services.llm_query import validate_and_execute_plan
 from tests.test_alert_confirm import db  # noqa: F401
@@ -68,9 +68,31 @@ def test_llm_answer_with_two_zones_reaches_the_query(api, db):  # noqa: F811
 @pytest.mark.parametrize("question, columns", [
     ("구역1과 구역2 알림", {"zone_id"}), ("카메라1하고 카메라2 점검", {"camera_id"}), ("이탈이나 걸침 알림", {"inspection_verdict"}),
     ("처리가 덜 됐거나 조치 중인 알림", {"action_status"}), ("구역1의 이탈 알림", set()), ("이탈이나 수량 부족인 알림", set()), ("소화기 이탈 알림 3개", set()),
+    ("오탐 알림이 몇 건이나 되지", set()), ("확인 필요 판정이 나온 점검", set()), ("구역1에서 꺼진 구역 3곳", set()),
 ])
 def test_only_questions_about_several_values_get_the_list_format(question, columns):
     assert _asked_several(question) == columns
+
+
+def _local_filters(question, table):
+    return next(s["properties"]["filters"]["properties"] for s in local_plan_schema(question)["anyOf"] if s["properties"]["table"]["enum"] == [table])
+
+
+def test_local_llm_can_name_one_zone_or_several_values():
+    assert {"type": "string"} in _local_filters("구역1 사용 중이야?", "zones")["zone_id"]["anyOf"]
+    assert _local_filters("구역1 사용 중이야?", "zones")["is_active"] == {"anyOf": [{"type": "null"}]}  # 켜졌는지로 거르지 않는다
+    assert "one zone" in local_query_prompt("구역1 사용 중이야?")
+    zones = _local_filters("구역1과 구역2 알림", "events")
+    assert [f.get("type") for f in zones["zone_id"]["anyOf"]] == ["string", "array", "null"] and len(zones["alert_level"]["anyOf"]) == 2
+    assert "several values of zone_id" in local_query_prompt("구역1과 구역2 알림")
+
+
+@pytest.mark.parametrize("question", ["구역1의 이탈 알림", "꺼진 구역 7개만 보여줘", "오탐 알림이 몇 건이나 되지"])
+def test_local_llm_keeps_the_trained_format_for_other_questions(question):
+    """이미 학습한 모델은 이 글과 형식으로 배웠다. 바뀌면 다시 학습해야 한다."""
+    assert ("zone_id" in _local_filters(question, "zones")) == ("구역1" in question)
+    assert all(len(f["anyOf"]) == 2 for t in ("events", "inspections") for f in _local_filters(question, t).values())
+    assert not any(w in local_query_prompt(question).rsplit("Hint:", 1)[-1] for w in ("one zone", "use table zones", "several values"))
 
 
 @pytest.mark.parametrize("bad", [{"a": 1}, [{"a": 1}], ["z-ext", ["x"]], [None]])
