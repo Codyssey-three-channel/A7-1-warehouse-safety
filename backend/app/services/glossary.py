@@ -81,7 +81,8 @@ def use_object_names(plan: dict) -> None:
     if len(set(known.values())) != 1:
         return
     (cls,) = set(known.values())
-    if filters.setdefault("object_class", cls) == cls:
+    given = filters.setdefault("object_class", cls)
+    if cls in (given if isinstance(given, list) else [given]):
         plan["unknown_terms"] = [t for t in reported if t not in known]
 
 
@@ -89,6 +90,17 @@ def split_other_objects(plan: dict, question: str, explained: Iterable[str] = ()
     """팔레트를 나무상자로, 드럼통을 말통으로, 자키를 대차로 바꿔 조회하지 않는다. 모르는 말로 돌려 사용자에게 묻는다."""
     filters = plan.get("filters")
     cls = filters.get("object_class") if isinstance(filters, dict) else None
+    if isinstance(cls, list):  # 목록이면 물건마다 본다. 다른 물건을 뜻한 것만 뺀다
+        kept = []
+        for one in cls:
+            trial = {**plan, "filters": {"object_class": one}}
+            split_other_objects(trial, question, explained)
+            plan["unknown_terms"] = trial.get("unknown_terms", [])
+            kept += [one] if "object_class" in trial["filters"] else []
+        filters["object_class"] = kept
+        if not kept:
+            del filters["object_class"]
+        return
     if not isinstance(cls, str) or cls not in OTHER_OBJECTS:
         return
     words = re.findall(r"\S+", question)

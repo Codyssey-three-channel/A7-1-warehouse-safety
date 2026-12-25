@@ -46,6 +46,11 @@ ALLOWED_TABLES: dict[str, dict[str, Any]] = {
 }
 
 
+def as_list(value: Any) -> list[Any]:
+    """조건 값은 하나일 수도 있고 목록일 수도 있다."""
+    return value if isinstance(value, list) else [value]
+
+
 def listed_filters(table: str) -> set[str]:
     """LLM에 알려 주는 조건."""
     return ALLOWED_TABLES[table]["filters"] - ALLOWED_TABLES[table].get("quiet", set())
@@ -187,9 +192,11 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
     for k, v in raw_filters.items():
         if k not in spec["filters"]:
             return {"valid": False, "error": f"허용되지 않는 필터 컬럼입니다: {table}.{k}", "applied_plan": None, "rows": []}
-        values = v if isinstance(v, list) else [v]  # 구역·카메라·상태를 여러 개 한 번에 묻기 (#73)
+        values = as_list(v)  # 구역·카메라·상태를 여러 개 한 번에 묻기 (#73)
         if not values:
             return {"valid": False, "error": f"빈 조건입니다: {table}.{k}", "applied_plan": None, "rows": []}
+        if any(not isinstance(x, (str, bool)) for x in values):  # DB 오류가 나기 전에 막는다
+            return {"valid": False, "error": f"쓸 수 없는 조건 값입니다: {table}.{k}", "applied_plan": None, "rows": []}
         if k == "object_class":  # 한 알림에 물건이 여럿일 수 있다
             if any(not isinstance(x, str) or x not in OBJECT_NAMES for x in values):
                 return {"valid": False, "error": f"모르는 물건 종류입니다: {v}", "applied_plan": None, "rows": []}

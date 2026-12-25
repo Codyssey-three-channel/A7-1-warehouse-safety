@@ -30,7 +30,7 @@ from typing import Any, Protocol, TypedDict
 
 from app.core.config import get_settings
 from app.services.glossary import OBJECT_NAMES
-from app.services.llm_query import ALLOWED_TABLES, listed_filters
+from app.services.llm_query import ALLOWED_TABLES, as_list, listed_filters
 
 log = logging.getLogger(__name__)
 
@@ -658,6 +658,13 @@ QUERY_PLAN_JSON_SCHEMA: dict[str, Any] = {
     "required": ["reject", "table", "filters", "limit", "summary_ko", "unknown_terms"],
 }
 
+def _api_plan_schema(several: set[str]) -> dict[str, Any]:
+    """외부 API의 답 형식. several에 든 조건만 값을 여러 개 적을 수 있다."""
+    props = QUERY_PLAN_JSON_SCHEMA["properties"]
+    columns = {k: {"anyOf": [v, {"type": "array", "minItems": 2, "items": v}]} if k in several else v for k, v in props["filters"]["properties"].items()}
+    return {**QUERY_PLAN_JSON_SCHEMA, "properties": {**props, "filters": {**props["filters"], "properties": columns}}}
+
+
 def _local_filter_keys(table: str) -> list[str]:
     return [k for k in QUERY_PLAN_JSON_SCHEMA["properties"]["filters"]["properties"] if table and k in listed_filters(table)]
 
@@ -731,9 +738,24 @@ def use_status_words(plan: dict[str, Any]) -> None:
     meanings, left = dict(_TERM_VALUES), []
     for term in reported:
         column, _, value = meanings.get("".join(term.split()), "").partition("=") if isinstance(term, str) else ("", "", "")
-        if column not in ALLOWED_TABLES[plan["table"]]["filters"] or filters.setdefault(column, value) != value:
+        if column not in ALLOWED_TABLES[plan["table"]]["filters"] or value not in as_list(filters.setdefault(column, value)):
             left.append(term)
     plan["unknown_terms"] = left
+
+
+def _asked_several(question: str) -> set[str]:
+    """한 번에 여러 값을 묻는 조건 (#73). "구역1과 구역2", "이탈이나 걸침" 같은 질문이다. 물건은 하나만 받는다."""
+    text, found = question.replace(" ", "").replace("비상구", ""), {}
+    for word, meaning in _TERM_VALUES:
+        if word in text:
+            text = text.replace(word, " ")
+            column, _, value = meaning.partition("=")
+            found.setdefault(column, set()).add(value)
+    # "처리 안 됐거나 조치 중"처럼 하나만 알아본 때. "이탈이나 수량 부족"은 서로 다른 조건이라 목록으로 묻지 못한다
+    either = set(found) if len(found) == 1 and re.search(r"거나|이나|또는|혹은", text) else set()
+    for column, kind in (("zone_id", "구역"), ("camera_id", "카메라")):
+        found[column] = set(re.findall(rf"{kind}\d+", text))
+    return either | {c for c, values in found.items() if len(values) > 1}
 
 
 def _word_hints(question: str) -> str:
@@ -967,7 +989,9 @@ class LocalLLMAdapter:
             return json.loads(resp.read().decode("utf-8"))
 
     def _api_query_plan(self, prompt: str, terms: list[tuple[str, str]]) -> tuple[dict[str, Any], str]:
-        system_msg = f"{_query_system_msg(terms)} JSON Schema: {json.dumps(QUERY_PLAN_JSON_SCHEMA, ensure_ascii=False)}{_zone_hint(prompt)}"
+        several = _asked_several(prompt)  # 늘 허용하면 다른 질문의 답이 나빠져서 그런 질문에만 붙인다 (docs/llm_connection.md 5절)
+        hint = f"\nHint: the question may ask for several values of {', '.join(sorted(several))}. If so, give an array of all of them." if several else ""
+        system_msg = f"{_query_system_msg(terms)} JSON Schema: {json.dumps(_api_plan_schema(several), ensure_ascii=False)}{_zone_hint(prompt)}{hint}"
         last_err: Exception | None = None
         for _ in range(max(1, self.settings.llm_max_retries + 1)):
             try:

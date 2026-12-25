@@ -317,9 +317,12 @@ def ask_service(prompt: str) -> dict[str, Any]:
 
 def _same_rows(table: str, filters: Any) -> Any:
     """같은 행을 고르는 조건을 한 모양으로 맞춘다. 서버는 점검 불가일 때만 is_available=False로 적는다."""
-    if table != "inspections" or not isinstance(filters, dict):
+    if not isinstance(filters, dict):
         return filters
-    out = dict(filters)
+    # 목록의 순서는 상관없고, 하나뿐인 목록은 값 하나와 같다
+    out = {k: (v[0] if len(v) == 1 else sorted(v, key=str)) if isinstance(v, list) and v else v for k, v in filters.items()}
+    if table != "inspections":
+        return out
     if out.get("is_available") is False:
         out.setdefault("inspection_verdict", "INSPECTION_UNAVAILABLE")
     if "inspection_verdict" in out and out.get("is_available") is (out["inspection_verdict"] != "INSPECTION_UNAVAILABLE"):
