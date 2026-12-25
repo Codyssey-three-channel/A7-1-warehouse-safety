@@ -244,10 +244,16 @@ def _gate_video(job: tuple[Path, bool]) -> dict:
 
 def look_at_photos(manifest: Path) -> tuple[str, list[tuple[dict, list | None]], Callable]:
     """(모델 이름, 사진마다 (목록의 줄, 찾은 물건), 모델이 배우지 않은 물건을 알려 주는 함수). 볼 수 없는 사진은 찾은 물건이 None이다."""
+    from app.services.change_gate import closest_light
     from app.services.zone_inspector import CannotInspect, get_zone_inspector
 
     row: dict = {}
-    inspector = get_zone_inspector(lambda: (manifest.parent / row["reference"]).read_bytes() if row.get("reference") else None)
+
+    def reference() -> bytes | None:  # 여러 장이면 서버와 똑같이 밝기가 가장 비슷한 것을 고른다
+        names = row.get("reference") or []
+        return closest_light([(manifest.parent / n).read_bytes() for n in ([names] if isinstance(names, str) else names)], (manifest.parent / row["image"]).read_bytes())
+
+    inspector = get_zone_inspector(reference)
     if "mock" in inspector.model_id:
         raise SystemExit("모의 탐지기로는 정확도를 재지 않습니다. DETECTOR_BACKEND와 DETECTOR_WEIGHTS_PATH를 지정하세요.")
     seen: list[tuple[dict, list | None]] = []

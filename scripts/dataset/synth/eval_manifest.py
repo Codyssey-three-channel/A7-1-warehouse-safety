@@ -65,7 +65,7 @@ def any_item_zone(floor: dict, seen: set[int]) -> list[dict]:
              "expected_verdict": "VIOLATION_CANDIDATE" if near else "NORMAL", "is_priority": True}]
 
 
-def build(folder: Path, out_dir: Path, reference: Path | None = None, reference_light: str = "day", ask=zones_for) -> list[dict]:
+def build(folder: Path, out_dir: Path, reference: Path | None = None, reference_light: str | list[str] = "day", ask=zones_for) -> list[dict]:
     from app.services.geometry import compute_homography  # 픽셀을 cm로 바꾸는 값은 현장에서도 이 함수로 넣는다
 
     floors = [json.loads(line) for line in (folder / "floor.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -81,22 +81,25 @@ def build(folder: Path, out_dir: Path, reference: Path | None = None, reference_
     split = json.loads((folder / "photos.jsonl").read_text(encoding="utf-8").splitlines()[0])["split"]
     lights = {r["image"]: r["light"] for r in csv.DictReader((folder / "photos.csv").read_text(encoding="utf-8").splitlines())} if reference else {}
     rows, empties = [], {}
+    given = [reference_light] if isinstance(reference_light, str) else reference_light
     for f in floors:
         matrix, _ = compute_homography([tuple(p) for p in f["zone_px"]], X * 2, Y * 2)
         rows.append({"image": Path(os.path.relpath(folder / split / "images" / f["image"], out_dir)).as_posix(), "spot": f["place"], "scene": f"{'+'.join(f['labels'])}/{f['place']}/{f['layout']}",
                      "is_synthetic": True, "homography": matrix, "zones": ask(f, seen[f["image"]])})
         if reference:
-            light = lights[f["image"]] if reference_light == "same" else reference_light
-            empty = reference / plan.reference_name(f["place"], light, int(Path(f["image"]).stem.rsplit("_", 1)[1]))
-            if not empty.is_file():
-                raise SystemExit(f"빈 바닥 사진이 없습니다: {empty}")
-            rows[-1]["reference"] = Path(os.path.relpath(empty, out_dir)).as_posix()
-            if rows[-1]["zones"] and ask is any_item_zone and reference_light != "same":
-                empties[(f["place"], empty.stem.rsplit("_", 1)[1])] = rows[-1]
+            camera, names = Path(f["image"]).stem.rsplit("_", 1)[1], []
+            for light in given:
+                empty = reference / plan.reference_name(f["place"], lights[f["image"]] if light == "same" else light, int(camera))
+                if not empty.is_file():
+                    raise SystemExit(f"빈 바닥 사진이 없습니다: {empty}")
+                names.append(Path(os.path.relpath(empty, out_dir)).as_posix())
+            rows[-1]["reference"] = names if len(names) > 1 else names[0]
+            if rows[-1]["zones"] and ask is any_item_zone and "same" not in given:
+                empties[(f["place"], camera)] = rows[-1]
     for (place, camera), row in sorted(empties.items()):  # 아무것도 없는데 조명만 다른 사진. 헛경보를 본다
         for light in plan.LIGHTS:
             photo = reference / plan.reference_name(place, light, int(camera))
-            if light != reference_light and photo.is_file():
+            if light not in given and photo.is_file():
                 rows.append({**row, "image": Path(os.path.relpath(photo, out_dir)).as_posix(), "scene": f"empty/{place}/{light}", "zones": any_item_zone({"zone_px": row["zones"][0]["polygon"], "items": []}, set())})
     return rows
 
@@ -106,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("folders", type=Path, nargs="+")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--reference", type=Path, help="render.py --empty가 만든 빈 바닥 사진 폴더")
-    ap.add_argument("--reference-light", choices=[*plan.LIGHTS, "same"], default="day", help="기준 사진의 조명. 현장처럼 카메라마다 한 장이면 day, 사진과 같은 조명이면 same")
+    ap.add_argument("--reference-light", choices=[*plan.LIGHTS, "same"], nargs="+", default=["day"], help="기준 사진의 조명. 카메라마다 한 장이면 day, 여러 장을 두면 day night처럼 적는다. 사진과 같은 조명이면 same")
     ap.add_argument("--any-item", action="store_true", help="물건마다 묻지 않고 '무엇이든 두면 안 되는 구역' 하나만 묻는다. 종류를 모르는 기준 사진 비교를 잴 때 쓴다")
     a = ap.parse_args(argv)
     rows = [r for f in a.folders for r in build(f, a.out.parent, a.reference, a.reference_light, any_item_zone if a.any_item else zones_for)]

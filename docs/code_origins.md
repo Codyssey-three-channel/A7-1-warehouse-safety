@@ -34,7 +34,7 @@
 | 탐지·LLM·저장소 연결부 | `services/adapters.py` | 83% | YOLO26s, RF-DETR, 외부 API, 배우지 않은 물건 처리 |
 | 질문 조회 안전장치 | `services/llm_query.py` | 88% | 이름을 별칭으로 바꾸기 |
 | 보고서 PDF | `services/pdf_builder.py` | 92% | 얼굴을 가린 사진 넣기 |
-| DB 표 | `models.py`, `backend/alembic/versions/0001`~`0004` | 93% (`models.py`) | `0005`~`0013` 추가 |
+| DB 표 | `models.py`, `backend/alembic/versions/0001`~`0004` | 93% (`models.py`) | `0005`~`0014` 추가 |
 | 현장 장비 | `edge/edge_agent.py` | 86% | 원본 24시간 보관, 중앙이 정한 주기 따르기 |
 | 화면 | `frontend/src/pages/` | 72% | 구역·카메라·사용자 등록 화면 |
 | 데이터 준비 | `scripts/dataset/` | 85% | 촬영분별 나누기, 학습 재현 자료의 도구 |
@@ -60,7 +60,7 @@
 | 판정 방식을 바꿔 끼우는 틀 | `zonecheck/judge/base.py`의 `Inspector` | `services/zone_inspector.py` | 물건 목록과 바닥 위치를 함께 돌려준다 |
 | 특징점 짝을 RANSAC으로 거르기 | `judge/aligned.py`의 `_align` | `services/registered_look.py` | 흔들린 사진 전체를 맞추는 대신 **등록한 물건 하나**를 찾는다. ORB 대신 SIFT를 쓴다 |
 | 특징점으로 기준 사진과 얼마나 어긋났는지 보기 | `judge/aligned.py`의 `_align` | `services/camera_moved.py` | 사진을 맞추는 데 쓰지 않고, 카메라가 움직인 것을 관리자에게 알리는 데 쓴다 |
-| 빈 바닥 기준 사진과 비교 | `judge/aligned.py`, `judge/floor.py` | `services/zone_inspector.py`의 `ReferenceInspector` | 탐지 모델에 **더해서** 쓴다. 기준 사진은 결재로 바꾼다 |
+| 빈 바닥 기준 사진과 비교 | `judge/aligned.py`, `judge/floor.py` | `services/zone_inspector.py`의 `ReferenceInspector` | 탐지 모델에 **더해서** 쓴다. 기준 사진은 결재로 바꾸고, 빛이 다른 사진을 여러 장 둘 수 있다 |
 | 다른 물건, 수량 다름 | `judge/detect.py` | `services/geometry.py`, `zone_inspector.py` | 물건마다 따로 센다 |
 | 다시 알림 | `zonecheck/core/events.py`의 `EventTracker` | `services/reminders.py` | "우선 확인"은 상급자에게도 알린다 |
 | 볼 수 없음, 사진 없음 | `zonecheck/core/events.py` | `services/unseen.py` | 중요 구역만 알리고 나머지는 기록만 한다 |

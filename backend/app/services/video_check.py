@@ -113,12 +113,11 @@ def _inspect(
         raise HTTPException(status_code=422, detail="찍은 시각이 지금보다 뒤입니다.")
     # 이미 더 나중 사진을 점검했으면 그보다 앞선 사진은 기록만 하고 알리지 않는다
     newest = ensure_utc(db.scalar(select(func.max(Inspection.captured_at)).where(Inspection.camera_id == camera.id, Inspection.is_available.is_(True))))
-    reference = reference_photo(db, camera)
 
     frames: list[dict[str, Any]] = []
     other_view = None
     for sec, photo in frames_every(tmp.name, step, settings.max_video_frames):
-        if not frames and reference:
+        if not frames and (reference := reference_photo(db, camera, photo)):
             other_view = has_moved(reference, photo)
         at = start + dt.timedelta(seconds=sec)
         res = ingest_frame_and_evaluate(

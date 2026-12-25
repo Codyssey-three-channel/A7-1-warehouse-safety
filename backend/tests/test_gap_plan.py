@@ -252,6 +252,38 @@ def test_06_reference_photo_is_changed_by_approval(demo_client, db):  # noqa: F8
         assert not db.get(EvidenceAsset, old_id).is_pinned  # 30일 뒤 지운다
 
 
+def test_06_reference_photo_for_other_light(demo_client, db, monkeypatch):  # noqa: F811
+    import app.api.registration as reg
+
+    monkeypatch.setattr(reg, "person_problem", lambda _data: None)
+    cam = db.scalar(select(Camera).where(Camera.ref_asset_id.is_not(None)).order_by(Camera.name))
+    main, url, h = cam.ref_asset_id, f"/api/v1/cameras/{cam.id}/reference-photo", as_user(demo_client, "manager@local")
+
+    def approved(path):
+        r = demo_client.post(path, headers=h)
+        assert r.status_code == 201, r.text
+        approve_all(demo_client, r.json()["approval_request_id"])
+        db.expire_all()
+        return r.json()["asset_id"]
+
+    night = approved(url + "?other_light=true")
+    assert (cam.ref_asset_id, cam.ref_extra_ids_json) == (main, [night])  # 첫 기준 사진은 그대로다
+    assert all(db.get(EvidenceAsset, i).is_pinned for i in (main, night))
+    shown = next(c for c in demo_client.get("/api/v1/cameras", headers=h).json() if c["id"] == cam.id)
+    assert shown["ref_extra_ids"] == [night]
+
+    monkeypatch.setattr(reg, "MAX_OTHER_LIGHTS", 1)
+    assert demo_client.post(url + "?other_light=true", headers=h).status_code == 409
+    monkeypatch.undo()
+    monkeypatch.setattr(reg, "person_problem", lambda _data: None)
+    monkeypatch.setattr(reg, "is_usable_photo", lambda _data: False)
+    assert "어둡" in demo_client.post(url + "?other_light=true", headers=h).json()["detail"]
+
+    new = approved(url)  # 기준 사진을 바꾸면 더한 사진은 모두 뺀다
+    assert (cam.ref_asset_id, cam.ref_extra_ids_json) == (new, [])
+    assert not any(db.get(EvidenceAsset, i).is_pinned for i in (main, night))
+
+
 # ---- 7. 승인하면 반영되는 결재 ----
 
 

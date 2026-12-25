@@ -123,6 +123,25 @@ def is_usable_photo(data: bytes) -> bool:
         return False
 
 
+def closest_light(references: list[bytes], photo: bytes) -> bytes | None:
+    """기준 사진 여러 장 가운데 점검 사진과 밝기가 가장 비슷한 것. 읽을 수 없거나 크기가 다른 사진은 고르지 않는다.
+
+    화소마다 밝기 차이를 구해 가운데 값을 본다. 물건이 놓여 달라진 곳은 화면의 일부라 고르는 데 거의 영향이 없다.
+    """
+    if len(references) < 2:
+        return references[0] if references else None
+
+    def gap(reference: bytes) -> float:
+        ref = _load(reference)
+        return float(np.median(np.abs(ref.light - cur.light))) if ref.usable and ref.size == cur.size else float("inf")
+
+    try:
+        cur = _load(photo)
+        return min(references, key=gap)
+    except Exception:
+        return references[0]
+
+
 def _outside_range(ref: np.ndarray, cur: np.ndarray) -> np.ndarray:
     """기준 화소의 3x3 이웃 범위를 벗어난 만큼만 차이로 본다(1px 미만 흔들림 흡수)."""
     p = np.pad(ref, 1, mode="edge")

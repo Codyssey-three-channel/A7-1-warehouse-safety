@@ -59,7 +59,7 @@ from app.services.alert_confirm import (
     verdict_of,
 )
 from app.services.camera_moved import watch_camera
-from app.services.change_gate import GateDecision, compare_frames, parse_ignore_rects
+from app.services.change_gate import GateDecision, closest_light, compare_frames, parse_ignore_rects
 from app.services.faces import BLUR_SCORE, FaceModelMissing, find_faces
 from app.services.pubsub import broker
 from app.services.record_retention import log_disposal
@@ -446,11 +446,11 @@ def _registered_looks(db: Session, objects: Iterable[ObjectProfile]) -> tuple[li
     return looks, hashlib.sha256(repr(wanted).encode()).hexdigest()[:16]
 
 
-def reference_photo(db: Session, camera: Camera) -> bytes | None:
-    asset = db.get(EvidenceAsset, camera.ref_asset_id) if camera.ref_asset_id else None
-    if asset is None or asset.deleted_at is not None:
-        return None
-    return get_storage_adapter().read_bytes(asset.storage_key, bucket=asset.bucket)
+def reference_photo(db: Session, camera: Camera, photo: bytes) -> bytes | None:
+    """카메라의 기준 사진. 빛이 다른 기준 사진을 더 두었으면 점검 사진과 밝기가 가장 비슷한 것을 고른다."""
+    assets = [db.get(EvidenceAsset, i) for i in (camera.ref_asset_id, *(camera.ref_extra_ids_json or [])) if i]
+    photos = [get_storage_adapter().read_bytes(a.storage_key, bucket=a.bucket) for a in assets if a and a.deleted_at is None]
+    return closest_light([p for p in photos if p], photo)
 
 
 def ingest_frame_and_evaluate(
@@ -551,11 +551,11 @@ def ingest_frame_and_evaluate(
             gate = GateDecision(False, gate.score, "PENDING_ALERT")
 
     if not uploaded and not simulated:
-        watch_camera(db, camera, reference_photo(db, camera), image_bytes, cap_utc)
+        watch_camera(db, camera, reference_photo(db, camera, image_bytes), image_bytes, cap_utc)
 
     cannot_inspect = None
     detection_source = "DETECTOR"
-    inspector = get_zone_inspector(lambda: reference_photo(db, camera))
+    inspector = get_zone_inspector(lambda: reference_photo(db, camera, image_bytes))
     if gate.unchanged and settings.change_gate_mode == "on":
         # 추론만 생략한다. 아래의 구역 규칙 판정과 이벤트 처리는 똑같이 수행한다.
         detection_source = "REUSED"

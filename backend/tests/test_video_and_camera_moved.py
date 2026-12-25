@@ -196,7 +196,7 @@ def watched(demo_client, monkeypatch):
     def shoot(image, minute, **kw):
         with db_mod.SessionLocal() as db:
             cam = db.scalar(select(Camera).where(Camera.ref_asset_id.is_not(None)).order_by(Camera.name).limit(1))
-            ref = reference_photo(db, cam)
+            ref = reference_photo(db, cam, b"")  # 기준 사진이 한 장이면 점검 사진을 보지 않는다
             ingest_frame_and_evaluate(db, site_id=cam.site_id, camera=cam, image_bytes=image(ref), captured_at=start + dt.timedelta(minutes=minute), idempotency_key=f"moved-{minute}-{len(kw)}", **kw)
             db.commit()
             return cam.moved_since, cam.moved_notified_at
