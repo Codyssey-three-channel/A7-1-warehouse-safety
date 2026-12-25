@@ -521,10 +521,14 @@ def get_segmenter_adapter() -> SegmenterAdapter:
 # ---------------------------------------------------------------------------
 # 3. Notifier Driver (Slack / SMTP / SSE / Mock)
 # ---------------------------------------------------------------------------
-def _open_smtp(host: str, port: int) -> smtplib.SMTP:
-    """465는 처음부터 암호화하고, 587 같은 나머지는 연결한 뒤 암호화(STARTTLS)한다. 암호화하지 못하면 보내지 않는다."""
+def _open_smtp(host: str, port: int, security: str = "auto", ca_file: str = "") -> smtplib.SMTP:
+    """465는 처음부터 암호화하고, 587 같은 나머지는 연결한 뒤 암호화(STARTTLS)한다. none이라고 적지 않았는데 암호화하지 못하면 보내지 않는다."""
+    if security == "none":
+        return smtplib.SMTP(host, port, timeout=5)
     context = ssl.create_default_context()
-    if port == 465:
+    if ca_file:
+        context.load_verify_locations(cafile=ca_file)
+    if security == "ssl" or (security == "auto" and port == 465):
         return smtplib.SMTP_SSL(host, port, timeout=5, context=context)
     server = smtplib.SMTP(host, port, timeout=5)
     try:
@@ -572,13 +576,15 @@ class DefaultNotifierDriver:
                 to = [settings.smtp_test_to]
             if not to:
                 return "FAILED", "메일을 받을 담당자가 없습니다."
+            if settings.smtp_security == "none" and settings.smtp_user:
+                return "FAILED", "암호화하지 않는 메일 서버에는 로그인하지 않습니다. SMTP_USER를 비우거나 SMTP_SECURITY를 바꾸세요."
             try:
                 msg = EmailMessage()
                 msg["Subject"] = title
                 msg["From"] = settings.smtp_from
                 msg["To"] = ", ".join(to)
                 msg.set_content(message, cte="base64")  # 한글을 그대로 못 받는 메일 서버가 있다
-                with _open_smtp(settings.smtp_host, settings.smtp_port) as s:
+                with _open_smtp(settings.smtp_host, settings.smtp_port, settings.smtp_security, settings.smtp_ca_file) as s:
                     if settings.smtp_user and settings.smtp_password:
                         s.login(settings.smtp_user, settings.smtp_password)
                     s.send_message(msg)

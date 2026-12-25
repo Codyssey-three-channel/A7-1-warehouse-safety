@@ -80,6 +80,7 @@ services:
       MINIO_BUCKET_PERSISTENT: ${MINIO_BUCKET_PERSISTENT:-assets-persistent}
     volumes:
       - ./docs/assets/eval_videos:/app/demo_videos:ro  # 시연 카메라가 트는 영상
+      - ./certs:/app/certs:ro  # 회사 자체 인증서의 CA 파일 (SMTP_CA_FILE)
     expose:
       - "8000"
     depends_on:
@@ -112,6 +113,8 @@ services:
       MINIO_ENDPOINT: object-storage:8333
       MINIO_BUCKET_EVIDENCE: ${MINIO_BUCKET_EVIDENCE:-evidence}
       MINIO_BUCKET_PERSISTENT: ${MINIO_BUCKET_PERSISTENT:-assets-persistent}
+    volumes:
+      - ./certs:/app/certs:ro  # 회사 자체 인증서의 CA 파일 (SMTP_CA_FILE)
     depends_on:
       db-hardening:
         condition: service_completed_successfully

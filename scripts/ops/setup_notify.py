@@ -50,15 +50,25 @@ def write_values(path: Path, values: dict[str, str]) -> None:
 
 
 def ask_mail(old: dict[str, str]) -> dict[str, str]:
-    host = input("메일 서버 [smtp.resend.com, 지메일은 smtp.gmail.com, 건너뛰려면 -]: ").strip() or "smtp.resend.com"
-    if host == "-":
+    """회사 메일 서버의 값. 서버 관리자에게 물어 넣는다."""
+    host = input("회사 메일 서버(SMTP) 주소 (건너뛰려면 엔터): ").strip()
+    if not host:
         return {}
-    user = "resend" if host == "smtp.resend.com" else input("로그인 이름(보통 메일 주소): ").strip()
-    password = getpass.getpass("비밀번호나 API 키 (보이지 않습니다, 그대로 두려면 엔터): ").strip().replace(" ", "") or old.get("SMTP_PASSWORD", "")
+    port = input("포트 [587]: ").strip() or "587"
+    security = input("암호화 auto, ssl, starttls, none [auto]: ").strip().lower() or "auto"
+    if not port.isdecimal() or security not in ("auto", "ssl", "starttls", "none"):
+        raise ValueError("포트는 숫자, 암호화는 auto, ssl, starttls, none 가운데 하나입니다.")
+    ca = "" if security == "none" else input("회사 자체 인증서면 CA 파일 경로 (아니면 엔터): ").strip()
+    if ca and not Path(ca).expanduser().is_file():
+        raise ValueError(f"CA 파일이 없습니다: {ca}")
+    user = "" if security == "none" else input("로그인 이름 (로그인이 없으면 엔터): ").strip()
+    password = ""
+    if user and not (password := getpass.getpass("비밀번호 (보이지 않습니다, 그대로 두려면 엔터): ") or old.get("SMTP_PASSWORD", "")):
+        raise ValueError("비밀번호가 비었습니다.")
     sender, to = input("보내는 주소: ").strip(), input("시험 메일을 받을 주소: ").strip()
-    if not MAIL.fullmatch(sender) or not MAIL.fullmatch(to) or not password:
-        raise ValueError("메일 주소와 비밀번호를 다시 확인하세요.")
-    return {"SMTP_HOST": host, "SMTP_PORT": "465", "SMTP_USER": user, "SMTP_PASSWORD": password, "SMTP_FROM": sender, "SMTP_TEST_TO": to}
+    if not MAIL.fullmatch(sender) or not MAIL.fullmatch(to):
+        raise ValueError("메일 주소를 다시 확인하세요.")
+    return {"SMTP_HOST": host, "SMTP_PORT": port, "SMTP_SECURITY": security, "SMTP_CA_FILE": str(Path(ca).expanduser().resolve()) if ca else "", "SMTP_USER": user, "SMTP_PASSWORD": password, "SMTP_FROM": sender, "SMTP_TEST_TO": to}
 
 
 def send_test(values: dict[str, str]) -> int:

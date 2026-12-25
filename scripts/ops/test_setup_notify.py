@@ -25,7 +25,7 @@ class SetupNotifyTest(unittest.TestCase):
 
     def test_values_are_kept_private_and_read_back(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            path, values = Path(tmp) / ".env.notify", {"SMTP_PASSWORD": "a=b#c", "SMTP_USER": "resend"}
+            path, values = Path(tmp) / ".env.notify", {"SMTP_PASSWORD": "a=b#c", "SMTP_USER": "safety"}
             s.write_values(path, values)
             self.assertEqual(s.read_values(path), values)
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
@@ -37,12 +37,17 @@ class SetupNotifyTest(unittest.TestCase):
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(s, "FILE", Path(tmp) / ".env.notify"), mock.patch.object(s, "send_test", return_value=0) as send, \
                 mock.patch.object(s.getpass, "getpass", side_effect=["https://discord.com/api/webhooks/1/hook-secret", "key-secret"]), \
-                mock.patch("builtins.input", side_effect=["", "safety@demo.test", "me@demo.test"]), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                mock.patch("builtins.input", side_effect=["mail.corp.test", "", "", "", "safety", "safety@demo.test", "me@demo.test"]), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             self.assertEqual(s.main([]), 0)
         self.assertEqual(send.call_args.args[0], {
-            "SLACK_WEBHOOK_URL": "https://discord.com/api/webhooks/1/hook-secret/slack", "SMTP_HOST": "smtp.resend.com", "SMTP_PORT": "465",
-            "SMTP_USER": "resend", "SMTP_PASSWORD": "key-secret", "SMTP_FROM": "safety@demo.test", "SMTP_TEST_TO": "me@demo.test"})
+            "SLACK_WEBHOOK_URL": "https://discord.com/api/webhooks/1/hook-secret/slack", "SMTP_HOST": "mail.corp.test", "SMTP_PORT": "587", "SMTP_SECURITY": "auto", "SMTP_CA_FILE": "",
+            "SMTP_USER": "safety", "SMTP_PASSWORD": "key-secret", "SMTP_FROM": "safety@demo.test", "SMTP_TEST_TO": "me@demo.test"})
         self.assertNotIn("secret", out.getvalue())
+
+    def test_relay_without_encryption_does_not_ask_for_a_password(self) -> None:
+        with mock.patch("builtins.input", side_effect=["mail.corp.test", "25", "none", "safety@demo.test", "me@demo.test"]), mock.patch.object(s.getpass, "getpass", side_effect=AssertionError):
+            got = s.ask_mail({})
+        self.assertEqual((got["SMTP_PORT"], got["SMTP_SECURITY"], got["SMTP_USER"], got["SMTP_PASSWORD"]), ("25", "none", "", ""))
 
 
 if __name__ == "__main__":

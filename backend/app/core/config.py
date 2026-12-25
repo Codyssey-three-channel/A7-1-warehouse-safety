@@ -103,6 +103,8 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from: str = ""
+    smtp_security: Literal["auto", "ssl", "starttls", "none"] = "auto"  # auto: 465는 처음부터, 나머지는 STARTTLS. none: 암호화하지 않는 사내 서버(로그인 없이만)
+    smtp_ca_file: str = ""  # 메일 서버가 회사 자체 인증서를 쓰면 그 회사의 CA 파일(pem)
     smtp_test_to: str = ""  # 시험할 때만. 넣으면 모든 알림 메일이 담당자 대신 이 주소로 간다. 운영(production)에서는 쓰지 않는다
 
     edge_api_token: str = "dev-edge-token-change-in-production"

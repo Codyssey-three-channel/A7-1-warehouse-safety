@@ -214,6 +214,27 @@ def test_mail_is_not_sent_without_encryption(monkeypatch, tls):
     assert not any(ln.upper().startswith(("AUTH", "MAIL")) for ln in lines)
 
 
+def test_company_mail_server_with_its_own_certificate(monkeypatch, tls, tmp_path):
+    monkeypatch.delenv("SSL_CERT_FILE")
+    env = {"SMTP_HOST": "localhost", "SMTP_USER": "u", "SMTP_PASSWORD": "p", "SMTP_FROM": "safety@example.com"}
+    port, lines = smtp_server(tls, starttls=True)
+    notifier_env(monkeypatch, SMTP_PORT=port, **env)
+    assert adapters.DefaultNotifierDriver().send("SMTP", "제목", "본문", to=["a@example.com"])[0] == "FAILED"  # 모르는 인증서
+    port, lines = smtp_server(tls, starttls=False)
+    notifier_env(monkeypatch, SMTP_PORT=port, SMTP_SECURITY="ssl", SMTP_CA_FILE=tmp_path / "c.pem", **env)
+    assert adapters.DefaultNotifierDriver().send("SMTP", "제목", "본문", to=["a@example.com"]) == ("SENT", None)
+
+
+def test_company_relay_without_encryption_never_gets_a_password(monkeypatch, tls):
+    port, lines = smtp_server(tls, starttls=True, offer_tls=False)
+    notifier_env(monkeypatch, SMTP_HOST="localhost", SMTP_PORT=port, SMTP_USER="u", SMTP_PASSWORD="p", SMTP_FROM="safety@example.com", SMTP_SECURITY="none")
+    assert "로그인하지 않습니다" in adapters.DefaultNotifierDriver().send("SMTP", "제목", "본문", to=["a@example.com"])[1]
+    assert not lines
+    notifier_env(monkeypatch, SMTP_USER="", SMTP_PASSWORD="")
+    assert adapters.DefaultNotifierDriver().send("SMTP", "제목", "본문", to=["a@example.com"]) == ("SENT", None)
+    assert not any(ln.upper().startswith("AUTH") for ln in lines)
+
+
 def test_messenger_webhook_gets_the_message(monkeypatch):
     got = []
 
