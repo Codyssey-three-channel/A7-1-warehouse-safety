@@ -25,7 +25,7 @@
 
 1번 일들은 서로 기다리지 않고 동시에 시작할 수 있다.
 
-학습은 모델별로 나눈다. YOLO26s는 giyeop, RF-DETR은 cheol, Qwen은 cho가 맡는다.
+학습은 모델별로 나눈다. YOLO26s는 cho, RF-DETR은 cheol, Qwen은 giyeop이 맡는다.
 
 합성 사진과 라벨은 세 사람이 모두 만든다. [기준](synthetic_data_guide.md)에 장소, 카메라, 배치의 최소 수가 있다. 학습용과 평가용의 물건을 서로 바꿔 맡는다([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82), [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)). 합성 평가용은 직접 찍은 `test`에 섞지 않는다.
 
