@@ -193,13 +193,16 @@ class Room(base.Stage):
 
 def build(place, split, labels, index, assets):
     """네모가 너무 작거나 거의 가려지면 배치를 바꿔 다시 놓는다."""
-    why = ""
-    for attempt in range(40):
+    why, tried = "", 0
+    for attempt in range(3000):  # 자리를 못 찾은 것은 금방 끝나므로 여러 번 해 본다
+        if tried == 40:
+            break
         try:
             layout = plan.layout(place, split, labels, index, attempt)
         except ValueError as e:
             why = str(e)
             continue
+        tried += 1
         room = Room(layout, assets)
         found = {}
         for az, *_ in place.cameras:

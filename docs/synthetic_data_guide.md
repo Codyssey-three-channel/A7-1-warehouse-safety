@@ -144,7 +144,7 @@ python scripts/dataset/synth/plan.py check data/synthetic/cart_train
 | [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82) | `--labels wood_crate` | `--labels hand_cart` |
 | [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83) | `--labels hand_cart` | `--labels jerrycan fire_extinguisher` |
 
-- 그래픽카드 없이 CPU 4개로 한 장에 약 @@SEC@@초 걸렸다. 360장이면 @@HOUR@@시간쯤이다. `--samples 16`으로 줄이면 빨라지고 사진이 조금 거칠어진다.
+- 그래픽카드 없이 CPU 4개로 한 장에 약 30초 걸렸다. 360장이면 3시간쯤이다. `--samples 16`으로 줄이면 빨라지고 사진이 조금 거칠어진다.
 - 둘레가 비어 있고 물건이 새것처럼 깨끗해 실제 창고보다 단순하다. 그래서 직접 찍은 사진에서 나아지는지 꼭 잰다.
 
 ## 11. 받아서 쓰는 합성 자료: SORDI.ai

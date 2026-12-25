@@ -18,7 +18,11 @@ class Shapes:
         self.white = p("sh_white", (0.85, 0.85, 0.82), 0.5)
 
     def make(self, name: str):
+        before = set(bpy.data.objects)
         parts = getattr(self, "_" + name)()
+        left = set(bpy.data.objects) - before - set(parts)
+        if left:  # 묶이지 않은 조각은 방 가운데에 떠 있게 된다
+            raise RuntimeError(f"{name}: 묶이지 않은 조각이 있습니다: {[o.name for o in left]}")
         root = bpy.data.objects.new(name, None)
         self.s.scene.collection.objects.link(root)
         for o in parts:
@@ -102,8 +106,8 @@ class Shapes:
         out += [self.rod((0, 0, z + h * 0.88), 0.022, h * 0.14, self.steel), self.box((0.035, 0, z + h * 0.95), (0.13, 0.024, 0.016), self.black, 0.003), self.box((0.045, 0, z + h), (0.13, 0.024, 0.012), self.black, 0.003)]
         out += [self.tube([(-0.02, 0, z + h * 0.90), (-r * 1.1, 0, z + h * 0.88), (-r * 1.45, 0, z + h * 0.65), (-r * 1.2, 0, z + h * 0.28)], 0.011, self.black)]
         out += [self.rod((-r * 1.2, 0, z + h * 0.22), 0.045 if horn else 0.017, h * (0.3 if horn else 0.12), self.black, r2=0.018 if horn else 0.014)]
-        label = self.rod((0, 0, z + h * 0.42), r * 1.004, h * 0.26, self.white)
-        out += [label] if not horn else []
+        if not horn:
+            out += [self.rod((0, 0, z + h * 0.42), r * 1.004, h * 0.26, self.white)]
         if base:
             out += [self.rod((0, 0, 0.025), r * 1.35, 0.05, self.black, bevel=0.008)]
         return out
