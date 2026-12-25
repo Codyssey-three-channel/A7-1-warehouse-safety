@@ -16,7 +16,7 @@
 | 순서 | 할 일 | 명세 | 담당 | 앞서 필요한 것 |
 |---|---|---|---|---|
 | 1 | 평가 사진 촬영 (12/28까지) | A11 | giyeop | 장소 두 곳 |
-| 1 | RF-DETR 학습과 YOLO26s 비교 | A10 | giyeop | 학습 PC ([순서](rfdetr_comparison.md)) |
+| 1 | RF-DETR 학습 | A10 | cheol. 지금 도는 학습은 giyeop이 끝내고 넘긴다 | 학습 PC, AI-Hub 이용 신청 ([순서](rfdetr_comparison.md)) |
 | 2 | 평가 사진의 정답 확인 (12/30까지) | A11 | cho | 찍은 사진 |
 | 3 | 평가 사진으로 모델 비교 (1/4까지) | A10 | cho | 정답표 |
 | 3 | 평가 사진으로 걸침 기준 재기 (1/4까지) | A3 | cheol | 정답표 |
@@ -24,7 +24,9 @@
 
 1번 일들은 서로 기다리지 않고 동시에 시작할 수 있다.
 
-합성 사진과 라벨은 세 사람이 모두 만든다. 학습용과 평가용의 물건을 서로 바꿔 맡는다([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82), [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)). 합성 평가용은 직접 찍은 `test`에 섞지 않는다.
+학습은 모델별로 나눈다. YOLO26s는 giyeop, RF-DETR은 cheol, Qwen은 cho가 맡는다.
+
+합성 사진과 라벨은 세 사람이 모두 만든다. [기준](synthetic_data_guide.md)에 장소, 카메라, 배치의 최소 수가 있다. 학습용과 평가용의 물건을 서로 바꿔 맡는다([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82), [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)). 합성 평가용은 직접 찍은 `test`에 섞지 않는다.
 
 ## 2. giyeop 작성자
 
