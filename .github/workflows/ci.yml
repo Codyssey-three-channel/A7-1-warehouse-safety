@@ -39,6 +39,8 @@ jobs:
           python -m unittest scripts/dataset/test_dataset_pipeline.py -v
           python -m unittest scripts/dataset/test_clip_split.py -v
           python -m unittest scripts/dataset/test_add_open_photos.py -v
+          python -m unittest scripts/dataset/test_synth_plan.py -v
+          python -m unittest scripts/dataset/test_sordi_to_yolo.py -v
           python -m unittest scripts/dataset/test_filter_train_near_duplicates.py -v
           python -m unittest scripts/dataset/test_parallel_validation.py -v
           python -m unittest scripts/dataset/test_restore_selected_training_data.py -v
@@ -53,6 +55,7 @@ jobs:
         run: |
           python -m unittest scripts/ops/test_preflight_model.py -v
           python -m unittest scripts/ops/test_build_wiki.py -v
+          python -m unittest scripts/ops/test_setup_notify.py -v
       - name: Verify backup_restore.sh syntax & dry-run
         run: |
           bash -n scripts/ops/backup_restore.sh
@@ -85,6 +88,8 @@ jobs:
         run: |
           python -m unittest scripts/demo/test_virtual_nvr.py -v
           python -m unittest scripts/demo/test_live_cameras.py -v
+          python -m unittest scripts/demo/test_demo_day.py -v
+          python -m unittest scripts/demo/test_phone_test.py -v
       - name: Audit Python dependencies (advisory)
         continue-on-error: true
         run: pip-audit -r backend/requirements.txt

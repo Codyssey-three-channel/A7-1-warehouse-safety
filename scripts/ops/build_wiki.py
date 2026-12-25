@@ -44,6 +44,7 @@ GROUPS = {  # 위키의 옆 메뉴 순서. 문서 -> 위키 제목
         "docs/llm_selection_and_training_plan.md": "LLM-선정",
         "docs/change_gate_and_zone_accuracy.md": "변화-감지와-판정-정확도",
         "docs/q40_test_capture_guide.md": "평가-사진-촬영",
+        "docs/synthetic_data_guide.md": "합성-사진-기준",
     },
     "설계": {
         "docs/design/README.md": "설계-문서-안내",

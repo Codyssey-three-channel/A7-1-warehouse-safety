@@ -1,5 +1,5 @@
 {
-  "name": "다른 두 명의 승인 뒤 병합",
+  "name": "다른 한 명의 승인 뒤 병합",
   "target": "branch",
   "enforcement": "active",
   "bypass_actors": [],
@@ -15,7 +15,7 @@
     {
       "type": "pull_request",
       "parameters": {
-        "required_approving_review_count": 2,
+        "required_approving_review_count": 1,
         "dismiss_stale_reviews_on_push": true,
         "require_code_owner_review": false,
         "require_last_push_approval": false,

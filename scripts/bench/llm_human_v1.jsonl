@@ -21,15 +21,15 @@
 {"id": "H-021", "category": "QUERY_PLAN", "prompt": "z-exit-01 구역 대차가 여러대 있는데, 지금 대차 이탈중인 구역은 어디입니까?", "expected": {"table": "events", "filters": {"inspection_verdict": "VIOLATION_CANDIDATE", "object_class": "hand_cart", "zone_id": "z-exit-01"}}}
 {"id": "H-022", "category": "QUERY_PLAN", "prompt": "조치중인 내역 보여주세요", "expected": {"table": "events", "filters": {"action_status": "IN_PROGRESS"}}}
 {"id": "H-023", "category": "QUERY_PLAN", "prompt": "확인 필요한 다른 물건 알려줘", "expected": {"table": "events", "filters": {"alert_level": "NEEDS_REVIEW", "inspection_verdict": "WRONG_ITEM"}}}
-{"id": "H-024", "category": "QUERY_PLAN", "prompt": "12월 애매하게 걸친 물품 이름과 발생 횟수", "expected": {"table": "inspections", "filters": {"inspection_verdict": "BOUNDARY"}}}
+{"id": "H-024", "category": "QUERY_PLAN", "prompt": "12월 애매하게 걸친 물품 이름과 발생 횟수", "expected": {"table": "events", "filters": {"inspection_verdict": "BOUNDARY"}}}
 {"id": "H-025", "category": "QUERY_PLAN", "prompt": "오늘 탐지가 잘 안된 확인 필요한 CAM 번호", "expected": {"table": "inspections", "filters": {"observation_status": "NOT_DETECTED"}}}
-{"id": "H-026", "category": "QUERY_PLAN", "prompt": "수량 초과된 물품", "expected": {"table": "inspections", "filters": {"inspection_verdict": "OVER_QUANTITY"}}}
-{"id": "H-027", "category": "QUERY_PLAN", "prompt": "조치했음에도 재확인 불가한 건수", "expected": {"table": "inspections", "filters": {"inspection_verdict": "UNVERIFIABLE"}}}
+{"id": "H-026", "category": "QUERY_PLAN", "prompt": "수량 초과된 물품", "expected": {"table": "events", "filters": {"inspection_verdict": "OVER_QUANTITY"}}}
+{"id": "H-027", "category": "QUERY_PLAN", "prompt": "조치했음에도 재확인 불가한 건수", "expected": {"table": "events", "filters": {"inspection_verdict": "UNVERIFIABLE"}}}
 {"id": "H-028", "category": "QUERY_PLAN", "prompt": "이번주 정상 판정 비율", "expected": {"table": "inspections", "filters": {"inspection_verdict": "NORMAL"}}}
 {"id": "H-029", "category": "QUERY_PLAN", "prompt": "점검 불가한 건", "expected": {"table": "inspections", "filters": {"inspection_verdict": "INSPECTION_UNAVAILABLE"}}}
 {"id": "H-030", "category": "QUERY_PLAN", "prompt": "CAM-02 에 잡힌 애매한 물품 이름이 뭐야?", "expected": {"table": "inspections", "filters": {"observation_status": "AMBIGUOUS", "camera_id": "CAM-02"}}}
 {"id": "H-031", "category": "QUERY_PLAN", "prompt": "CAM-01에 탐지안된 경우", "expected": {"table": "inspections", "filters": {"observation_status": "NOT_DETECTED", "camera_id": "CAM-01"}}}
-{"id": "H-032", "category": "QUERY_PLAN", "prompt": "이탈 판정 건 수", "expected": {"table": "inspections", "filters": {"inspection_verdict": "VIOLATION_CANDIDATE"}}}
+{"id": "H-032", "category": "QUERY_PLAN", "prompt": "이탈 판정 건 수", "expected": {"table": "events", "filters": {"inspection_verdict": "VIOLATION_CANDIDATE"}}}
 {"id": "H-033", "category": "QUERY_PLAN", "prompt": "CAM-01 에서 수량 초과난 물품 이름", "expected": {"table": "inspections", "filters": {"inspection_verdict": "OVER_QUANTITY", "camera_id": "CAM-01"}}}
 {"id": "H-034", "category": "QUERY_PLAN", "prompt": "CAM-01 에서 확인 필요한게 있을까요?", "expected": {"table": "inspections", "filters": {"inspection_verdict": "NEEDS_REVIEW", "camera_id": "CAM-01"}}}
 {"id": "H-035", "category": "QUERY_PLAN", "prompt": "CAM-01 에 잡히는 물품 리스트", "expected": {"table": "inspections", "filters": {"observation_status": "DETECTED", "camera_id": "CAM-01"}}}

@@ -197,6 +197,28 @@ def test_04_mail_without_recipient_is_a_failure(monkeypatch):
     assert status != "SENT"
 
 
+def test_04_test_address_takes_every_mail_but_not_in_production(monkeypatch):
+    from contextlib import nullcontext
+
+    settings, sent = get_settings(), []
+    for k, v in {"smtp_host": "mail.test", "smtp_from": "from@site.test", "smtp_test_to": "me@site.test"}.items():
+        monkeypatch.setattr(settings, k, v)
+
+    class Server:
+        def send_message(self, msg, *_a, **_k):
+            sent.append(msg["To"])
+
+        def __getattr__(self, _name):
+            return lambda *_a, **_k: None
+
+    monkeypatch.setattr(adapters, "_open_smtp", lambda *_a, **_k: nullcontext(Server()))
+    driver = adapters.DefaultNotifierDriver()
+    assert driver.send("SMTP", "제목", "내용", to=["manager@local"])[0] == "SENT"
+    monkeypatch.setattr(type(settings), "is_production", property(lambda _s: True))
+    driver.send("SMTP", "제목", "내용", to=["manager@local"])
+    assert sent == ["me@site.test", "manager@local"]
+
+
 # ---- 6. 기준 사진 ----
 
 

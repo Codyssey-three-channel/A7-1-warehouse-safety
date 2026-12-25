@@ -46,3 +46,7 @@ frontend/dist/
 
 # 실제 카메라 시험에서 찍은 확인용 사진 (scripts/demo/live_cameras.py)
 data/live_check/
+
+# 회사 메일 서버의 CA 파일
+certs/*
+!certs/.gitkeep

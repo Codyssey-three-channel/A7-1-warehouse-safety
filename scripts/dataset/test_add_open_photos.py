@@ -58,6 +58,27 @@ class AddOpenPhotosTest(unittest.TestCase):
         (self.photos / "data.yaml").write_text(yaml.safe_dump({"names": NAMES[::-1]}), encoding="utf-8")
         self.assertRaises(ValueError, self.run_it)
 
+    def make_synthetic(self, split: str = "train") -> Path:
+        folder = self.root / f"syn_{split}"
+        for part in ("images", "labels"):
+            (folder / split / part).mkdir(parents=True)
+        (folder / split / "images/s.jpg").write_bytes(b"s")
+        (folder / split / "labels/s.txt").write_text("4 .5 .5 .1 .1\n", encoding="utf-8")
+        (folder / "photos.jsonl").write_text(json.dumps({"split": split, "file": "s.jpg", "sha256": hashlib.sha256(b"s").hexdigest()}) + "\n", encoding="utf-8")
+        (folder / "data.yaml").write_text(yaml.safe_dump({"names": NAMES}), encoding="utf-8")
+        return folder
+
+    def test_synthetic_goes_to_train_and_stops_over_the_limit(self) -> None:
+        folder = str(self.make_synthetic())
+        self.assertRaises(ValueError, self.run_it, "--repeat", "3", "--synthetic", folder, "--synthetic-repeat", "3")  # 3 / 8
+        out = self.run_it("--repeat", "3", "--synthetic", folder, "--synthetic-repeat", "2")  # 2 / 7
+        names = [Path(p).name for p in (out / "train.txt").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(names.count("s.jpg"), 2)
+        self.assertNotIn("s.jpg", (out / "open_val.txt").read_text(encoding="utf-8"))
+
+    def test_synthetic_eval_never_enters_training(self) -> None:
+        self.assertRaises(ValueError, self.run_it, "--synthetic", str(self.make_synthetic("synthetic_eval")))
+
 
 if __name__ == "__main__":
     unittest.main()

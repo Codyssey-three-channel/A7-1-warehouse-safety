@@ -15,13 +15,19 @@
 
 | 순서 | 할 일 | 명세 | 담당 | 앞서 필요한 것 |
 |---|---|---|---|---|
-| 1 | 평가 사진 촬영 (12/28까지) | A11 | giyeop | 장소 두 곳 |
-| 1 | RF-DETR 학습과 YOLO26s 비교 | A10 | giyeop | 학습 PC ([순서](rfdetr_comparison.md)) |
-| 2 | 평가 사진의 정답 확인 (12/30까지) | A11 | cho | 찍은 사진 |
-| 3 | 평가 사진으로 모델과 걸침 기준 재기 (1/4까지) | A3, A10 | cheol | 정답표 |
-| 4 | 실제 카메라 연결 | A14 | giyeop | 현장 접속 정보 |
+| 1 | 합성 평가 사진 만들기 (12/28까지) | A11 | giyeop | 없음 |
+| 1 | RF-DETR 학습 | A10 | cheol. 지금 도는 학습은 giyeop이 끝내고 넘긴다 | 학습 PC, AI-Hub 이용 신청 ([순서](rfdetr_comparison.md)) |
+| 2 | 평가 사진의 정답 확인 (12/30까지) | A11 | cho | 합성 평가 사진 |
+| 3 | 평가 사진으로 모델 비교 (1/4까지) | A10 | giyeop | 정답표 |
+| 4 | 평가 사진으로 걸침 기준 재기 (1/7까지) | A3 | cho | 정답표, 모델 비교 |
+| 5 | 판정 모델과 신뢰도 정하기 (1/8까지) | A10 | giyeop, cho | 모델 비교, 걸침 기준 |
+| 6 | 핸드폰을 카메라로 연결 | A14 | giyeop | 핸드폰의 RTSP 앱 |
 
 1번 일들은 서로 기다리지 않고 동시에 시작할 수 있다.
+
+학습은 모델별로 나눈다. YOLO26s는 cho, RF-DETR은 cheol, Qwen은 giyeop이 맡는다.
+
+합성 사진과 라벨은 세 사람이 모두 만든다. [기준](synthetic_data_guide.md)에 장소, 카메라, 배치의 최소 수가 있다. 학습용과 평가용의 물건을 서로 바꿔 맡는다([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82), [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)). 합성 평가용은 직접 찍은 `test`에 섞지 않는다.
 
 ## 2. giyeop 작성자
 
@@ -31,17 +37,19 @@
 
 | 명세 | 할 일 | 상태 | 끝난 기준 |
 |---|---|---|---|
-| **A11** 학습 자료 | 평가 사진 촬영. 말통, 소화기, 나무상자 학습 사진 모으기 | 자료 필요 | 말통과 나무상자가 "점검 불가"가 아니라 개수로 나온다 |
-| **A14** 카메라 입력 | 실제 NVR 연결, 끊겼다가 다시 이어지는지 확인. 먼저 [핸드폰, 컴퓨터 캠, IP CCTV](live_cameras.md)로 해 본다 | 확인 필요 | 실제 카메라 사진이 30초마다 들어오고, 선을 뽑았다 꽂아도 이어진다 |
+| **A11** 학습 자료 | 합성 평가 사진과 말통, 소화기 학습 사진 만들기 | 자료 필요 | 말통이 "점검 불가"가 아니라 개수로 나온다 |
+| **A10** 판정 모델 | 평가 사진으로 YOLO26s, YOLOv8n, 기준 사진 비교 + RF-DETR을 구역 판정까지 비교한다. 신뢰도는 **평가 사진과 다른 사진**으로 맞춘다 | 사진을 기다림 | 같은 사진으로 잰 비교표가 있고, YOLO26s를 유지할지 정한다 |
+| **A14** 카메라 입력 | [핸드폰](phone_camera.md)을 카메라로 연결하고, 끊겼다가 다시 이어지는지 확인. 현장 NVR 대신이다(2026-12-25) | 확인 필요 | 핸드폰 사진이 10초마다 들어오고, 앱을 껐다 켜도 이어진다 |
 | **A7** 알림 채널 | 실제 메일 서버와 메신저로 보내 보기. 이 PC 안의 시험 서버로는 확인했다. [순서](notify_test.md)대로 `scripts/ops/check_notify.py`로 한 번 보낸다 | 확인 필요 | 구역 담당자가 메일을 받고, 메신저 방에 글자만 온다 |
 | **B2** 얼굴 가리기 | 공개 사진으로 재고 고쳤다([결과](face_blur_check.md)). **현장 사진으로는 따로 재지 않고 통과로 정했다**(2026-12-24, giyeop 작성자) | 됨 | 사람이 있는 사진 여러 장에서 보이는 얼굴이 없다 |
+| **B4** 볼 수 없음 | 실제로 카메라를 가리고 끄면서 10분, 90초에 알림이 오는지 본다 | 확인 필요 | 실제 카메라에서 두 경우 모두 확인한 기록이 있다 |
 
 ### 이미 된 것
 
 | 명세 | 내용 | 주로 보는 곳 |
 |---|---|---|
 | A2 | 발점과 아랫변으로 위치 판정 | `backend/app/services/geometry.py` |
-| A3 | 걸침은 "주의", 위반 건수에서 제외. 기준값은 cheol이 다시 잰다 | `backend/app/services/geometry.py`, `backend/app/services/inspection_service.py` |
+| A3 | 걸침은 "주의", 위반 건수에서 제외. 기준값은 cho가 다시 잰다 | `backend/app/services/geometry.py`, `backend/app/services/inspection_service.py` |
 | A5 | "사용 중"·"고장 수리 중" 미리 입력, 일괄 처리, 유효 시간 | `backend/app/api/events_approvals.py`, `frontend/src/pages/AlertPages.tsx` |
 | A6 | 안전 알림 3단계 | `backend/app/services/alert_confirm.py`, `frontend/src/lib/labels.ts` |
 | A9 | "주의"만 자동 종결, 정상 복귀 뒤 사유 입력 대기, 누가 처리했는지 표시 | `backend/app/services/inspection_service.py` |
@@ -67,9 +75,11 @@
 |---|---|---|---|
 | **C1** 질문 조회 | 현장에서 쓰는 질문을 모아 틀리는 것을 고친다. 100문항 점수는 [LLM 연결 5절](llm_connection.md#5-확인한-것)에 있다 | 확인 필요 | 평가 문항에 없던 질문 20개 이상으로 잰 점수가 문서에 있다 |
 | **C1** 용어 사전 | 현장에서 쓰는 말을 모아 사전에 넣고, 로컬 임베딩(`bge-m3`)이 뜻이 비슷한 말을 찾는지 본다. 만든 용어 10개로는 확인했다 | 확인 필요 | 용어 20개 이상으로 질문해 맞는 용어가 상위 10개에 드는 비율이 문서에 있다 |
-| **A11** 정답 확인 | 평가 사진의 이탈·정상을 찍은 사람과 따로 판정한다 | 사진을 기다림 | `q40_manifest.py`로 만든 정답표가 완성된다 |
+| **A11** 정답 확인 | 합성 평가 사진 30장을 골라 계산한 정답이 맞는지 본다 | 사진을 기다림 | 다른 것이 있으면 고쳤다 |
 | **A1·A4** 알림 횟수 | 현장 사진에서 1분, 2회, 30분이 너무 잦거나 늦지 않은지 본다 | 확인 필요 | 하루치 기록에서 헛알림 수를 세고 값을 유지할지 정한다 |
 | **B3** 보관 기간의 근거 | 사진 30일과 유해화학물질 기록 5년의 법령 원문을 국가법령정보센터에서 확인한다 | 됨 (2026-12-24) | [법령 참고표](legal_reference_table.md)에 조문과 확인한 날짜가 있다 |
+| **A3** 걸침 기준 | 합성 장면에서는 걸친 물건의 57%를 이탈로 봤다. 실제 사진으로 다시 재고 값을 제안한다. 코드 변경은 giyeop과 함께 한다 | 사진을 기다림 | 실제 사진으로 잰 표가 [결정 목록 4절](open_questions_2026-12-22.md#4-6번을-재-본-결과)에 있다 |
+| **변화 감지** (명세 밖의 비용 절감) | 끈 채로 둔다. 카메라 몇 대로는 이득이 거의 없다([까닭](change_gate_and_zone_accuracy.md#2-동작)). 카메라가 많아지거나 더 비싼 모델을 쓰면 `shadow`로 1주일 재고 다시 정한다 | 나중 | 다시 정할 때 줄어든 탐지 횟수와 놓친 변화 수를 [문서](change_gate_and_zone_accuracy.md)에 적는다 |
 
 ### 이미 된 것
 
@@ -81,17 +91,15 @@
 
 ## 4. cheol 작성자
 
-구역 판정기, 재알림, 채점을 맡는다.
+RF-DETR 학습, 학습 사진과 라벨, 모델 채점을 맡는다.
 
 ### 앞으로 할 것
 
 | 명세 | 할 일 | 상태 | 끝난 기준 |
 |---|---|---|---|
-| **A10** 판정 모델 | 평가 사진으로 YOLO26s, YOLOv8n, 기준 사진 비교 + RF-DETR을 구역 판정까지 비교한다. 신뢰도는 **평가 사진과 다른 사진**으로 맞춘다 | 사진을 기다림 | 같은 사진으로 잰 비교표가 있고, YOLO26s를 유지할지 정한다 |
-| **A3** 걸침 기준 | 합성 장면에서는 걸친 물건의 57%를 이탈로 봤다. 실제 사진으로 다시 재고 값을 제안한다. 코드 변경은 giyeop과 함께 한다 | 사진을 기다림 | 실제 사진으로 잰 표가 [결정 목록 4절](open_questions_2026-12-22.md#4-6번을-재-본-결과)에 있다 |
+| **A10** 학습 | RF-DETR을 학습한다. 지금 도는 학습은 giyeop이 끝내고 넘긴다 | 진행 중 | 학습 기록과 모델이 비공개 저장소에 있다 |
+| **A11** 학습 자료 | 나무상자와 나무 팔레트 사진을 모으고 라벨을 훑어본다 | 자료 필요 | 나무상자가 "점검 불가"가 아니라 개수로 나온다 |
 | **B7** 수량, **C4** 정품 | 실제 사진에서 개수와 다른 물건을 맞게 보는지 확인한다. 말통은 학습한 뒤에 잰다 | 확인 필요 | 놓침과 헛것 수가 문서에 있다 |
-| **B4** 볼 수 없음 | 실제로 카메라를 가리고 끄면서 10분, 90초에 알림이 오는지 본다 | 확인 필요 | 실제 카메라에서 두 경우 모두 확인한 기록이 있다 |
-| **변화 감지** (명세 밖의 비용 절감) | 끈 채로 둔다. 카메라 몇 대로는 이득이 거의 없다([까닭](change_gate_and_zone_accuracy.md#2-동작)). 카메라가 많아지거나 더 비싼 모델을 쓰면 `shadow`로 1주일 재고 다시 정한다 | 나중 | 다시 정할 때 줄어든 탐지 횟수와 놓친 변화 수를 [문서](change_gate_and_zone_accuracy.md)에 적는다 |
 
 ### 이미 된 것
 
@@ -107,14 +115,14 @@
 
 | 넘겨주는 것 | 누가 → 누구에게 | 약속한 형식 |
 |---|---|---|
-| 평가 사진 | giyeop → cho → cheol | [촬영 가이드](q40_test_capture_guide.md)의 정답표 |
-| 학습한 모델 | giyeop → cheol | 모델 파일은 비공개 저장소 [`A7-1-models`](https://github.com/Codyssey-three-channel/A7-1-models), 해시와 학습 개수는 `backend/app/model_cards.json` |
-| 구역 판정 결과 | cheol → cho | `backend/app/services/zone_inspector.py`의 `ZoneResult`. 바꿀 때는 먼저 알린다 |
-| 알릴 이벤트 | cho → cheol, giyeop | `backend/app/services/alert_confirm.py`가 횟수를 채운 것만 이벤트가 된다 |
+| 평가 사진 | giyeop → cho(정답 확인) → giyeop(비교) | [합성 사진 기준](synthetic_data_guide.md#구역-판정을-재는-사진)의 `q40.jsonl` |
+| 학습한 모델 | YOLO26s giyeop, RF-DETR cheol → giyeop(비교) | 모델 파일은 비공개 저장소 [`A7-1-models`](https://github.com/Codyssey-three-channel/A7-1-models), 해시와 학습 개수는 `backend/app/model_cards.json` |
+| 구역 판정 결과 | cho → giyeop | `backend/app/services/zone_inspector.py`의 `ZoneResult`. 바꿀 때는 먼저 알린다 |
+| 알릴 이벤트 | cho → giyeop | `backend/app/services/alert_confirm.py`가 횟수를 채운 것만 이벤트가 된다 |
 
 ## 6. 명세에 없어서 먼저 정해야 하는 것
 
-판정 모델과 신뢰도(3·23번)가 남았다([결정 목록 1절](open_questions_2026-12-22.md#1-남은-것)). 정해지면 cheol이 반영한다.
+판정 모델과 신뢰도(3·23번)가 남았다([결정 목록 1절](open_questions_2026-12-22.md#1-남은-것)). giyeop과 cho가 함께 정하고 반영한다.
 
 | 내용 | 정해지면 맡을 사람 |
 |---|---|
