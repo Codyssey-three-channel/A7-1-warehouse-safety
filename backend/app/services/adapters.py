@@ -560,7 +560,7 @@ class DefaultNotifierDriver:
                 req = urllib.request.Request(
                     settings.slack_webhook_url,
                     data=data,
-                    headers={"Content-Type": "application/json"},
+                    headers={"Content-Type": "application/json", "User-Agent": "safety-cv/1.0"},  # 디스코드는 파이썬 기본 이름을 막는다(403)
                     method="POST",
                 )
                 with urllib.request.urlopen(req, timeout=5) as resp:

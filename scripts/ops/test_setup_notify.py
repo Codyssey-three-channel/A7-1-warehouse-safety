@@ -49,6 +49,21 @@ class SetupNotifyTest(unittest.TestCase):
             got = s.ask_mail({})
         self.assertEqual((got["SMTP_PORT"], got["SMTP_SECURITY"], got["SMTP_USER"], got["SMTP_PASSWORD"]), ("25", "none", "", ""))
 
+    def test_gmail_asks_only_for_address_and_app_password(self) -> None:
+        with mock.patch("builtins.input", side_effect=["gmail", "me@demo.test"]), mock.patch.object(s.getpass, "getpass", return_value="abcd efgh ijkl mnop"):
+            got = s.ask_mail({})
+        self.assertEqual((got["SMTP_HOST"], got["SMTP_PORT"], got["SMTP_PASSWORD"]), ("smtp.gmail.com", "587", "abcdefghijklmnop"))
+        self.assertEqual({got["SMTP_USER"], got["SMTP_FROM"], got["SMTP_TEST_TO"]}, {"me@demo.test"})
+        with mock.patch("builtins.input", side_effect=["gmail", "me@demo.test"]), mock.patch.object(s.getpass, "getpass", return_value="my-login-pw"), self.assertRaises(ValueError):
+            s.ask_mail({})  # 로그인 비밀번호를 넣었을 때
+
+    def test_uses_certifi_only_when_the_computer_has_no_certificates(self) -> None:
+        with tempfile.TemporaryDirectory() as empty, mock.patch.dict(s.os.environ), mock.patch.dict(sys.modules, certifi=mock.Mock(where=lambda: "/ca.pem")):
+            s.os.environ.pop("SSL_CERT_FILE", None)
+            for cafile, capath, want in (("/etc/ca.pem", None, {}), (None, None, {"SSL_CERT_FILE": "/ca.pem"}), (None, empty, {"SSL_CERT_FILE": "/ca.pem"})):
+                with mock.patch.object(s.ssl, "get_default_verify_paths", return_value=mock.Mock(cafile=cafile, capath=capath)):
+                    self.assertEqual(s.ca_env(), want)
+
 
 if __name__ == "__main__":
     unittest.main()

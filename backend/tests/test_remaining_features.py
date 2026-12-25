@@ -240,6 +240,7 @@ def test_messenger_webhook_gets_the_message(monkeypatch):
 
     class Hook(BaseHTTPRequestHandler):
         def do_POST(self):  # noqa: N802
+            assert "urllib" not in self.headers["User-Agent"]
             got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
             self.send_response(200)
             self.end_headers()

@@ -14,6 +14,7 @@ import argparse
 import getpass
 import os
 import re
+import ssl
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -49,11 +50,36 @@ def write_values(path: Path, values: dict[str, str]) -> None:
     path.write_text("# 알림 시험 값. Git에 올리지 않는다. 다시 만들기: scripts/ops/setup_notify.py\n" + "".join(f"{k}={v}\n" for k, v in values.items()), encoding="utf-8")
 
 
+def ca_env() -> dict[str, str]:
+    """맥에 python.org 파이썬을 깔면 인증서 목록이 비어 있어 모든 암호화 연결이 실패한다. 그때만 certifi의 목록을 쓴다."""
+    paths = ssl.get_default_verify_paths()
+    if os.environ.get("SSL_CERT_FILE") or paths.cafile or (paths.capath and any(Path(paths.capath).iterdir())):
+        return {}
+    try:
+        import certifi
+    except ImportError:
+        return {}
+    return {"SSL_CERT_FILE": certifi.where()}
+
+
+def ask_gmail(old: dict[str, str]) -> dict[str, str]:
+    """회사 메일 서버가 아직 없을 때 시험만 한다. 로그인, 보내는 주소, 받을 주소가 모두 같은 지메일이다."""
+    user = input("지메일 주소 (시험 메일도 이 주소로 옵니다): ").strip()
+    if not MAIL.fullmatch(user):
+        raise ValueError("메일 주소를 다시 확인하세요.")
+    password = getpass.getpass("앱 비밀번호 16자리 (보이지 않습니다, 그대로 두려면 엔터): ").replace(" ", "") or old.get("SMTP_PASSWORD", "")
+    if len(password) != 16:
+        raise ValueError("앱 비밀번호는 16자리입니다. 지메일 로그인 비밀번호가 아니라 https://myaccount.google.com/apppasswords 에서 만든 것을 넣으세요.")
+    return {"SMTP_HOST": "smtp.gmail.com", "SMTP_PORT": "587", "SMTP_SECURITY": "auto", "SMTP_CA_FILE": "", "SMTP_USER": user, "SMTP_PASSWORD": password, "SMTP_FROM": user, "SMTP_TEST_TO": user}
+
+
 def ask_mail(old: dict[str, str]) -> dict[str, str]:
     """회사 메일 서버의 값. 서버 관리자에게 물어 넣는다."""
-    host = input("회사 메일 서버(SMTP) 주소 (건너뛰려면 엔터): ").strip()
+    host = input("회사 메일 서버(SMTP) 주소. 지메일로 시험하려면 gmail (건너뛰려면 엔터): ").strip()
     if not host:
         return {}
+    if host.lower() in ("gmail", "smtp.gmail.com"):
+        return ask_gmail(old)
     port = input("포트 [587]: ").strip() or "587"
     security = input("암호화 auto, ssl, starttls, none [auto]: ").strip().lower() or "auto"
     if not port.isdecimal() or security not in ("auto", "ssl", "starttls", "none"):
@@ -72,7 +98,7 @@ def ask_mail(old: dict[str, str]) -> dict[str, str]:
 
 
 def send_test(values: dict[str, str]) -> int:
-    os.environ.update(values)
+    os.environ.update(ca_env() | values)
     sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "scripts" / "ops")]
     import check_notify
 
@@ -92,6 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if url := getpass.getpass("Slack이나 Discord 웹훅 주소 (보이지 않습니다, 건너뛰려면 엔터): ").strip():
                 values["SLACK_WEBHOOK_URL"] = webhook_url(url)
+                write_values(FILE, values)  # 메일에서 잘못 적어도 다시 묻지 않게
             values |= ask_mail(values)
             write_values(FILE, values)
         except ValueError as exc:

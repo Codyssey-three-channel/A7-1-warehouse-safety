@@ -24,7 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts" / "demo"), str(ROOT / "scripts" / "ops")]
-from setup_notify import FILE as NOTIFY, read_values  # noqa: E402
+from setup_notify import FILE as NOTIFY, ca_env, read_values  # noqa: E402
 from virtual_nvr import port_is_open, server_is_up  # noqa: E402
 
 WEIGHTS = ROOT / "models" / "yolo26s_best_epoch67_run87.pt"
@@ -59,7 +59,7 @@ def problems() -> list[str]:
 
 def server_env() -> dict[str, str]:
     return {
-        **os.environ, **read_values(NOTIFY),
+        **os.environ, **ca_env(), **read_values(NOTIFY),
         "DEMO_LIVE_CAMERAS": "true", "DETECTOR_BACKEND": "yolo26", "DETECTOR_WEIGHTS_PATH": str(WEIGHTS),
         "FACE_MODEL_PATH": str(ROOT / "models" / "face_detection_yunet_2023mar.onnx"), "DATABASE_URL": f"sqlite:///{DB}",
         "LOCAL_STORAGE_DIR": str(ROOT / "data" / "storage" / "live_cameras"), "PYTHONPATH": str(ROOT / "backend"),
