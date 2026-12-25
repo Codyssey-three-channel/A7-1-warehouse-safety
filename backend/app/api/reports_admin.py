@@ -190,6 +190,7 @@ def export_report_csv(
         "confirmed_violations",
         "boundary_events_excluded_from_violations",
         "closed_events",
+        "recurred_events",
         "open_events",
         "avg_ack_minutes",
         "avg_resolve_minutes",
