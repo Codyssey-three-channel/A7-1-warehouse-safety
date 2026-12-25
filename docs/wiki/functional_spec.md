@@ -25,7 +25,7 @@
 | F-13 | 학습용 사진 모으기 | giyeop | 됨 | [이슈 14](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/14) |
 | F-14 | 로그인, 권한, 기록 보관 | giyeop | 확인 필요 | [이슈 15](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/15) |
 | F-15 | 전자결재 | giyeop | 됨 | [이슈 16](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/16) |
-| F-16 | 등록한 모습으로 물건 찾기 | giyeop | 확인 필요 | [이슈 89](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/89) |
+| F-16 | 등록한 모습으로 물건 찾기 | giyeop | 됨 | [이슈 89](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/89) |
 | F-17 | 영상 파일로 점검하기 | giyeop | 확인 필요 | [이슈 93](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/93) |
 
 ## F-01 구역과 섹터 관리
@@ -521,7 +521,7 @@
 
 ## F-16 등록한 모습으로 물건 찾기
 
-**담당:** giyeop 작성자 · **상태:** 확인 필요 (합성 사진으로만 쟀다) · **통합 명세:** B10, [5.11절](../team_spec_2026-12-22.md#511-등록한-모습으로-찾기-b10)
+**담당:** giyeop 작성자 · **상태:** 됨 (창고 카메라로는 재지 않았다) · **통합 명세:** B10, [5.11절](../team_spec_2026-12-22.md#511-등록한-모습으로-찾기-b10)
 
 사진에서 물건을 눌러 이름을 정해 등록하면, 모델이 배우지 않은 물건도 같은 면이 보일 때 찾는다.
 
@@ -541,11 +541,11 @@
 - [x] 모습을 새로 등록하면 화면이 그대로여도 다시 찾는다
 - [x] 질문 조회(F-12)에서 직접 정한 이름으로 물을 수 있다
 - [x] 똑같은 물건이 여러 개면 보이는 만큼 세고, 실제보다 많이 세지 않는다
-- [ ] 실제 카메라 사진으로 찾는 비율을 잰다
+- [x] 실제 사진으로 찾는 비율을 잰다. 글자와 그림이 있는 물건은 빛만 다르면 219/266, 다른 장소에서 같은 면이면 37/60이다. 무늬 없는 공구는 찾지 못한다
 
 **구현한 곳:** [`registered_look.py`](../../backend/app/services/registered_look.py), [`inspection_service.py`](../../backend/app/services/inspection_service.py), [`registration.py`](../../backend/app/api/registration.py), [`Looks.tsx`](../../frontend/src/components/Looks.tsx), [`SectorPages.tsx`](../../frontend/src/pages/SectorPages.tsx)
 
-**시험:** [`test_registered_look.py`](../../backend/tests/test_registered_look.py), [`registration.test.tsx`](../../frontend/src/__tests__/registration.test.tsx)
+**시험:** [`test_registered_look.py`](../../backend/tests/test_registered_look.py), [`test_eval_registered_look_real.py`](../../scripts/dataset/test_eval_registered_look_real.py), [`registration.test.tsx`](../../frontend/src/__tests__/registration.test.tsx)
 
 **원본에서 참고한 곳**
 

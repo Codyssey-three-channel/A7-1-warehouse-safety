@@ -94,6 +94,7 @@
 - Kaggle 학습 묶음: `scripts/training/kaggle/`
 - 가상 NVR·CCTV 시연: `scripts/demo/virtual_nvr.py`, `services/virtual_cctv.py`, `virtual_cctv.json`
 - 합성 사진과 그 구역 판정 정답: `scripts/dataset/synth/`, `scripts/dataset/sordi_to_yolo.py`. 물건은 Poly Haven(CC0)과 직접 그린 도형이다. 받아 쓰는 [SORDI.ai Industrial Scene 04](https://www.kaggle.com/datasets/sordi-ai/industrial-scene-04-dataset)는 MIT이고 Git에 없다 ([기준](synthetic_data_guide.md))
+- 등록한 모습을 재는 실제 사진: `scripts/dataset/eval_registered_look_real.py`로 읽는다. [HOPE](https://huggingface.co/datasets/bop-benchmark/hope)와 [HANDAL](https://huggingface.co/datasets/bop-benchmark/handal)은 CC BY-SA 4.0, [HB](https://huggingface.co/datasets/bop-benchmark/hb)는 CC0다. 재는 데만 쓰고 사진은 Git에 없다
 - 3D 평가 영상: `scripts/demo/render3d/`, `virtual_videos.json`. 물건은 Poly Haven(CC0), 작업자와 동작은 Microsoft Rocketbox(MIT) 자료다. 그린 영상과 사진은 `docs/assets/eval_videos/`에 있고 3D 자료 원본은 Git에 없다 ([출처](eval_videos_3d.md#5-자료의-출처))
 - 평가 영상으로 만든 하루치 기록: `scripts/demo/demo_day.py`
 - 실제 카메라 시험: `scripts/demo/live_cameras.py`, `live_cameras.json`
