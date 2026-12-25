@@ -85,6 +85,7 @@ jobs:
         run: |
           python -m unittest scripts/demo/test_virtual_nvr.py -v
           python -m unittest scripts/demo/test_live_cameras.py -v
+          python -m unittest scripts/demo/test_demo_day.py -v
       - name: Audit Python dependencies (advisory)
         continue-on-error: true
         run: pip-audit -r backend/requirements.txt

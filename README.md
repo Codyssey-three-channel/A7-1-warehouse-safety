@@ -121,7 +121,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 <td width="25%" align="center">
 
 **자동 검증 테스트**
-### 619 passed
+### 622 passed
 <sub>Backend 455 · FE 36 · Bench/Data/Train/Ops/Demo 128</sub>
 
 </td>
@@ -167,7 +167,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 | 실제 GPT로 질문 100개 | `… eval_llm_json.py --mode service` | 조회 45/50, 거절 50/50. [점수를 읽는 법과 한계](docs/llm_connection.md#5-확인한-것) |
 | 로컬 LLM으로 질문 100개 | 위와 같음 | Qwen3.5-4B 조회 36/50, 거절 50/50. Qwen3.5-9B 조회 38/50, 거절 48/50. 기본은 GPT다 |
 | 운영 구성 전체 (Docker) | [학습 결과 5절](docs/training_results_2026-12-23.md#5-모델-넣는-법) → [런북 Step 7](docs/external_execution_runbook.md) | 2026-12-23에 한 번 띄워 등록·결재·실제 모델 판정·알림·보고서 PDF·백업·복구·모의 RTSP 끊김까지 확인 |
-| 가상 NVR과 실제 카메라 시험 도구 | `.venv/bin/python -m unittest scripts/demo/test_virtual_nvr.py scripts/demo/test_live_cameras.py -v` | **13 passed** · 실행 방법: [평가 사진](docs/virtual_cctv.md), [실제 카메라](docs/live_cameras.md), [3D 평가 영상](docs/eval_videos_3d.md) |
+| 가상 NVR과 실제 카메라 시험 도구 | `.venv/bin/python -m unittest scripts/demo/test_virtual_nvr.py scripts/demo/test_live_cameras.py scripts/demo/test_demo_day.py -v` | **16 passed** · 실행 방법: [평가 사진](docs/virtual_cctv.md), [실제 카메라](docs/live_cameras.md), [3D 평가 영상](docs/eval_videos_3d.md) |
 | 시크릿 스캔 (CI) | `gitleaks v8.30.1` (`--redact`, SHA-256 검증) | **pass** |
 | 운영 사전 검증 | `.venv/bin/python scripts/ops/preflight_check.py --env-file .env.prod --check-compose docker-compose.yml` | 예시 파일의 플레이스홀더와 없는 모델 파일을 잡음 |
 
