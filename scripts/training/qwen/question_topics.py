@@ -79,7 +79,7 @@ def zone_list(m: Any) -> Made:
     if on is None:
         body = f"{kind}{m.r.choice(('은 어디어디야?', '이 몇 군데나 돼?', ' 이름 좀 알려줘', '으로 잡힌 데 보여줘', '만 따로 볼게요'))}"
     else:
-        state = m.r.choice(("돌아가고 있는", "감시 중인", "켜 놓은", "운영하는") if on else ("꺼 놓은", "감시를 쉬는", "세워 둔", "운영 안 하는"))
+        state = m.r.choice(("돌아가고 있는", "감시 중인", "켜 놓은", "운영하는") if on else ("꺼 놓은", "감시를 쉬는", "운영 안 하는"))
         body = m.r.choice((f"{state} {kind}{m.r.choice(('은 어디야?', '이 있어?', '만 골라줘', ' 이름 알려줘', '을 다 보여줘'))}", f"{kind} 중에 {state} {m.r.choice(('데가 어디야?', '데 있어?', '곳만 보여줘', '곳 알려줘'))}"))
     label = " ".join(w for w in ({None: "", True: "사용 중인", False: "사용하지 않는"}[on], {None: "", True: "우선 안전", False: "일반"}[safe], "구역") if w)
     return m.messy(f"{front} {body}".strip()), [], m.plan("zones", filters, label), ""
