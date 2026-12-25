@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageFilter
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -668,6 +668,9 @@ def ingest_frame_and_evaluate(
         # 볼 수 없는 사진. 정상으로 바꾸지 않고, 오래 이어질 때만 알린다 (B4)
         worst_global_verdict = "UNVERIFIABLE"
         zone_verdicts = {c.zone.id: "UNVERIFIABLE" for c in contexts}
+        if not uploaded:  # 화면은 가려졌어도 사진은 다시 들어온다. 끊김은 끝났다
+            for zone in zones:
+                _handle_resolved_observation(db, site_id=site_id, zone=zone, rule=None, captured_at=cap_utc, verdict="INSPECTION_UNAVAILABLE")
     else:
         for zone in zones:
             keep_photo |= _handle_resolved_observation(db, site_id=site_id, zone=zone, rule=None, captured_at=cap_utc)
@@ -920,6 +923,13 @@ def _format_event_text(
     return f"{zone.name} 정위치 이탈 후보", "기준 구역 외부에 대상 객체가 위치합니다."
 
 
+def _same_cause(rule: ZoneRule | None, verdict: str | None) -> ColumnElement[bool]:
+    """같은 일로 볼 이벤트. 규칙이 없는 '볼 수 없음'은 카메라 끊김과 가려짐을 나눈다. 할 일이 다르다 (5.4절)."""
+    if rule:
+        return Event.rule_id == rule.id
+    return and_(Event.rule_id.is_(None), *([Event.inspection_verdict == verdict] if verdict else []))
+
+
 def _open_or_merge_event(
     db: Session,
     *,
@@ -946,7 +956,7 @@ def _open_or_merge_event(
         .where(
             Event.site_id == site_id,
             Event.zone_id == zone.id,
-            Event.rule_id == (rule.id if rule else None),
+            _same_cause(rule, verdict),
             Event.action_status.in_(OPEN_STATUSES),
         )
         .order_by(Event.opened_at.desc())
@@ -1003,7 +1013,7 @@ def _open_or_merge_event(
         .where(
             Event.site_id == site_id,
             Event.zone_id == zone.id,
-            Event.rule_id == (rule.id if rule else None),
+            _same_cause(rule, verdict),
             Event.action_status.in_(["RESOLVED", "FALSE_POSITIVE"]),
         )
         .order_by(Event.resolved_at.desc())
@@ -1062,14 +1072,15 @@ def _handle_resolved_observation(
     zone: Zone,
     rule: ZoneRule | None,
     captured_at: dt.datetime,
+    verdict: str | None = None,
 ) -> bool:
-    """바뀐 건이 있으면 True. rule이 None이면 '볼 수 없음' 건이다. 현장 해소 관측 시: '주의'(CAUTION) + allow_auto_resolve 만 자동 RESOLVED, 나머지는 POST_ACTION_PENDING (Q21)."""
+    """바뀐 건이 있으면 True. rule이 None이면 '볼 수 없음' 건이고, verdict를 주면 그 원인의 건만 본다. 현장 해소 관측 시: '주의'(CAUTION) + allow_auto_resolve 만 자동 RESOLVED, 나머지는 POST_ACTION_PENDING (Q21)."""
     open_evs = list(
         db.scalars(
             select(Event).where(
                 Event.site_id == site_id,
                 Event.zone_id == zone.id,
-                Event.rule_id == (rule.id if rule else None),
+                _same_cause(rule, verdict),
                 Event.action_status.in_(["ALERT_OPEN", "ACKNOWLEDGED", "IN_PROGRESS"]),
             )
         ).all()
