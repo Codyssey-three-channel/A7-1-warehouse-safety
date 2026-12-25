@@ -3,6 +3,7 @@
 
   .venv-render/bin/python scripts/dataset/synth/render.py --assets <3D 자료 폴더> --out <새 폴더> \\
       --labels jerrycan fire_extinguisher --split train --maker giyeop [--places t1 --layouts 0-4]
+  구역 판정을 재는 사진: ... render.py --assets <3D 자료 폴더> --out <새 폴더> --judge --maker giyeop
 
 3D 자료는 scripts/demo/render3d/fetch_assets.py가 받는다. 끊기면 같은 명령으로 이어서 한다. 다 만들면 plan.py check로 센다.
 라벨은 3D 위치에서 카메라까지 선을 쏘아 보이는 부분만 잰다. 사람이 훑어보는 일은 따로 한다.
@@ -150,7 +151,7 @@ class Room(base.Stage):
         origin, inv = cam.matrix_world.translation.copy(), cam.matrix_world.to_3x3()
         focal = WIDTH / 2 / math.tan(cam.data.angle / 2)
         out = []
-        for item, root in zip(self.layout.items, self.roots):
+        for number, (item, root) in enumerate(zip(self.layout.items, self.roots)):
             if not item.label:
                 continue
             names, verts, faces = set(), [], []
@@ -187,8 +188,55 @@ class Room(base.Stage):
             middle = Vector((item.x, item.y, item.z + 0.2))
             toward = math.degrees(math.atan2(origin.y - item.y, origin.x - item.x))
             out.append({"label": item.label, "shape": item.shape, "x_px": u0, "y_px": v0, "w_px": u1 - u0, "h_px": v1 - v0, "hidden": round(1 - len(seen) / whole, 3),
-                        "distance_m": round((middle - origin).length, 2), "view_deg": round((toward - item.rot) % 360, 1), "cluster": "cluster" in self.layout.tags, "straddle": item.label != "cardboard_box" and plan.straddles(item)})
+                        "distance_m": round((middle - origin).length, 2), "view_deg": round((toward - item.rot) % 360, 1), "cluster": "cluster" in self.layout.tags, "straddle": item.label != "cardboard_box" and plan.straddles(item), "item": number})
         return out
+
+    def footprints(self) -> list[dict]:
+        """바닥에 닿은 자리(cm). 구역 판정의 정답을 여기서 계산한다(eval_manifest.py). 다른 물건 위에 얹힌 것은 뺀다."""
+        graph, out = bpy.context.evaluated_depsgraph_get(), []
+        for number, (item, root) in enumerate(zip(self.layout.items, self.roots)):
+            if item.z > 0:
+                continue
+            points = []
+            for o in root.children_recursive:
+                if o.type == "MESH":
+                    ev = o.evaluated_get(graph)
+                    me = ev.to_mesh()
+                    points += [(p.x * 100, p.y * 100) for v in me.vertices if (p := ev.matrix_world @ v.co).z < 0.05]
+                    ev.to_mesh_clear()
+            hull = cv2.convexHull(np.float32(points)).reshape(-1, 2) if points else np.zeros((0, 2))
+            out.append({"item": number, "label": item.label, "shape": item.shape, "points_cm": [[round(float(x), 1), round(float(y), 1)] for x, y in hull]})
+        return out
+
+    def zone_px(self) -> list[list[float]]:
+        """지금 카메라에서 본 구역의 네 꼭짓점. 순서는 plan.zone_corners()와 같다."""
+        return [[round(float(v), 2) for v in self.pixel(Vector((x / 100, y / 100, 0)))[:2]] for x, y in plan.zone_corners()]
+
+
+def build_judge(place, index, assets):
+    """구역 판정용 배치. 뜻한 자리에 놓이고 네 카메라 가운데 셋 이상에서 다 보일 때까지 다시 놓는다."""
+    why = ""
+    for attempt in range(60):
+        try:
+            layout = plan.judge_layout(place, index, attempt)
+        except ValueError as e:
+            why = str(e)
+            continue
+        room = Room(layout, assets)
+        why = plan.judge_problem(layout.tags[0], [f["points_cm"] for f in room.footprints() if f["label"]])
+        if why:
+            continue
+        found = {}
+        for az, *_ in place.cameras:
+            room.setup_render(str(az), WIDTH, HEIGHT)
+            bpy.context.view_layer.update()
+            found[az] = room.measure()
+        count = sum(1 for i in layout.items if i.label)
+        clear = sum(len(bs) == count and all(min(b["w_px"], b["h_px"]) >= 12 and b["hidden"] <= 0.8 for b in bs) for bs in found.values())
+        if clear >= 3:
+            return room, found
+        why = f"다 보이는 카메라가 {clear}대뿐임"
+    raise SystemExit(f"{place.key} 판정 배치 {index}: 조건에 맞게 놓지 못했습니다 ({why})")
 
 
 def build(place, split, labels, index, assets):
@@ -223,15 +271,20 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--assets", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--labels", nargs="+", choices=list(plan.SHAPES), required=True)
-    ap.add_argument("--split", choices=list(plan.PLACES), required=True)
+    ap.add_argument("--labels", nargs="+", choices=list(plan.SHAPES))
+    ap.add_argument("--split", choices=list(plan.PLACES))
+    ap.add_argument("--judge", action="store_true", help="구역 판정을 재는 평가용 사진. --labels와 --split 없이 쓴다")
     ap.add_argument("--maker", required=True, help="만든 사람. 역할 이름으로 적는다 (giyeop, cho, cheol)")
     ap.add_argument("--places", nargs="*", help="비우면 모두")
     ap.add_argument("--layouts", help="예: 0-4. 비우면 기준의 수만큼")
     ap.add_argument("--samples", type=int, default=20)
     ap.add_argument("--threads", type=int, default=0)
     a = ap.parse_args()
-    first, last = (int(x) for x in a.layouts.split("-")) if a.layouts else (0, plan.NEED[a.split]["layouts"] - 1)
+    if a.judge:
+        a.labels, a.split = ["judge"], "synthetic_eval"
+    elif not a.labels or not a.split:
+        ap.error("--labels와 --split을 적거나 --judge를 쓰세요.")
+    first, last = (int(x) for x in a.layouts.split("-")) if a.layouts else (0, (plan.JUDGE_LAYOUTS if a.judge else plan.NEED[a.split]["layouts"]) - 1)
     images, labels, done = a.out / a.split / "images", a.out / a.split / "labels", a.out / "work"
     for p in (images, labels, done):
         p.mkdir(parents=True, exist_ok=True)
@@ -244,8 +297,8 @@ def main() -> int:
             if mark.exists():
                 continue
             began = time.time()
-            room, found = build(place, a.split, a.labels, index, a.assets)
-            sc, record = room.scene, []
+            room, found = build_judge(place, index, a.assets) if a.judge else build(place, a.split, a.labels, index, a.assets)
+            sc, record, floor = room.scene, [], room.footprints()
             for n, (az, _, height, fov) in enumerate(place.cameras):
                 name = f"syn_{'-'.join(x[:4] for x in a.labels)}_{place.key}_{index:02d}_{n}"
                 room.setup_render(str(az), WIDTH, HEIGHT, a.threads)
@@ -261,7 +314,8 @@ def main() -> int:
                 key = str(index)
                 record.append({"row": [f"{name}.jpg", place.key, key, az, fov, height, room.layout.light, " ".join(sorted({i.shape for i in room.layout.items})),
                                        str(any(0.2 <= b["hidden"] <= 0.6 for b in boxes)).lower(), str(any(b["straddle"] for b in boxes)).lower(), a.maker, a.split, "true"],
-                               "boxes": [{"image": f"{name}.jpg", "place": place.key, "layout": key, **b} for b in boxes]})
+                               "boxes": [{"image": f"{name}.jpg", "place": place.key, "layout": key, **b} for b in boxes],
+                               "floor": {"image": f"{name}.jpg", "place": place.key, "layout": key, "labels": a.labels, "zone_px": room.zone_px(), "items": floor}})
             mark.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
             print(f"{place.key} 배치 {index} ({'+'.join(room.layout.tags) or '보통'}, {room.layout.light}): {time.time() - began:.0f}초", flush=True)
     collect(a.out, images, a.split)
@@ -269,13 +323,14 @@ def main() -> int:
 
 
 def collect(out: Path, images: Path, split: str) -> None:
-    """배치마다 남긴 기록을 모아 photos.csv, boxes.jsonl, photos.jsonl을 쓴다. photos.jsonl은 add_open_photos.py가 읽는다."""
+    """배치마다 남긴 기록을 모아 photos.csv, boxes.jsonl, floor.jsonl, photos.jsonl을 쓴다. photos.jsonl은 add_open_photos.py가 읽는다."""
     every = [r for p in sorted((out / "work").glob("*.json")) for r in json.loads(p.read_text(encoding="utf-8"))]
     with (out / "photos.csv").open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(plan.FIELDS)
         w.writerows(r["row"] for r in every)
     (out / "boxes.jsonl").write_text("".join(json.dumps(b, ensure_ascii=False) + "\n" for r in every for b in r["boxes"]), encoding="utf-8")
+    (out / "floor.jsonl").write_text("".join(json.dumps(r["floor"], ensure_ascii=False) + "\n" for r in every if "floor" in r), encoding="utf-8")
     (out / "photos.jsonl").write_text("".join(json.dumps({"split": split, "file": r["row"][0], "sha256": hashlib.sha256((images / r["row"][0]).read_bytes()).hexdigest(), "is_synthetic": True, "licence": "직접 만듦 (물건과 질감: Poly Haven CC0, 직접 그린 도형)"}, ensure_ascii=False) + "\n" for r in every), encoding="utf-8")
 
 

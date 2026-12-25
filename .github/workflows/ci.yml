@@ -55,6 +55,7 @@ jobs:
         run: |
           python -m unittest scripts/ops/test_preflight_model.py -v
           python -m unittest scripts/ops/test_build_wiki.py -v
+          python -m unittest scripts/ops/test_setup_notify.py -v
       - name: Verify backup_restore.sh syntax & dry-run
         run: |
           bash -n scripts/ops/backup_restore.sh
@@ -88,6 +89,7 @@ jobs:
           python -m unittest scripts/demo/test_virtual_nvr.py -v
           python -m unittest scripts/demo/test_live_cameras.py -v
           python -m unittest scripts/demo/test_demo_day.py -v
+          python -m unittest scripts/demo/test_phone_test.py -v
       - name: Audit Python dependencies (advisory)
         continue-on-error: true
         run: pip-audit -r backend/requirements.txt

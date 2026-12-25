@@ -2,7 +2,7 @@
 
 세 사람이 같은 기준으로 합성 사진과 라벨을 만들기 위한 문서다(2026-12-25, giyeop 작성자가 정하고 맡김). 담당은 이슈 [81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82), [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)에 있다.
 
-> **숫자는 시작값이다.** 실험으로 얻은 값이 아니라 우리 카메라 높이와 만들 수 있는 양을 보고 정했다. 시험분을 만들어 본 뒤와, 직접 찍은 사진으로 효과를 잰 뒤에 고친다.
+> **숫자는 시작값이다.** 실험으로 얻은 값이 아니라 우리 카메라 높이와 만들 수 있는 양을 보고 정했다. 시험분을 만들어 본 뒤와, 평가 사진으로 효과를 잰 뒤에 고친다.
 
 ## 1. 찾을 물건
 
@@ -45,7 +45,6 @@
 
 - 장소가 다르다는 것은 **방의 크기나 모양, 바닥, 벽, 둘레의 물건이 모두 다르다**는 뜻이다. 벽 색만 바꾼 것은 같은 장소다.
 - 6곳에 **통로, 비상구 앞, 선반 앞, 넓은 바닥**이 하나씩은 들어간다.
-- 우리 평가 사진을 찍을 곳을 본떠 만들지 않는다.
 - 조명은 **낮, 밤 형광등, 역광이나 짙은 그림자** 세 가지다. 저마다 사진의 20% 이상이다.
 
 ## 4. 카메라
@@ -111,8 +110,28 @@
 ## 9. 학습과 평가에 쓸 때
 
 - 합성은 학습 사진의 **30%를 넘기지 않는다.** 같은 사진을 여러 번 보여 주면 그 횟수로 센다. 지금의 12,040장에 1,080장을 한 번씩 넣으면 8%, 네 번씩이면 26%, 다섯 번씩이면 31%로 넘는다.
-- 합성을 **넣지 않은 것, 15%, 30%**를 견준다([학습 계획](fine_tuning_and_continual_learning_plan.md)). 직접 찍은 사진에서 나아질 때만 쓴다.
-- **합성 평가용 점수로 모델을 고르지 않는다.** 어느 물건과 각도에 약한지 찾는 데만 쓴다. 모델은 직접 찍은 `test`로 정한다. 합성 사진은 `test`에 넣지 않는다.
+- 합성을 **넣지 않은 것, 15%, 30%**를 견준다([학습 계획](fine_tuning_and_continual_learning_plan.md)). 아래의 합성 평가 사진에서 나아질 때만 쓴다.
+- **모델은 합성 평가 사진으로 고른다**(2026-12-25, giyeop 작성자가 정함. 전에는 직접 찍은 사진으로 고르기로 했다). 직접 찍지 않기로 해서 같은 사진으로 견줄 것이 이것뿐이다.
+
+> **합성 평가 사진의 점수는 현장 성능이 아니다.** 어느 모델이 나은지 견주는 데만 쓰고, "우리 창고에서 몇 % 맞는다"고 말하지 않는다. 합성으로 학습한 모델은 합성 사진에서 유리하므로, 합성을 넣은 모델과 넣지 않은 모델을 견줄 때는 이 점을 함께 적는다.
+
+- `split` 이름은 `synthetic_eval`을 쓴다. 서버는 합성 사진이 `test`에 들어오는 것을 계속 막는다. 나중에 직접 찍은 사진이 생기면 섞이지 않는다.
+
+### 구역 판정을 재는 사진
+
+물건 다섯 가지를 다섯 경우(제자리, 둘 놓기, 선에 걸침, 선 바로 밖, 멀리 밖)로 놓는다. 장소 3곳, 카메라 4대로 **75배치, 300장**이다([이슈 30](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/30)). 학습용과 장소, 바닥, 3D 모양이 겹치지 않는다. 종이상자만 3D 모양이 하나뿐이라, 학습용 합성 사진에 가리는 물건으로 나온 것과 같다.
+
+```bash
+.venv-render/bin/python scripts/dataset/synth/render.py --assets data/raw/render_assets --out data/synthetic/judge --judge --maker giyeop
+```
+
+정답은 물건이 바닥에 닿은 자리(cm)로 계산한다. 서버의 판정 코드를 쓰지 않으므로 그 코드의 틀림도 드러난다. 가려져 안 보이는 물건은 묻지 않는다.
+
+```bash
+.venv/bin/python scripts/dataset/synth/eval_manifest.py data/synthetic/judge --out data/synthetic/judge/q40.jsonl
+```
+
+모델마다 `eval_zone_judgment.py photos`로 재고 `compare`로 나란히 본다([방법](change_gate_and_zone_accuracy.md#5-다시-재기)). **신뢰도는 이 사진으로 맞추지 않는다.** 학습용 합성 사진으로 맞춘다.
 
 ## 10. 만드는 도구
 
@@ -145,7 +164,7 @@ python scripts/dataset/synth/plan.py check data/synthetic/cart_train
 | [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83) | `--labels hand_cart` | `--labels jerrycan fire_extinguisher` |
 
 - 그래픽카드 없이 CPU 4개로 한 장에 약 30초 걸렸다. 360장이면 3시간쯤이다. `--samples 16`으로 줄이면 빨라지고 사진이 조금 거칠어진다.
-- 둘레가 비어 있고 물건이 새것처럼 깨끗해 실제 창고보다 단순하다. 그래서 직접 찍은 사진에서 나아지는지 꼭 잰다.
+- 둘레가 비어 있고 물건이 새것처럼 깨끗해 실제 창고보다 단순하다. 그래서 이 사진으로 잰 점수를 현장 성능으로 읽지 않는다.
 
 ## 11. 받아서 쓰는 합성 자료: SORDI.ai
 

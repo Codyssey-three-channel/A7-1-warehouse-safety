@@ -161,6 +161,81 @@ def layout(place: Place, split: str, labels: list[str], index: int, attempt: int
     return out
 
 
+JUDGE_ITEMS = ("cardboard_box", "wood_crate", "fire_extinguisher", "jerrycan", "hand_cart")
+JUDGE_CASES = {"inside": 1, "two": 2, "line": 1, "near": 1, "far": 1}  # 제자리, 둘 다 제자리(초과), 선에 걸침, 선 바로 밖, 멀리 밖. 값은 물건 수
+JUDGE_LAYOUTS = len(JUDGE_ITEMS) * len(JUDGE_CASES)
+
+
+def judge_shapes(label: str) -> list[str]:
+    return ["ph:cardboard_box_01"] if label == "cardboard_box" else SHAPES[label]["synthetic_eval"]
+
+
+def judge_layout(place: Place, index: int, attempt: int = 0) -> Layout:
+    """구역 판정을 재는 배치. 물건 다섯 가지를 다섯 경우로 하나씩 놓는다. 자리가 맞는지는 render.py가 바닥 자국으로 확인한다."""
+    label, case = JUDGE_ITEMS[index % 5], list(JUDGE_CASES)[index // 5]
+    r = random.Random(f"judge/{place.key}/{index}/{attempt}")
+    out, (zx, zy) = Layout(place, index, LIGHTS[(index + len(place.key + place.kind)) % 3], [case]), ZONE
+    pool = judge_shapes(label)
+    shape = "roll_cage" if (label, case) == ("hand_cart", "two") else pool[(index // 5 + int(place.key[1:])) % len(pool)]  # 자키 둘은 구역에 안 들어간다
+    rad = 0.3 if label == "cardboard_box" else radius(label, shape)
+    for n in range(JUDGE_CASES[case]):
+        turn = r.uniform(0, 360)
+        if case in ("inside", "two"):
+            if label in ("hand_cart", "wood_crate"):  # 큰 물건은 구역에 나란히 놓아야 들어간다
+                turn = r.choice((0, 90, 180, 270)) + r.uniform(-6, 6)
+            x = r.uniform(-0.6, 0.6) if case == "inside" else (-1, 1)[n] * r.uniform(0.35, 0.6)
+            y = r.uniform(-0.4, 0.4)
+        else:
+            away = {"line": r.uniform(-0.4, 0.4) * rad, "near": rad + r.uniform(0.05, 0.4), "far": rad + r.uniform(0.6, 1.0)}[case]
+            side = r.choice((-1, 1))
+            x, y = (side * (zx + away), r.uniform(-0.8, 0.8) * zy) if r.random() < 0.5 else (r.uniform(-0.8, 0.8) * zx, side * (zy + away))
+        out.items.append(Item(shape, x, y, turn % 360, label))
+    decoy = DECOYS.get(label, ["ph:plastic_crate_01", "pallet"])[(index + attempt) % 2]
+    for _ in range(200):
+        x, y = r.uniform(-2.0, 2.0), r.uniform(-1.8, 1.8)
+        if all(math.hypot(x - i.x, y - i.y) > rad + DECOY_RADIUS[decoy] + 0.05 for i in out.items):
+            out.items.append(Item(decoy, x, y, r.uniform(0, 360)))
+            return out
+    raise ValueError("헷갈리는 물건을 놓을 자리가 없습니다")
+
+
+def gap_cm(points: list[list[float]]) -> float:
+    """바닥 자국에서 구역까지의 거리(cm). 닿거나 겹치면 0."""
+    (x1, y1), best = (ZONE[0] * 100, ZONE[1] * 100), math.inf
+    for (ax, ay), (bx, by) in zip(points, points[1:] + points[:1]):
+        for i in range(60):
+            px, py = ax + (bx - ax) * i / 60, ay + (by - ay) * i / 60
+            best = min(best, math.hypot(max(abs(px) - x1, 0), max(abs(py) - y1, 0)))
+    return best
+
+
+def verdict_of(points: list[list[float]]) -> str:
+    """정해진 자리로 볼 때의 정답."""
+    if all(abs(x) <= ZONE[0] * 100 and abs(y) <= ZONE[1] * 100 for x, y in points):
+        return "NORMAL"
+    return "VIOLATION_CANDIDATE" if gap_cm(points) > 0 else "BOUNDARY"
+
+
+def judge_problem(case: str, footprints: list[list[list[float]]]) -> str:
+    """놓인 자리가 뜻한 경우와 다르면 이유를 돌려준다."""
+    want = {"inside": "NORMAL", "two": "NORMAL", "line": "BOUNDARY", "near": "VIOLATION_CANDIDATE", "far": "VIOLATION_CANDIDATE"}[case]
+    if any(not p or verdict_of(p) != want for p in footprints):
+        return "뜻한 자리에 놓이지 않음"
+    if case == "near" and not 3 <= gap_cm(footprints[0]) < 45 or case == "far" and gap_cm(footprints[0]) < 55:  # 안전 거리 50cm의 안과 밖
+        return "구역과의 거리가 맞지 않음"
+    if len(footprints) == 2:
+        (a0, a1), (b0, b1) = ((min(x for x, _ in p), max(x for x, _ in p)) for p in footprints)
+        if min(a1, b1) > max(a0, b0):
+            return "두 물건이 겹침"
+    return ""
+
+
+def zone_corners() -> list[tuple[float, float]]:
+    """구역의 네 꼭짓점(cm). 장소 가운데가 0이다."""
+    x, y = ZONE[0] * 100, ZONE[1] * 100
+    return [(-x, y), (x, y), (x, -y), (-x, -y)]
+
+
 def radius(label: str, shape: str) -> float:
     return BIG.get(shape, RADIUS[label])
 

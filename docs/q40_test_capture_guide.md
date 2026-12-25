@@ -5,6 +5,8 @@
   - `is_synthetic=true` 이미지, AI-Hub/Roboflow 공개 이미지, `image-search/` 웹 참고 이미지는 **`test` 분할에 절대 포함 금지** (`422` 차단 + `validate_splits.py` 검증).
   - `train`/`val`과 **촬영 날짜(시간)·위치(각도)**를 분리하여 누수(data leakage) 방지.
 
+> **2026-12-25 변경:** 이번에는 직접 찍지 않고 [합성 평가 사진](synthetic_data_guide.md#구역-판정을-재는-사진)으로 대신한다([이슈 30](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/30)). 이 문서는 나중에 현장에서 찍을 때 쓴다.
+>
 > **2026-12-22 변경:** 사람은 찍지 않고, 분량과 일정은 [통합 명세 5.7절](team_spec_2026-12-22.md#57-평가-사진-촬영-a11)을 따른다.
 
 ---

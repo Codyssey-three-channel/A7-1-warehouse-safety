@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "synth"))
+import eval_manifest  # noqa: E402
 import plan  # noqa: E402
 
 PAIRS = [["jerrycan", "fire_extinguisher"], ["wood_crate"], ["hand_cart"]]
@@ -76,6 +77,55 @@ class SynthPlanTest(unittest.TestCase):
             text = "\n".join(bad)
             for word in ("장소가 1곳", "배치가 1번", "4방향", "조명", "다른 쪽", "12픽셀"):
                 self.assertIn(word, text)
+
+
+def square(x, y, half=20):
+    return [[x - half, y - half], [x + half, y - half], [x + half, y + half], [x - half, y + half]]
+
+
+class JudgeTest(unittest.TestCase):
+    """구역 판정용 평가 사진: 배치와 정답."""
+
+    def test_every_item_gets_every_case(self) -> None:
+        place, met = plan.PLACES["synthetic_eval"][0], set()
+        for index in range(plan.JUDGE_LAYOUTS):
+            out = plan.judge_layout(place, index, 1)
+            mine = [i for i in out.items if i.label]
+            self.assertEqual(len(mine), plan.JUDGE_CASES[out.tags[0]])
+            self.assertEqual(len(out.items) - len(mine), 1)
+            met.add((mine[0].label, out.tags[0]))
+        self.assertEqual(len(met), plan.JUDGE_LAYOUTS)
+
+    def test_a_wrong_spot_is_not_accepted(self) -> None:
+        edge = plan.ZONE[0] * 100
+        self.assertEqual(plan.judge_problem("inside", [square(0, 0)]), "")
+        self.assertEqual(plan.judge_problem("line", [square(edge, 0)]), "")
+        self.assertEqual(plan.judge_problem("near", [square(edge + 40, 0)]), "")  # 선에서 20cm
+        self.assertEqual(plan.judge_problem("far", [square(edge + 90, 0)]), "")  # 선에서 70cm
+        for case, spots in (("inside", [square(edge, 0)]), ("near", [square(edge + 90, 0)]), ("far", [square(edge + 40, 0)]), ("two", [square(0, 0), square(10, 0)])):
+            self.assertTrue(plan.judge_problem(case, spots), case)
+
+    def truth(self, items, seen):
+        zones = eval_manifest.zones_for({"zone_px": [], "items": [{"item": n, "label": label, "points_cm": p} for n, (label, p) in enumerate(items)]}, set(seen))
+        return {(z["rule_type"], z["target_classes"][0], z["expected_verdict"]) for z in zones}
+
+    def test_truth_comes_from_the_floor(self) -> None:
+        edge = plan.ZONE[0] * 100
+        inside = self.truth([("jerrycan", square(0, 0))], [0])
+        self.assertLessEqual({("KEEP_OUT", "jerrycan", "VIOLATION_CANDIDATE"), ("KEEP_IN", "jerrycan", "NORMAL"), ("ABSENCE_WATCH", "jerrycan", "NORMAL"),
+                              ("KEEP_IN", "hand_cart", "WRONG_ITEM"), ("ABSENCE_WATCH", "hand_cart", "ABSENCE_CANDIDATE"), ("KEEP_OUT", "hand_cart", "NORMAL")}, inside)
+        near = self.truth([("jerrycan", square(edge + 40, 0))], [0])  # 밖이지만 안전 거리 50cm 안
+        self.assertLessEqual({("KEEP_OUT", "jerrycan", "VIOLATION_CANDIDATE"), ("KEEP_IN", "jerrycan", "VIOLATION_CANDIDATE"), ("ABSENCE_WATCH", "jerrycan", "ABSENCE_CANDIDATE")}, near)
+        self.assertIn(("KEEP_OUT", "jerrycan", "NORMAL"), self.truth([("jerrycan", square(edge + 90, 0))], [0]))
+        line = self.truth([("jerrycan", square(edge, 0))], [0])
+        self.assertIn(("KEEP_IN", "jerrycan", "BOUNDARY"), line)
+        self.assertFalse([t for t in line if t[:2] == ("ABSENCE_WATCH", "jerrycan")])  # 걸친 것은 있는지 묻지 않는다
+        self.assertIn(("KEEP_IN", "jerrycan", "OVER_QUANTITY"), self.truth([("jerrycan", square(-40, 0)), ("jerrycan", square(40, 0))], [0, 1]))
+
+    def test_hidden_item_is_not_asked(self) -> None:
+        hidden = self.truth([("jerrycan", square(0, 0))], [])
+        self.assertFalse([t for t in hidden if t[1] == "jerrycan"])
+        self.assertFalse([t for t in hidden if t[2] == "WRONG_ITEM"])
 
 
 if __name__ == "__main__":

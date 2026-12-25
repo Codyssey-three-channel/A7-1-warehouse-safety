@@ -103,6 +103,7 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from: str = ""
+    smtp_test_to: str = ""  # 시험할 때만. 넣으면 모든 알림 메일이 담당자 대신 이 주소로 간다. 운영(production)에서는 쓰지 않는다
 
     edge_api_token: str = "dev-edge-token-change-in-production"
     bootstrap_admin_token: str = ""

@@ -28,7 +28,26 @@ http://127.0.0.1:8025 를 열어 두고, 대시보드에서 시연 시나리오�
 
 ## 2. 진짜 서버로 보내기
 
-값은 `.env.prod`에만 적는다. **Git과 채팅에 적지 않는다.**
+**시험할 때.** 아래가 하나씩 묻고, `.env.notify`에 적은 뒤 바로 한 번 보낸다. 입력한 비밀 값은 화면에 보이지 않는다. **Git과 채팅에 적지 않는다.**
+
+```bash
+.venv/bin/python scripts/ops/setup_notify.py
+```
+
+| 물어보는 것 | 어디서 얻나 |
+|---|---|
+| 메신저 웹훅 주소 | 디스코드: 시험할 채널의 **채널 편집 → 연동 → 웹후크 → 새 웹후크 → URL 복사**. Slack: [앱 만들기](https://api.slack.com/apps)에서 **Incoming Webhooks** |
+| 메일 서버와 비밀번호 | 아래의 무료 하위 도메인과 Resend, 또는 지메일 앱 비밀번호 |
+
+시험하는 동안에는 모든 메일이 담당자 대신 적은 주소(`SMTP_TEST_TO`)로만 간다. 시연 계정의 주소(`…@local`)는 진짜가 아니기 때문이다. 이 값은 운영에서 듣지 않는다. 다 적었으면 [핸드폰 시험](phone_camera.md#0-명령-하나로-시험하기)이 같은 값을 읽는다.
+
+**무료 하위 도메인으로 보내기.** 집이나 사무실 컴퓨터에 메일 서버를 두면 큰 메일 회사가 스팸으로 막기 쉽다. 그래서 도메인만 우리가 갖고 발송은 맡긴다.
+
+1. [deSEC](https://desec.io)에서 `이름.dedyn.io`를 무료로 받는다.
+2. [Resend](https://resend.com)에 그 도메인을 넣고, 나온 기록(TXT, MX)을 deSEC에 적는다. 무료는 하루 100통, 도메인 3개까지다([한도](https://resend.com/docs/knowledge-base/account-quotas-and-limits)).
+3. Resend에서 확인이 끝나면 `smtp.resend.com`, `465`, 로그인 이름 `resend`, 비밀번호는 API 키로 보낸다([문서](https://resend.com/docs/send-with-smtp)).
+
+**운영할 때.** 값은 `.env.prod`에만 적는다.
 
 | 설정 | 어디서 얻나 |
 |---|---|

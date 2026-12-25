@@ -568,6 +568,8 @@ class DefaultNotifierDriver:
                 if not settings.allow_mock_fallback:
                     return "FAILED", "SMTP 미설정 (ALLOW_MOCK_FALLBACK=false)"
                 return "MOCK_SENT", "SMTP 미설정 (로컬 시연 로그만 기록)"
+            if settings.smtp_test_to and not settings.is_production:
+                to = [settings.smtp_test_to]
             if not to:
                 return "FAILED", "메일을 받을 담당자가 없습니다."
             try:
