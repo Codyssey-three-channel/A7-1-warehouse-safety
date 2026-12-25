@@ -93,18 +93,21 @@
 +--------------------------------------------------------------------------+
 ```
 - **API:** `GET /facilities`, `GET /events?tab=action_required`, `GET /cameras/{id}/health`, `GET /approvals?tab=inbox&limit=5`, `GET /events/stream`(SSE).
+- **카메라 이동 안내:** 움직인 것으로 본 카메라가 있으면 KPI 위에 이름과 `SCR-04` 링크를 보인다(통합 명세 A15).
 - **인터랙션:** 구역 카드 클릭 → `SCR-03`, 알림 항목 클릭 → `SCR-07`, KPI 필터 → `SCR-06`.
 
 ### SCR-03. 섹터 상세 (`/sectors/:zoneId`)
 - **구성:** 좌측 계층 트리(`Site→Facility→Line→Zone`), 중앙 카메라 스냅샷 + SVG 다각형/`cm` 마진 오버레이 + 객체 라벨(`expected_qty`, 현재 수량, 미보정 경고), 우측 담당자(`PRIMARY`/`BACKUP`/`CC`)·운영 시간표(`안전 24h`/`일반 작업시간`)·최근 점검/이벤트 탭.
 - **액션:** `[구역/규칙 수정 상신]`(`SCR-05`, `F-15` Draft), `[물체 등록]`(`SCR-05`).
+- **안전 거리 그리기:** 규칙과 물체의 `바꾸기`에서 `[안전 거리를 사진에서 그리기]`를 누르면 사진에 구역과 안전 거리(빨간 점선)가 보이고, 누르거나 끌어 맞추면 cm 칸이 바뀐다. 구역 등록 화면(`/zones/new`)도 같다.
 - **상태:** `결재 대기` 중인 초안이 있을 경우 상단에 *"승인 대기 중인 개정 초안이 있습니다(운영본 유지 중)"* 배너 + `[결재 보기]` 링크.
 - **API:** `GET /zones/{id}`, `GET /zones/{id}/objects`, `GET /zones/{id}/rules`, `GET /assignments`, `GET /inspections?zone_id=...`.
 
 ### SCR-04. 카메라 · 4점 Homography 보정 (`/cameras/:cameraId/calibration`)
 - **구성:** 카메라 목록·입력 유형(`UPLOAD`/`VIDEO`/`MOCK_RTSP`/`NVR`)·환경변수 키명(값 마스킹)·헬스 타임라인, **4점 보정 캔버스**(기준 이미지 위 바닥 사각 4점 클릭 + 실제 가로/세로 `cm` 입력 + 변환 격자 미리보기 + `재투영 오차` 표시).
 - **특수 UX:** 미보정 시 저장 가능하나 경고 배너 유지; 기존 보정 수정 시 `[보정 변경 결재 상신]`(`RULE_CALIB_CHANGE`).
-- **수동 테스트 입력(P0):** 이미지/동영상 파일 업로드 버튼, 모의 RTSP 시작/중단 토글.
+- **수동 테스트 입력(P0):** 이미지 파일 업로드. 동영상(`F-17`)은 파일, 간격(초), 찍기 시작한 시각을 받고, 끝나면 사진마다 시각과 판정 단추, 고른 사진의 판정 그림, 알림 링크를 보인다. 모의 RTSP는 화면 대신 `scripts/demo/virtual_nvr.py`로 한다.
+- **카메라 이동 안내:** 움직인 것으로 보면 언제부터인지와 할 일을 위에 보인다.
 - **API:** `GET/POST/PATCH /cameras`, `GET /cameras/{id}/health`, `PUT /cameras/{id}/calibration`(초안 상신), `POST /inspections/upload`, `POST /inspections/video`, `POST /streams/mock-rtsp/start`.
 
 ### SCR-05. 구역 다각형 · 물체 등록 / 세그멘테이션 / 다각도 촬영 (`/zones/:zoneId/register`)

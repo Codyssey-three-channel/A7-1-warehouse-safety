@@ -24,7 +24,7 @@ describe('등록과 변경', () => {
   it('물체는 고친 값만 결재로 올린다', async () => {
     const calls = mockApi();
     const done = vi.fn();
-    render(<ObjectEditor object={{ id: 'o1', importance: 'NORMAL', expected_qty: 3, max_qty: null, is_hazardous: false, safety_margin_cm: null }} onDone={done} />);
+    render(<ObjectEditor detail={null} object={{ id: 'o1', importance: 'NORMAL', expected_qty: 3, max_qty: null, is_hazardous: false, safety_margin_cm: null }} onDone={done} />);
     const send = screen.getByText('변경 결재 올리기') as HTMLButtonElement;
     expect(send.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('중요도'), { target: { value: 'HIGH' } });

@@ -57,13 +57,15 @@ class Settings(BaseSettings):
 
     # 변화 감지 게이트: 마지막 탐지 프레임과 같으면 추론 생략 (docs/change_gate_and_zone_accuracy.md)
     # off | shadow(비교만 하고 탐지도 수행해 일치 여부를 기록) | on
-    change_gate_mode: Literal["off", "shadow", "on"] = "off"
+    change_gate_mode: Literal["off", "shadow", "on"] = "on"
     change_gate_max_reuse_sec: int = 1800  # 변화가 없어도 이 시간이 지나면 다시 탐지
+    change_gate_important_max_reuse_sec: int = 0  # 중요 구역을 보는 카메라. 0이면 사진마다 탐지한다
     change_gate_ignore_rects: str = ""  # 화면 시각 자막 등. "x1,y1,x2,y2;..." (0~1 비율)
 
     # 중요 구역에서 알리기까지의 연속 관측 횟수. 2보다 작게 넣어도 2로 본다 (통합 명세 A4)
     priority_confirm_count: int = 2
 
+    camera_moved_alert_sec: int = 600  # 카메라가 움직인 상태가 이만큼 이어지면 관리자에게 알린다. 0이면 보지 않는다 (A15)
     obscured_alert_sec: int = 600  # 가려짐·어두움이 이만큼 이어지면 중요 구역을 알린다 (B4)
     priority_in_use_max_min: int = 30  # 중요 구역의 "사용 중" 최대 시간 (A5)
     repair_max_days: int = 7  # "고장 수리 중"을 한 번에 넣을 수 있는 기간 (A5)
@@ -114,6 +116,8 @@ class Settings(BaseSettings):
 
     max_image_upload_mb: int = 20
     max_video_upload_mb: int = 200
+    max_video_minutes: int = 10  # 올린 영상의 길이와 (F-17)
+    max_video_frames: int = 120  # 영상 하나에서 점검하는 사진 수. 넘으면 간격을 늘리게 한다
     max_json_upload_mb: int = 2
 
     # 사진 보관 (통합 명세 B3, 5.5·5.8절)

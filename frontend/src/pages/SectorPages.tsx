@@ -4,9 +4,10 @@ import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, formatKST, getSavedUser } from '../lib/api';
 import { useLiveReload } from '../lib/live';
-import { className, DAYS, OBJECT_CLASSES, PLANNED, ROLES, RULE_TYPES } from '../lib/labels';
+import { className, DAYS, OBJECT_CLASSES, PLANNED, ROLES, RULE_TYPES, VERDICTS } from '../lib/labels';
 import { AuthImage } from '../components/Common';
 import DatasetUpload from '../components/DatasetUpload';
+import VideoCheck from '../components/VideoCheck';
 import PointPicker, { addPoint, Point } from '../components/PointPicker';
 import { AssignmentEditor, CameraCreateForm, ObjectEditor, RuleEditor, ScheduleEditor, useObjectFields, ZoneEditor } from './ZoneEditors';
 
@@ -141,7 +142,7 @@ export function SectorDetailPage() {
                   <div className="text-slate-600">자동종결: {r.allow_auto_resolve ? '주의만 허용' : '불가(결재 필수)'}{r.check_other_items ? ' · 다른 물건 확인' : ''}</div>
                   {r.unknown_classes?.length > 0 && <div className="font-semibold text-red-700">지금 모델은 {r.unknown_classes.join(', ')}을(를) 찾지 못합니다. 이 규칙은 점검 불가로 기록됩니다.</div>}
                   {manager && toggle(r.id)}
-                  {editing === r.id && <RuleEditor zoneId={detail.zone.id} rule={r} onDone={onDone} />}
+                  {editing === r.id && <RuleEditor detail={detail} rule={r} onDone={onDone} />}
                 </div>
               ))}
             </div>
@@ -175,7 +176,7 @@ export function SectorDetailPage() {
                   <div key={o.id} className="border-t border-slate-100 pt-2 mt-2 first:border-0 first:pt-0 first:mt-0 text-xs space-y-1">
                     <div className="flex items-center justify-between"><span className="font-bold">{o.label}{o.importance === 'HIGH' && <span className="ml-1 rounded bg-red-100 px-1.5 text-red-800">중요</span>}</span>{canEdit && toggle(o.id)}</div>
                     <div className="text-slate-600">{className(o.model_class_name)} · 최소 {o.expected_qty ?? '-'} · 최대 {o.max_qty ?? '-'}{o.safety_margin_cm !== null ? ` · 안전 거리 ${o.safety_margin_cm}cm` : ''}{o.is_hazardous ? ' · 위험물' : ''}{o.looks_json?.length ? ` · 등록한 모습 ${o.looks_json.length}개` : ''}</div>
-                    {editing === o.id && <ObjectEditor object={o} onDone={onDone} />}
+                    {editing === o.id && <ObjectEditor object={o} detail={detail} onDone={onDone} />}
                     <div className="flex gap-1.5">
                       <input
                         className="flex-1 rounded border border-slate-300 px-2 py-1 text-xs"
@@ -323,7 +324,7 @@ export function CalibrationPage() {
     try {
       const r = await apiFetch('/inspections/upload', { method: 'POST', body: fd });
       await load();
-      setMsg(`사진을 점검했습니다. 판정: ${r.verdict}`);
+      setMsg(`사진을 점검했습니다. 판정: ${VERDICTS[r.verdict] || r.verdict}`);
     } catch (err: any) {
       setMsg(`업로드 오류: ${err.message}`);
     }
@@ -345,6 +346,12 @@ export function CalibrationPage() {
       </div>
 
       {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
+
+      {selected?.moved_since && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+          <strong>카메라가 움직인 것 같습니다</strong> ({formatKST(selected.moved_since)}부터). 화면이 기준 사진과 달라 구역 판정이 틀릴 수 있습니다. 카메라를 원래대로 돌리거나, 바닥 거리 보정과 구역의 점, 기준 사진을 다시 정하세요.
+        </div>
+      )}
 
       {selected && (
         <div className="grid lg:grid-cols-3 gap-4">
@@ -368,8 +375,9 @@ export function CalibrationPage() {
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2 text-xs">
-              <h2 className="text-sm font-bold text-slate-800">수동 이미지 업로드 점검 (최대 20MB)</h2>
-              <input type="file" accept="image/*" onChange={handleUpload} className="block w-full text-xs" />
+              <h2 className="text-sm font-bold text-slate-800">사진이나 영상을 올려 점검</h2>
+              <label className="block">사진 한 장 (최대 20MB)<input type="file" accept="image/*" onChange={handleUpload} className="mt-0.5 block w-full text-xs" /></label>
+              <VideoCheck key={selected.id} cameraId={selected.id} onDone={load} />
               <div className="text-[11px] text-slate-500">
                 상태: {selected.health?.status} · 마지막 성공: {formatKST(selected.health?.last_success_at)}
               </div>
@@ -400,7 +408,7 @@ export function RegisterObjectPage() {
   const [label, setLabel] = useState('');
   const [clsName, setClsName] = useState('cardboard_box');
   const [target, setTarget] = useState(''); // 비우면 새 물체, 아니면 이미 등록한 물체에 다른 면을 더한다
-  const { values, fields } = useObjectFields();
+  const { values, fields } = useObjectFields(undefined, zone);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {

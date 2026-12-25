@@ -62,7 +62,7 @@
 
 - 우선 확인, 확인 필요, 주의, 점검 불가 카메라, 결재 대기 개수
 - 구역 카드와 실시간 알림
-- 끊긴 카메라 안내
+- 끊긴 카메라와 움직인 카메라 안내
 - 시연 모드: 카메라 3대의 3D 영상
 
 **할 수 있는 것**
@@ -95,6 +95,7 @@
 **할 수 있는 것**
 
 - 규칙, 담당자, 운영 시간, 물체를 바꿔 결재에 올린다
+- 안전 거리는 사진에서 빨간 점선을 끌어 정한다
 - 사용 중과 고장 수리 중을 미리 입력한다
 
 **구현한 곳:** [`SectorPages.tsx`](../../frontend/src/pages/SectorPages.tsx), [`ZoneEditors.tsx`](../../frontend/src/pages/ZoneEditors.tsx)
@@ -107,7 +108,7 @@
 
 ## SCR-04 카메라와 바닥 거리 보정
 
-**담당:** giyeop 작성자 · **상태:** 됨 (코드와 자동 시험이 있다) · **주소:** `/cameras/:cameraId/calibration` · **기능:** F-02, F-03
+**담당:** giyeop 작성자 · **상태:** 됨 (코드와 자동 시험이 있다) · **주소:** `/cameras/:cameraId/calibration` · **기능:** F-02, F-03, F-17
 
 ![카메라와 바닥 거리 보정 화면](../assets/screens/scr-04.jpg)
 
@@ -120,11 +121,11 @@
 **할 수 있는 것**
 
 - 네 점과 실제 길이를 넣고 결재에 올린다
-- 사진을 직접 올려 점검한다
+- 사진이나 영상을 직접 올려 점검한다. 영상은 사진마다 판정과 알림을 보여 준다
 
 **설계와 다른 것**
 
-- 설계에는 영상 올리기와 모의 RTSP 시작 단추가 있다. 지금은 화면 대신 `scripts/demo/virtual_nvr.py`로 한다
+- 설계에는 모의 RTSP 시작 단추가 있다. 지금은 화면 대신 `scripts/demo/virtual_nvr.py`로 한다
 
 **구현한 곳:** [`SectorPages.tsx`](../../frontend/src/pages/SectorPages.tsx), [`ZoneEditors.tsx`](../../frontend/src/pages/ZoneEditors.tsx)
 

@@ -11,12 +11,32 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import numpy as np  # noqa: E402
+
 import eval_zone_judgment as ev  # noqa: E402
 import zone_scenes as zs  # noqa: E402
 
 
 def box(x: float, y: float, cls: str = "hand_cart") -> zs.Box:
     return zs.Box(cls, x, y, 40, 40, 40, (200, 100, 50))
+
+
+class VideoGateTests(unittest.TestCase):
+    def test_counts_a_change_that_the_gate_skipped(self):
+        import cv2
+
+        img = zs.render(zs.random_scene(1), noise_seed=1)
+        img = cv2.imdecode(np.frombuffer(img, np.uint8), cv2.IMREAD_COLOR)
+        obj = {"class_name": "jerrycan", "bbox_xyxy": [10, 10, 40, 40]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "v.mp4"
+            out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 4, (img.shape[1], img.shape[0]))
+            for _ in range(16):
+                out.write(img)
+            out.release()
+            # 화면은 그대로인데 정답만 3초에 바뀐다: 게이트가 볼 수 없는 변화
+            path.with_suffix(".json").write_text(json.dumps({"seconds": 4, "fps": 4, "objects_every_sec": [{"objects": [obj] if s == 3 else []} for s in range(4)]}))
+            self.assertEqual(ev._gate_video((path, False)), {"video": "v", "photos": 4, "skipped": 3, "changes": 1, "missed": 1})
 
 
 class TruthTests(unittest.TestCase):

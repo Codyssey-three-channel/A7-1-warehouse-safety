@@ -19,6 +19,9 @@
   # 4) 변화 감지 게이트: 추론 생략률과 그 때문에 틀린 판정
   python scripts/bench/eval_zone_judgment.py gate --sequences 6 --frames 40
 
+  # 5) 변화 감지 게이트: 매초 정답이 있는 3D 평가 영상에서 건너뛴 사진과 그때 놓친 변화(약 3분)
+  python scripts/bench/eval_zone_judgment.py videos docs/assets/eval_videos
+
 합성 장면의 숫자는 현장 성능이 아니다. mAP나 현장 Recall로 인용하지 않는다.
 """
 # 참고한 원본 (표: docs/code_origins.md)
@@ -196,6 +199,44 @@ def _sensitivity(seed: int) -> list[tuple[int, bool]]:
     return out
 
 
+def same_objects(a: list[dict], b: list[dict]) -> bool:
+    """물건과 사람이 그대로인가. 종류가 같고 절반 넘게 겹치는 것끼리 하나씩 짝지어지는지 본다."""
+    from app.services.inspection_service import _same_detections
+
+    return _same_detections(a, b)
+
+
+def _gate_video(job: tuple[Path, bool]) -> dict:
+    """영상에서 1초마다 한 장씩 본다. 건너뛴 사진의 정답이 비교 기준의 정답과 다르면 놓친 변화다."""
+    import cv2
+
+    cv2.setNumThreads(1)
+    path, noisy = job
+    truth = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    cap, rng = cv2.VideoCapture(str(path)), np.random.default_rng(0)
+    out = {"video": path.stem, "photos": 0, "skipped": 0, "changes": 0, "missed": 0}
+    anchor: tuple[bytes, list[dict]] | None = None
+    before = None
+    for sec in range(truth["seconds"]):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, round(sec * truth["fps"]))
+        ok, img = cap.read()
+        if not ok:
+            break
+        if noisy:
+            img = (img * (1 + 0.06 * math.sin(sec / 40)) + rng.normal(0, 3, img.shape)).clip(0, 255).astype("uint8")
+        photo, objects = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes(), truth["objects_every_sec"][sec]["objects"]
+        out["photos"] += 1
+        out["changes"] += before is not None and not same_objects(before, objects)
+        before = objects
+        if anchor and compare_frames(anchor[0], photo).unchanged:
+            out["skipped"] += 1
+            out["missed"] += not same_objects(anchor[1], objects)
+        else:
+            anchor = (photo, objects)
+    cap.release()
+    return out
+
+
 # ---- 실제 사진 ----
 
 
@@ -294,7 +335,10 @@ def main(argv: list[str] | None = None) -> int:
     ph.add_argument("--manifest", type=Path, required=True)
     ph.add_argument("--true-boxes", type=Path, help="탐지기 대신 쓸 정답 네모(합성 사진의 boxes.jsonl)")
     ph.add_argument("--tolerance", type=float, nargs="+", help="걸침으로 보는 폭(cm)을 이 값들로 바꿔 가며 정해진 자리의 판정을 센다")
-    for s in (j, g, se, ph):
+    vi = sub.add_parser("videos")
+    vi.add_argument("folder", type=Path)
+    vi.add_argument("--noise", action="store_true", help="센서 잡음과 천천히 바뀌는 밝기를 더한다")
+    for s in (j, g, se, ph, vi):
         s.add_argument("--report-out", type=Path)
     cmp_ = sub.add_parser("compare")
     cmp_.add_argument("reports", type=Path, nargs="+")
@@ -328,6 +372,11 @@ def main(argv: list[str] | None = None) -> int:
                 report = summarize([p for rows in pool.map(_judge_scene, jobs, chunksize=16) for p in rows])
                 print(f"{'중요' if a.priority else '일반'} 구역 기준, 합성 장면 {a.scenes}개, 박스 흔들림 {a.box_jitter:.0%}, 탐지 놓침 {a.miss_rate:.0%}")
                 print_summary(report)
+            elif a.cmd == "videos":
+                report = {r.pop("video"): r for r in pool.map(_gate_video, [(p, a.noise) for p in sorted(a.folder.glob("*.mp4"))])}
+                total = {k: sum(r[k] for r in report.values()) for k in ("photos", "skipped", "changes", "missed")}
+                for name, r in [*report.items(), ("모두", total)]:
+                    print(f"{name:24} 사진 {r['photos']:5} 건너뜀 {r['skipped']:5} 바뀐 순간 {r['changes']:4} 놓침 {r['missed']}")
             elif a.cmd == "sensitivity":
                 rows = [r for rs in pool.map(_sensitivity, range(a.start, a.start + a.pairs)) for r in rs]
                 report = {d: {"missed": sum(m for k, m in rows if k == d), "pairs": a.pairs} for d in CONTRASTS}

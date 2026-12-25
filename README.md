@@ -76,7 +76,7 @@ RTSP 카메라 / Edge 노드 (edge_outbox 로컬 버퍼 · fail-closed)
       ▼
 FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
       │
-      ├──► [변화 감지 게이트]  마지막 탐지 프레임과 같으면 추론 생략 (기본 off · shadow · on)
+      ├──► [변화 감지 게이트]  마지막 탐지 프레임과 같으면 추론 생략 (중요 구역은 매번 탐지)
       │
       ├──► [CV 파이프라인]  YOLO26s ─► Homography 접지점 ─► 판정
       │       ├─ NORMAL / BOUNDARY('걸침') / VIOLATION_CANDIDATE / ABSENCE_CANDIDATE
@@ -99,9 +99,9 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 | 경로 | 규모 | 역할 |
 |---|---|---|
 | `backend/app/` | 38개 `.py` · DB 37개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
-| `backend/alembic/versions/` | 11개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` → `0008_object_margin` → … → `0011_repair_substitute` |
-| `backend/tests/` | 30개 파일 · **455 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
-| `frontend/src/` | 32개 TS/TSX · **36 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
+| `backend/alembic/versions/` | 13개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` → `0008_object_margin` → … → `0013_camera_moved` |
+| `backend/tests/` | 34개 파일 · **515 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
+| `frontend/src/` | 38개 TS/TSX · **45 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
 | `scripts/dataset/` | 파이프라인 + **32 passed** | AI-Hub `510` / Roboflow 매핑·병합·혼입 검증, 촬영분·장소로 다시 나누기(`clip_split.py`), 공개·합성 사진 더하기(`add_open_photos.py`), 합성 사진 만들기(`synth/`) |
 | `scripts/training/` | 학습/비교/변환/게이트, Kaggle 묶기 + **29 passed** | `train_yolo.py`, `compare_yolo.py`, `train_rfdetr.py`, `score_detectors.py`, `check_pallet_confusion.py`, `export_onnx.py`, `eval_on_q40.py` |
 | `scripts/bench/` | 벤치/골드셋 + **19 passed** | `llm_gold_v1.jsonl` (`100건`), `eval_llm_json.py`, `eval_zone_judgment.py`, `benchmark_inference.py` |

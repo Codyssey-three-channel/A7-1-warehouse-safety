@@ -37,6 +37,7 @@ export default function DashboardPage() {
   const prio = events.filter((e) => e.alert_level === 'PRIORITY').length;
   const review = events.filter((e) => e.alert_level === 'NEEDS_REVIEW').length;
   const caution = events.filter((e) => e.alert_level === 'CAUTION').length;
+  const movedCams = cams.filter((c) => c.moved_since);
   const offlineCams = cams.filter((c) => c.health?.status === 'OFFLINE');
 
   return (
@@ -61,6 +62,14 @@ export default function DashboardPage() {
             {offlineCams.map((c) => `${c.name} (${c.health?.error_detail || '응답 없음'})`).join(', ')}
             <span className="ml-2 text-xs text-slate-300">— 정상 건수에 합산되지 않습니다.</span>
           </div>
+        </div>
+      )}
+
+      {movedCams.length > 0 && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <strong>카메라가 움직인 것 같습니다:</strong>{' '}
+          {movedCams.map((c, i) => <span key={c.id}>{i > 0 && ', '}<Link to={`/cameras/${c.id}/calibration`} className="font-semibold underline">{c.name}</Link></span>)}
+          <span className="ml-2 text-xs">구역 판정이 틀릴 수 있습니다. 카메라를 다시 맞추세요.</span>
         </div>
       )}
 

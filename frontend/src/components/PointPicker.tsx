@@ -5,11 +5,12 @@ import { AuthImage } from './Common';
 
 export type Point = [number, number];
 
-/** 사진 위에 점을 찍는다. 좌표는 원본 사진의 픽셀이다. onMove를 주면 찍힌 점을 끌어 옮길 수 있다. */
-export default function PointPicker({ assetId, alt, points, onPoint, onMove }: { assetId?: string | null; alt: string; points: number[][]; onPoint?: (p: Point) => void; onMove?: (index: number, p: Point) => void }) {
+/** 사진 위에 점을 찍는다. 좌표는 원본 사진의 픽셀이다. onMove를 주면 찍힌 점을 끌어 옮기고, onDraw를 주면 누른 채 끄는 자리를 알려 준다. line은 빨간 점선이다. */
+export default function PointPicker({ assetId, alt, points, line = [], onPoint, onMove, onDraw }: { assetId?: string | null; alt: string; points: number[][]; line?: number[][]; onDraw?: (p: Point) => void; onPoint?: (p: Point) => void; onMove?: (index: number, p: Point) => void }) {
   const [size, setSize] = useState({ w: 1280, h: 720 });
   const held = useRef<number | null>(null);
   const dragged = useRef(false);
+  const drawing = useRef(false);
 
   function onLoad(e: SyntheticEvent) {
     const img = e.target as HTMLImageElement;
@@ -29,6 +30,12 @@ export default function PointPicker({ assetId, alt, points, onPoint, onMove }: {
 
   function onPointerMove(e: MouseEvent<SVGSVGElement>) {
     if (held.current !== null) onMove?.(held.current, at(e));
+    if (drawing.current) onDraw?.(at(e));
+  }
+
+  function release() {
+    held.current = null;
+    drawing.current = false;
   }
 
   if (!assetId) {
@@ -38,8 +45,9 @@ export default function PointPicker({ assetId, alt, points, onPoint, onMove }: {
   return (
     <div className="relative rounded-lg overflow-hidden border border-slate-300" onLoadCapture={onLoad}>
       <AuthImage assetId={assetId} alt={alt} className="w-full block" />
-      <svg data-testid="point-picker" viewBox={`0 0 ${size.w} ${size.h}`} onClick={onClick} onPointerDown={() => { dragged.current = false; }} onPointerMove={onPointerMove} onPointerUp={() => { held.current = null; }} onPointerLeave={() => { held.current = null; }} className={`absolute inset-0 w-full h-full ${onPoint ? 'cursor-crosshair' : ''}`}>
+      <svg data-testid="point-picker" viewBox={`0 0 ${size.w} ${size.h}`} onClick={onClick} onPointerDown={(e) => { dragged.current = false; if (onDraw) { drawing.current = true; onDraw(at(e)); } }} onPointerMove={onPointerMove} onPointerUp={release} onPointerLeave={release} className={`absolute inset-0 w-full h-full ${onDraw ? 'touch-none' : ''} ${onPoint || onDraw ? 'cursor-crosshair' : ''}`}>
         {points.length >= 2 && <polygon points={points.map((p) => p.join(',')).join(' ')} fill="rgba(56,189,248,0.22)" stroke="#0ea5e9" strokeWidth={r / 3} />}
+        {line.length >= 3 && <polygon data-testid="safety-line" points={line.map((p) => p.join(',')).join(' ')} fill="none" stroke="#dc2626" strokeWidth={r / 3} strokeDasharray={`${r} ${r / 2}`} />}
         {onMove && points.map((p, i) => (
           <circle key={i} data-testid={`handle-${i}`} cx={p[0]} cy={p[1]} r={r * 0.6} fill="#fff" stroke="#0284c7" strokeWidth={r / 4} className="cursor-move touch-none"
             onPointerDown={(e) => { e.stopPropagation(); held.current = i; dragged.current = true; }} />
