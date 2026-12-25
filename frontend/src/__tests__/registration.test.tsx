@@ -80,6 +80,37 @@ describe('등록과 변경', () => {
     fireEvent.click(screen.getByText('등록 결재 올리기'));
     await waitFor(() => expect(calls.length).toBe(2));
     expect(calls[0].body).toEqual({ asset_id: 'a1', point_x: 30, point_y: 20 });
-    expect(calls[1].body).toMatchObject({ seg_mask_json: [[10, 10], [90, 5], [50, 50]], registration_mode: 'SEGMENTED' });
+    expect(calls[1].body).toMatchObject({ seg_mask_json: [[10, 10], [90, 5], [50, 50]], registration_mode: 'SEGMENTED', photo_asset_id: 'a1' });
+  });
+
+  it('목록에 없는 물건은 윤곽을 골라야 물체명을 종류로 올리고, 등록한 물체에는 다른 면을 더한다', async () => {
+    const calls: { path: string; method: string; body: any }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit = {}) => {
+      if (init.method) calls.push({ path, method: init.method, body: JSON.parse(String(init.body)) });
+      const data = path.endsWith('/segment-preview') ? { polygon: [[10, 10], [50, 10], [50, 50]], prompt_ko: '맞나요?' }
+        : path.endsWith('/zones') ? [{ id: 'z1' }]
+          : init.method ? { look_note: '무늬나 글자가 적어' }
+            : { zone: { id: 'z1', name: '비상구' }, latest_raw_asset_id: 'a1', objects: [{ id: 'o1', label: '파란 공구함', is_active: true }] };
+      return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }));
+    render(<MemoryRouter initialEntries={['/zones/z1/register']}><Routes><Route path="/zones/:zoneId/register" element={<RegisterObjectPage />} /></Routes></MemoryRouter>);
+    const svg = await screen.findByTestId('point-picker');
+    svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1280, height: 720 }) as DOMRect;
+    fireEvent.change(screen.getByLabelText('물체명'), { target: { value: '청소 카트' } });
+    fireEvent.change(screen.getByLabelText('종류'), { target: { value: '__new__' } });
+    const send = screen.getByText('등록 결재 올리기') as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.click(svg, { clientX: 30, clientY: 20 });
+    await waitFor(() => expect(send.disabled).toBe(false));
+    fireEvent.click(send);
+    expect(await screen.findByText(/무늬나 글자가 적어/)).toBeTruthy();
+    expect(calls[1]).toMatchObject({ path: '/api/v1/zones/z1/objects', body: { model_class_name: '청소 카트', photo_asset_id: 'a1', seg_mask_json: [[10, 10], [50, 10], [50, 50]] } });
+
+    fireEvent.change(screen.getByLabelText('등록할 것'), { target: { value: 'o1' } });
+    fireEvent.click(svg, { clientX: 30, clientY: 20 });
+    await waitFor(() => expect((screen.getByText('모습 더하기 결재 올리기') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByText('모습 더하기 결재 올리기'));
+    await waitFor(() => expect(calls.length).toBe(4));
+    expect(calls[3]).toEqual({ path: '/api/v1/objects/o1', method: 'PATCH', body: { photo_asset_id: 'a1', look_polygon: [[10, 10], [50, 10], [50, 50]], reason: '다른 면의 모습 더하기' } });
   });
 });

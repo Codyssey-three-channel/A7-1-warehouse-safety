@@ -56,6 +56,7 @@
 |---|---|---|---|
 | 사진이 달라졌을 때만 자세히 본다 | `zonecheck/judge/aligned.py` | `backend/app/services/change_gate.py` | 정상 기준 사진이 아니라 **마지막으로 탐지한 사진**과, 구역 안이 아니라 **화면 전체**를 비교한다. 기본은 꺼짐 ([이유와 측정값](change_gate_and_zone_accuracy.md)) |
 | 판정 방식을 바꿔 끼우는 틀 | `zonecheck/judge/base.py`의 `Inspector` | `services/zone_inspector.py` | 물건 목록과 바닥 위치를 함께 돌려준다 |
+| 특징점 짝을 RANSAC으로 거르기 | `judge/aligned.py`의 `_align` | `services/registered_look.py` | 흔들린 사진 전체를 맞추는 대신 **등록한 물건 하나**를 찾는다. ORB 대신 SIFT를 쓴다 |
 | 빈 바닥 기준 사진과 비교 | `judge/aligned.py`, `judge/floor.py` | `services/zone_inspector.py`의 `ReferenceInspector` | 탐지 모델에 **더해서** 쓴다. 기준 사진은 결재로 바꾼다 |
 | 다른 물건, 수량 다름 | `judge/detect.py` | `services/geometry.py`, `zone_inspector.py` | 물건마다 따로 센다 |
 | 다시 알림 | `zonecheck/core/events.py`의 `EventTracker` | `services/reminders.py` | "우선 확인"은 상급자에게도 알린다 |

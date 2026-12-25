@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch, getSavedUser } from '../lib/api';
 import { className, DAYS, OBJECT_CLASSES, ROLES, RULE_TYPES } from '../lib/labels';
+import Looks from '../components/Looks';
 import PointPicker, { addPoint, Point } from '../components/PointPicker';
 
 export const input = 'w-full rounded border border-slate-300 px-2 py-1 mt-0.5';
@@ -85,6 +86,9 @@ export function ObjectEditor({ object, onDone }: { object: any; onDone: Done }) 
     <form onSubmit={(e) => { e.preventDefault(); submit(`/objects/${object.id}`, 'PATCH', changes); }} className="space-y-1.5 border-t border-slate-100 pt-2">
       {fields}
       <button disabled={!Object.keys(changes).length} className={primary}>변경 결재 올리기</button>
+      {object.looks_json?.length > 0 && (
+        <Looks ids={object.looks_json} label={(_, i) => `모습 ${i + 1}`} action={(id) => <button type="button" onClick={() => submit(`/objects/${object.id}`, 'PATCH', { remove_look: id, reason: '등록한 모습 지우기' })} className="ml-1 text-red-700 underline">지우기</button>} />
+      )}
       <button type="button" onClick={() => submit(`/objects/${object.id}`, 'PATCH', { is_active: false, reason: '등록 해제' })} className="w-full rounded border border-red-300 py-1.5 font-semibold text-red-700">등록 해제 결재 올리기</button>
     </form>
   );

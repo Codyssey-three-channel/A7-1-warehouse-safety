@@ -299,6 +299,7 @@ class ObjectProfile(Base):
     check_interval_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
     geometry_json: Mapped[dict | list] = mapped_column(JSON, default=dict, nullable=False)
     seg_mask_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    looks_json: Mapped[list | None] = mapped_column(JSON, nullable=True)  # 등록한 모습의 사진 번호 목록 (B10)
     registration_mode: Mapped[str] = mapped_column(String(20), default="MANUAL", nullable=False)
     memo: Mapped[str] = mapped_column(Text, default="", nullable=False)
     memo_updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -351,6 +352,7 @@ class Inspection(Base):
     calibration_missing: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     model_id: Mapped[str] = mapped_column(String(64), default="mock-detector", nullable=False)
     model_version: Mapped[str] = mapped_column(String(32), default="1.0.0", nullable=False)
+    looks_key: Mapped[str] = mapped_column(String(16), default="", server_default="", nullable=False)  # 이때 쓴 등록한 모습들. 바뀌면 지난 탐지 결과를 다시 쓰지 않는다
     weights_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     conf_threshold: Mapped[float] = mapped_column(Float, default=0.40, nullable=False)
     raw_asset_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("evidence_assets.id"), nullable=True)

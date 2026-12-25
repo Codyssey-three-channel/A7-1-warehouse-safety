@@ -20,8 +20,11 @@ from app.core.security import hash_password
 from app.models import ApprovalTemplate, Camera, EvidenceAsset, Inspection, NotificationPolicy, ObjectProfile, Site, User, UserRole, Zone, ZoneRule
 from app.services.adapters import get_storage_adapter
 from app.services.approval_service import create_and_submit_request, write_audit
+from app.services.geometry import UNKNOWN_OBJECT
+from app.services.glossary import OBJECT_NAMES, class_of
 from app.services.inspection_service import LEVEL_LABELS, save_asset
 from app.services.photos import person_problem
+from app.services.registered_look import MAX_LOOKS, MIN_FEATURES, LookUnavailable, cut_out, feature_count
 from app.services.sites import create_site
 
 router = APIRouter()
@@ -358,7 +361,8 @@ class ObjectFields(BaseModel):
 
 class ObjectCreateBody(ObjectFields):
     label: str = Field(min_length=1, max_length=120)
-    model_class_name: str = "cardboard_box"
+    model_class_name: str = Field(default="cardboard_box", min_length=1, max_length=64)  # 목록에 없는 물건은 직접 정한 이름
+    photo_asset_id: str | None = Field(default=None, description="윤곽을 딴 사진. 넣으면 윤곽 안쪽을 등록한 모습으로 저장한다 (B10)")
     geometry_json: dict[str, Any] = Field(default_factory=dict)
     seg_mask_json: list[list[float]] | None = None
     registration_mode: str = "MANUAL"
@@ -368,12 +372,56 @@ class ObjectCreateBody(ObjectFields):
 @router.post("/zones/{zone_id}/objects")
 def register_object_approval(zone_id: str, body: ObjectCreateBody, ctx: AuthContext = Depends(managers_or_assignee), db: Session = Depends(get_db)) -> dict[str, Any]:
     zone = _zone_for(db, ctx, zone_id)
-    payload = {**body.model_dump(exclude={"reason"}), "zone_id": zone_id}
-    return _submit(db, ctx, "OBJECT_CHANGE", "OBJECT_PROFILE", None, f"{zone.name} 물체 등록: {body.label}", payload, body.reason, zone_id)
+    payload = {**body.model_dump(exclude={"reason", "photo_asset_id"}), "zone_id": zone_id}
+    payload["model_class_name"] = _class_name(body.model_class_name, has_look=bool(body.photo_asset_id))
+    note = None
+    if body.photo_asset_id:
+        look_id, note = _save_look(db, ctx, body.photo_asset_id, body.seg_mask_json)
+        payload["looks_json"] = [look_id]
+    return {**_submit(db, ctx, "OBJECT_CHANGE", "OBJECT_PROFILE", None, f"{zone.name} 물체 등록: {body.label}", payload, body.reason, zone_id), "look_note": note}
+
+
+def _class_name(name: str, *, has_look: bool) -> str:
+    """모델이 배운 종류가 아니면 직접 정한 이름이다. 그런 물건은 등록한 모습으로만 찾는다."""
+    name = " ".join(name.split()).lower()
+    if name in OBJECT_NAMES:
+        return name
+    if same := class_of(name):  # "소화기"라고 직접 적으면 모델이 배운 소화기로 등록한다
+        return same
+    if not name or set(name) & set(",%") or name == UNKNOWN_OBJECT:
+        raise HTTPException(status_code=422, detail="물건 이름에는 쉼표와 %를 쓸 수 없습니다.")
+    if not has_look:
+        raise HTTPException(status_code=422, detail="목록에 없는 물건은 사진에서 골라 윤곽과 함께 등록해야 찾을 수 있습니다.")
+    return name
+
+
+def _save_look(db: Session, ctx: AuthContext, photo_asset_id: str, polygon: list[list[float]] | None) -> tuple[str, str | None]:
+    """윤곽 안쪽을 잘라 저장한다. 점검 사진은 곧 지우므로 결재를 올릴 때 저장한다. (사진 번호, 알릴 말)"""
+    photo = db.scalar(select(EvidenceAsset).where(EvidenceAsset.id == photo_asset_id, EvidenceAsset.site_id == ctx.site_id, EvidenceAsset.deleted_at.is_(None)))
+    data = get_storage_adapter().read_bytes(photo.storage_key, bucket=photo.bucket) if photo and photo.mime_type.startswith("image/") else None
+    if not data:
+        raise HTTPException(status_code=409, detail="사진이 지워졌습니다. 화면을 새로 고친 뒤 물건을 다시 고르세요.")
+    if not polygon:
+        raise HTTPException(status_code=422, detail="사진에서 물건의 윤곽을 먼저 정하세요.")
+    try:
+        look = cut_out(data, polygon)
+    except (ValueError, TypeError, IndexError) as exc:
+        raise HTTPException(status_code=422, detail=f"윤곽을 쓸 수 없습니다: {exc}") from exc
+    if problem := person_problem(look):
+        raise HTTPException(status_code=409, detail=f"이 모습은 저장할 수 없습니다. {problem}")
+    try:
+        few = feature_count(look) < MIN_FEATURES
+    except LookUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    note = "무늬나 글자가 적어 이 모습으로는 찾기 어려울 수 있습니다. 무늬가 잘 보이는 면을 크게 찍어 다시 등록해 보세요." if few else None
+    return save_asset(db, site_id=ctx.site_id, kind="OBJECT_LOOK", data=look).id, note
 
 
 class ObjectUpdateBody(ObjectFields):
     is_active: bool = True
+    photo_asset_id: str | None = Field(default=None, description="모습(다른 면)을 하나 더할 때 윤곽을 딴 사진")
+    look_polygon: list[list[float]] | None = Field(default=None, description="더할 모습의 윤곽")
+    remove_look: str | None = Field(default=None, description="지울 모습의 사진 번호")
     reason: str = "물체 변경"
 
 
@@ -382,5 +430,17 @@ def request_object_change(object_id: str, body: ObjectUpdateBody, ctx: AuthConte
     """보낸 값만 바꾼다. 수량과 안전 거리는 null을 보내면 지운다."""
     obj = _get(db, ctx, ObjectProfile, object_id, "물체")
     _zone_for(db, ctx, obj.zone_id)
-    changes = body.model_dump(exclude_unset=True, exclude={"reason"})
-    return _submit(db, ctx, "OBJECT_CHANGE", "OBJECT_PROFILE", obj.id, f"{obj.label} 물체 변경", changes, body.reason, obj.zone_id)
+    changes = body.model_dump(exclude_unset=True, exclude={"reason", "photo_asset_id", "look_polygon", "remove_look"})
+    looks, note = list(obj.looks_json or []), None
+    if body.remove_look:
+        if body.remove_look not in looks:
+            raise HTTPException(status_code=404, detail="지울 모습을 찾을 수 없습니다.")
+        looks.remove(body.remove_look)
+    if body.photo_asset_id:
+        if len(looks) >= MAX_LOOKS:
+            raise HTTPException(status_code=422, detail=f"한 물건에는 모습을 {MAX_LOOKS}개까지 등록할 수 있습니다. 하나를 지우고 더하세요.")
+        look_id, note = _save_look(db, ctx, body.photo_asset_id, body.look_polygon)
+        looks.append(look_id)
+    if body.remove_look or body.photo_asset_id:
+        changes["looks_json"] = looks
+    return {**_submit(db, ctx, "OBJECT_CHANGE", "OBJECT_PROFILE", obj.id, f"{obj.label} 물체 변경", changes, body.reason, obj.zone_id), "look_note": note}

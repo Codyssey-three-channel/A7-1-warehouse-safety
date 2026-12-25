@@ -136,18 +136,21 @@
 
 ## SCR-05 물체 등록
 
-**담당:** giyeop 작성자 · **상태:** 됨 (코드와 자동 시험이 있다) · **주소:** `/zones/:zoneId/register` · **기능:** F-04, F-13
+**담당:** giyeop 작성자 · **상태:** 됨 (코드와 자동 시험이 있다) · **주소:** `/zones/:zoneId/register` · **기능:** F-04, F-13, F-16
 
 ![물체 등록 화면](../assets/screens/scr-05.jpg)
 
 **보이는 것**
 
 - 직접 입력, 사진에서 고르기, 학습 자료의 세 탭
+- 종류에서 '목록에 없음'을 고르면 등록한 면이 보일 때만 찾는다는 안내
 
 **할 수 있는 것**
 
 - 사진에서 물건을 누르면 윤곽이 나온다. 점을 끌어 고친다
 - 수량을 넣으면 수량 규칙도 함께 만든다
+- 모델이 배우지 않은 물건은 이름을 직접 정한다. 윤곽을 골라야 결재를 올릴 수 있다
+- 이미 등록한 물체에 다른 면의 모습을 더한다. 무늬가 적어 찾기 어려운 모습이면 알려 준다
 - 학습 사진을 한 번에 20장까지 올린다. 사람이 보이거나 이미 올린 사진은 빼고 이유를 알려 준다
 
 **구현한 곳:** [`SectorPages.tsx`](../../frontend/src/pages/SectorPages.tsx), [`PointPicker.tsx`](../../frontend/src/components/PointPicker.tsx), [`DatasetUpload.tsx`](../../frontend/src/components/DatasetUpload.tsx)

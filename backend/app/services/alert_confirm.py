@@ -62,17 +62,22 @@ class RuleContext:
     qty_object: ObjectProfile | None
     priority: bool
     item_margins_cm: dict[str, float]
+    look_classes: tuple[str, ...] = ()  # 규칙의 대상은 아니지만 모습을 등록한 물건
 
     @classmethod
     def build(cls, zone: Zone, rule: ZoneRule, objects: list[ObjectProfile], interval_sec: int) -> RuleContext:
-        mine = [o for o in objects if o.model_class_name in (rule.target_classes_json or [])]
+        targeted = [o for o in objects if o.model_class_name in (rule.target_classes_json or [])]
+        # 모습을 등록한 물건은 규칙의 대상에 적혀 있지 않아도 그 구역의 물건으로 본다 (B10)
+        looked = [o for o in objects if o.looks_json and o not in targeted] if rule.target_classes_json and rule.rule_type != "ABSENCE_WATCH" else []
+        mine = targeted + looked
         return cls(
             zone=zone,
             rule=rule,
             interval_sec=interval_sec,
-            qty_object=next((o for o in mine if is_counted(o)), None),
+            qty_object=next((o for o in targeted if is_counted(o)), None),
             priority=zone.is_priority_safety or any(o.importance == "HIGH" for o in mine),
             item_margins_cm={o.model_class_name: o.safety_margin_cm for o in mine if o.safety_margin_cm},
+            look_classes=tuple(sorted({o.model_class_name for o in looked})),
         )
 
     @property

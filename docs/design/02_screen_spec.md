@@ -111,6 +111,7 @@
 - **3개 모드 탭:**
   1. **수동 등록(`P0`):** 기준 이미지 위 `bbox`/다각형 그리기, `KEEP_IN`/`KEEP_OUT`/`ABSENCE_WATCH` 규칙, `safety_margin_cm`, `cooldown_sec`, `allow_auto_resolve`, 객체 `label`/`importance`/`expected_qty`/`allowed_absence_sec`/담당자.
   2. **클릭 자동 세그멘테이션(`P1`):** 물체 클릭 → 스피너(추론 지연 안내) → **`MobileSAM`**(`Q39`) 마스크 오버레이 → **`"이게 맞나요?"`** `[확인·사용]` / `[다시 클릭]` / `[수동으로 직접 그리기]`.
+     - **등록한 모습(`F-16`):** 종류에서 `목록에 없음`을 고르면 물체명을 종류로 쓰고 윤곽을 필수로 받는다. `등록할 것`에서 이미 등록한 물체를 고르면 다른 면의 모습을 더한다. 특징점이 적으면 결재를 올린 뒤 알려 준다. 섹터 상세의 물체 편집에서 모습을 보고 지운다.
   3. **맞춤 데이터셋 다각도 촬영(`P2`):** 사진 다중 업로드/웹캠 촬영, 라벨 보정, `split` 선택(`train`/`val`/`test`, `is_synthetic=true`일 때 `test` 옵션 비활성화).
 - **결재 연계:** 핵심 항목 변경은 `[결재 상신]`(diff 미리보기 표시), 사소한 메모 수정은 `[즉시 저장(사후 통보)]`.
 - **API:** `POST /objects/segment-preview`, `POST /zones/{id}/objects`, `POST /approvals`, `POST /custom-datasets/{id}/samples`.
