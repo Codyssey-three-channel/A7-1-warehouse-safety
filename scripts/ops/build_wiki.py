@@ -23,6 +23,7 @@ GROUPS = {  # 위키의 옆 메뉴 순서. 문서 -> 위키 제목
         "docs/wiki/screen_spec.md": "화면-명세",
         "docs/team_spec_2026-12-22.md": "통합-명세",
         "docs/open_questions_2026-12-22.md": "결정-목록",
+        "docs/meeting_next_pack.md": "다음-회의-자료",
         "docs/decisions_2026-12-20.md": "처음-결정-Q1-Q42",
     },
     "역할과 규칙": {
