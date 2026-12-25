@@ -666,30 +666,47 @@ QUERY_PLAN_JSON_SCHEMA: dict[str, Any] = {
     "required": ["reject", "table", "filters", "limit", "summary_ko", "unknown_terms"],
 }
 
+def _value_forms(column: str, several: set[str]) -> list[dict[str, Any]]:
+    """조건 하나에 적을 수 있는 값의 꼴. several에 든 조건만 값을 여러 개 적을 수 있다."""
+    one = QUERY_PLAN_JSON_SCHEMA["properties"]["filters"]["properties"][column]
+    return [one, {"type": "array", "minItems": 2, "items": one}] if column in several else [one]
+
+
 def _api_plan_schema(several: set[str]) -> dict[str, Any]:
-    """외부 API의 답 형식. several에 든 조건만 값을 여러 개 적을 수 있다."""
+    """외부 API의 답 형식."""
     props = QUERY_PLAN_JSON_SCHEMA["properties"]
-    columns = {k: {"anyOf": [v, {"type": "array", "minItems": 2, "items": v}]} if k in several else v for k, v in props["filters"]["properties"].items()}
+    columns = {k: {"anyOf": _value_forms(k, several)} if k in several else v for k, v in props["filters"]["properties"].items()}
     return {**QUERY_PLAN_JSON_SCHEMA, "properties": {**props, "filters": {**props["filters"], "properties": columns}}}
 
 
-def _local_filter_keys(table: str) -> list[str]:
-    return [k for k in QUERY_PLAN_JSON_SCHEMA["properties"]["filters"]["properties"] if table and k in listed_filters(table)]
+def _local_filter_keys(table: str, question: str = "") -> list[str]:
+    """로컬 LLM이 적을 조건과 순서. 구역 이름이 나온 질문에서는 구역 표에도 zone_id를 적게 한다. 늘 적게 하면 이미 학습한 모델의 답 형식과 달라진다."""
+    if not table:
+        return []
+    keys = listed_filters(table) | ({"zone_id"} if table == "zones" and _names("구역", question) else set())
+    return [k for k in QUERY_PLAN_JSON_SCHEMA["properties"]["filters"]["properties"] if k in keys]
 
 
-def _local_plan_schema(table: str) -> dict[str, Any]:
+def _local_plan_schema(table: str, question: str, several: set[str]) -> dict[str, Any]:
     """표 하나의 답 형식. 그 표의 조건을 모두 적되, 묻지 않은 조건은 null이다. table이 빈 문자열이면 거절이다.
 
     Ollama는 형식에 적힌 순서대로만 조건을 쓰게 한다. 빠뜨려도 되게 두면 물건을 먼저 적은 모델이 등급을 적을 수 없다.
     """
     props = QUERY_PLAN_JSON_SCHEMA["properties"]
-    keys = _local_filter_keys(table)
-    filters = {**props["filters"], "properties": {k: {"anyOf": [props["filters"]["properties"][k], {"type": "null"}]} for k in keys}, "required": keys}
+    keys = _local_filter_keys(table, question)
+    # 구역 하나를 물으면 그 구역만 찾는다. 켜졌는지로도 거르면 꺼진 구역일 때 빈 결과가 나온다
+    only_name = table == "zones" and len(_names("구역", question)) == 1
+    columns = {k: {"anyOf": [*([] if only_name and k != "zone_id" else _value_forms(k, several)), {"type": "null"}]} for k in keys}
+    filters = {**props["filters"], "properties": columns, "required": keys}
     own = {"reject": {"type": "boolean", "enum": [not table]}, "table": {"type": "string", "enum": [table]}, "filters": filters}
     return {**QUERY_PLAN_JSON_SCHEMA, "properties": {**{k: v for k, v in props.items() if k != "reason"}, **own}}
 
 
-LOCAL_QUERY_PLAN_JSON_SCHEMA: dict[str, Any] = {"anyOf": [_local_plan_schema(t) for t in (*ALLOWED_TABLES, "")]}
+def local_plan_schema(question: str) -> dict[str, Any]:
+    """로컬 LLM의 답 형식. 구역 하나나 여러 값을 묻는 질문에서만 달라진다."""
+    several = _asked_several(question)
+    return {"anyOf": [_local_plan_schema(t, question, several) for t in (*ALLOWED_TABLES, "")]}
+
 
 # approval_service.py (_apply_approved_domain_change) 허용 ZoneRule 7개 필드와 100% 정합
 CONFIG_DRAFT_JSON_SCHEMA: dict[str, Any] = {
@@ -751,6 +768,11 @@ def use_status_words(plan: dict[str, Any]) -> None:
     plan["unknown_terms"] = left
 
 
+def _names(kind: str, question: str) -> set[str]:
+    """질문에 나온 "구역1", "카메라2" 같은 이름. "구역 7개만"의 구역7은 이름이 아니다."""
+    return set(re.findall(rf"{kind}\d+(?![\d개곳대])", question.replace(" ", "")))
+
+
 def _asked_several(question: str) -> set[str]:
     """한 번에 여러 값을 묻는 조건 (#73). "구역1과 구역2", "이탈이나 걸침" 같은 질문이다. 물건은 하나만 받는다."""
     text, found = question.replace(" ", "").replace("비상구", ""), {}
@@ -760,9 +782,9 @@ def _asked_several(question: str) -> set[str]:
             column, _, value = meaning.partition("=")
             found.setdefault(column, set()).add(value)
     # "처리 안 됐거나 조치 중"처럼 하나만 알아본 때. "이탈이나 수량 부족"은 서로 다른 조건이라 목록으로 묻지 못한다
-    either = set(found) if len(found) == 1 and re.search(r"거나|이나|또는|혹은", text) else set()
+    either = set(found) if len(found) == 1 and re.search(r"거나|이나(?!되|온|왔|올)|또는|혹은", text) else set()
     for column, kind in (("zone_id", "구역"), ("camera_id", "카메라")):
-        found[column] = set(re.findall(rf"{kind}\d+", text))
+        found[column] = _names(kind, question)
     return either | {c for c, values in found.items() if len(values) > 1}
 
 
@@ -774,7 +796,6 @@ def _word_hints(question: str) -> str:
             text = text.replace(word, " ")
             found.append(f"{word} means {meaning}")
     return f"\nHint: {'; '.join(found)}." if found else ""
-
 
 
 def _zone_hint(question: str) -> str:
@@ -791,9 +812,19 @@ def _zone_hint(question: str) -> str:
         hint = "쓰는 구역 means is_active=true"
     if not hint:
         return ""
-    if len(set(re.findall(r"구역\d+", text))) == 1:  # 구역 하나를 물으면 켜졌는지로 거르지 않는다. 꺼진 구역이면 빈 결과가 나온다
+    if len(_names("구역", question)) == 1:  # 구역 하나를 물으면 켜졌는지로 거르지 않는다. 꺼진 구역이면 빈 결과가 나온다
         hint = "the question asks about one zone, so set only zone_id, which zones also accepts"
     return f"\nHint: use table zones; {hint}."
+
+
+def _several_hint(several: set[str]) -> str:
+    return f"\nHint: the question may ask for several values of {', '.join(sorted(several))}. If so, give an array of all of them." if several else ""
+
+
+def _local_hints(question: str) -> str:
+    """로컬 LLM에는 구역 하나나 여러 값을 묻는 질문에만 도움말을 더한다. 다른 질문의 글은 앞서 학습한 자료와 글자까지 같다."""
+    zone = _zone_hint(question)
+    return (zone if "one zone" in zone else "") + _several_hint(_asked_several(question))
 
 
 def _example(question: str, table: str, filters: dict[str, Any], summary: str, limit: int = 50, unknown: tuple[str, ...] = (), reject: bool = False) -> str:
@@ -852,7 +883,7 @@ def _query_system_msg(terms: list[tuple[str, str]], *, local: bool = False) -> s
 
 def local_query_prompt(question: str, terms: list[tuple[str, str]] = ()) -> str:
     """로컬 LLM에 보내는 글 전체. 파인튜닝 자료(scripts/training/qwen)도 이 함수로 만든다. 다르면 학습한 효과가 화면에서 나오지 않는다."""
-    return f"{_query_system_msg(terms, local=True)}{_word_hints(question)}\nUser: {question}"
+    return f"{_query_system_msg(terms, local=True)}{_word_hints(question)}{_local_hints(question)}\nUser: {question}"
 
 
 def _is_valid_query_plan_shape(plan: Any) -> bool:
@@ -998,8 +1029,7 @@ class LocalLLMAdapter:
 
     def _api_query_plan(self, prompt: str, terms: list[tuple[str, str]]) -> tuple[dict[str, Any], str]:
         several = _asked_several(prompt)  # 늘 허용하면 다른 질문의 답이 나빠져서 그런 질문에만 붙인다 (docs/llm_connection.md 5절)
-        hint = f"\nHint: the question may ask for several values of {', '.join(sorted(several))}. If so, give an array of all of them." if several else ""
-        system_msg = f"{_query_system_msg(terms)} JSON Schema: {json.dumps(_api_plan_schema(several), ensure_ascii=False)}{_zone_hint(prompt)}{hint}"
+        system_msg = f"{_query_system_msg(terms)} JSON Schema: {json.dumps(_api_plan_schema(several), ensure_ascii=False)}{_zone_hint(prompt)}{_several_hint(several)}"
         last_err: Exception | None = None
         for _ in range(max(1, self.settings.llm_max_retries + 1)):
             try:
@@ -1031,7 +1061,7 @@ class LocalLLMAdapter:
                 try:
                     body = self._call_ollama(
                         text,
-                        response_schema=LOCAL_QUERY_PLAN_JSON_SCHEMA,
+                        response_schema=local_plan_schema(prompt),
                     )
                     plan = json.loads(body.get("response", "{}"))
                     if isinstance(plan, dict) and isinstance(plan.get("filters"), dict):

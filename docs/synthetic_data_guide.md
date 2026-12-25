@@ -179,6 +179,8 @@ python scripts/dataset/synth/plan.py check data/synthetic/cart_train
 
 **고른 553장이 비공개 저장소 `A7-1-models`의 `synthetic-sordi-extinguisher-cart-2026-12-25`에 있다.** 그것을 받아 쓰면 4번만 하면 된다.
 
+**한 사람 몫(2절)에 어디까지 치나** (권장): 소화기 210장과 대차 344장은 학습용 **장수에 넣는다.** 같은 가상 방에서 벽과 조명만 바꾼 사진이 많아 **장소, 카메라 방향, 배치 기준은 채우지 못한다.** 그것은 직접 만든 사진으로 채운다. 말통, 나무상자와 평가용은 모두 직접 만든다.
+
 1. Kaggle에 로그인해 받고 압축을 푼다. `data/raw/`는 Git에 올라가지 않는다.
 2. 물건 이름과 견본을 본다. `jack`은 자키가 맞다. `dolly`, `electrical_jack`(전동 자키), `stillage`를 대차로 볼지는 여기서 정한다.
 
