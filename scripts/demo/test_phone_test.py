@@ -38,6 +38,12 @@ class PhoneTest(unittest.TestCase):
     def test_report_leaves_out_older_tests(self) -> None:
         self.assertIn("한 장도", p.report(self.db, "2026-12-25 02:00:00"))
 
+    def test_windows_gets_its_own_commands(self) -> None:
+        with mock.patch.object(p, "WINDOWS", True), mock.patch.object(p.shutil, "which", return_value=None), mock.patch.object(p.subprocess, "run") as run:
+            self.assertIn("winget install", "\n".join(p.problems()))
+            p.stop(mock.Mock(pid=77))
+        self.assertEqual(run.call_args.args[0], ["taskkill", "/T", "/F", "/PID", "77"])
+
     def test_missing_things_come_with_the_command(self) -> None:
         with mock.patch.object(p, "WEIGHTS", p.ROOT / "models" / "none.pt"), mock.patch.object(p.shutil, "which", return_value=None), mock.patch.object(p, "port_is_open", return_value=True):
             text = "\n".join(p.problems())
