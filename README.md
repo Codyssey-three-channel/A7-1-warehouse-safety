@@ -164,7 +164,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 | LLM 골드셋 무결성 · 스코어러 | `python3 scripts/bench/eval_llm_json.py --validate-only && .venv/bin/python -m unittest scripts/bench/test_eval_llm_json.py -v` | **100건 valid · 7 passed** |
 | 구역 판정 · 변화 감지 평가 도구 | `.venv/bin/python -m unittest scripts/bench/test_eval_zone_judgment.py scripts/bench/test_q40_manifest.py scripts/bench/test_q40_boxes.py -v` | **20 passed** · [합성 장면 측정값](docs/change_gate_and_zone_accuracy.md) |
 | LLM Mock 기준선 | `PYTHONPATH=backend .venv/bin/python scripts/bench/eval_llm_json.py --mode mock` | parse `1.0` · block `1.0` · table `0.90` · filter `0.16` |
-| 실제 GPT로 질문 100개 | `… eval_llm_json.py --mode service` | 조회 45/50, 거절 50/50. [점수를 읽는 법과 한계](docs/llm_connection.md#5-확인한-것) |
+| 실제 GPT로 질문 100개 | `… eval_llm_json.py --mode service` | 조회 46/50, 거절 50/50. [점수를 읽는 법과 한계](docs/llm_connection.md#5-확인한-것) |
 | 로컬 LLM으로 질문 100개 | 위와 같음 | Qwen3.5-4B 조회 36/50, 거절 50/50. Qwen3.5-9B 조회 38/50, 거절 48/50. 기본은 GPT다 |
 | 운영 구성 전체 (Docker) | [학습 결과 5절](docs/training_results_2026-12-23.md#5-모델-넣는-법) → [런북 Step 7](docs/external_execution_runbook.md) | 2026-12-23에 한 번 띄워 등록·결재·실제 모델 판정·알림·보고서 PDF·백업·복구·모의 RTSP 끊김까지 확인 |
 | 가상 NVR과 실제 카메라 시험 도구 | `.venv/bin/python -m unittest scripts/demo/test_virtual_nvr.py scripts/demo/test_live_cameras.py scripts/demo/test_demo_day.py -v` | **16 passed** · 실행 방법: [평가 사진](docs/virtual_cctv.md), [실제 카메라](docs/live_cameras.md), [3D 평가 영상](docs/eval_videos_3d.md) |
