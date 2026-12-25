@@ -8,6 +8,8 @@
 
   # 2) 실제 사진 + 설정된 실제 탐지기(DETECTOR_BACKEND). 형식은 docs/change_gate_and_zone_accuracy.md
   python scripts/bench/eval_zone_judgment.py photos --manifest q40.jsonl --report-out runs/yolov8n.json
+  # 탐지기 대신 정답 네모로 판정 계산만 재기, 걸침으로 보는 폭(cm)을 바꿔 가며 재기
+  python scripts/bench/eval_zone_judgment.py photos --manifest q40.jsonl --true-boxes boxes.jsonl --tolerance 0 5 10 15 20
   # 모델마다 만든 결과를 나란히 본다
   python scripts/bench/eval_zone_judgment.py compare runs/*.json
 
@@ -30,6 +32,7 @@ import math
 import os
 import sys
 from collections import Counter
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -196,45 +199,68 @@ def _sensitivity(seed: int) -> list[tuple[int, bool]]:
 # ---- 실제 사진 ----
 
 
-def run_photos(manifest: Path) -> tuple[str, list[tuple[str, str, str]]]:
-    """(모델 이름, (규칙, 정답, 판정) 목록). 볼 수 없다고 한 사진의 판정은 UNVERIFIABLE이다."""
-    from app.services.zone_inspector import CannotInspect, ZoneSpec, get_zone_inspector
-    from app.services.zone_inspector import judge as judge_zone
+def look_at_photos(manifest: Path) -> tuple[str, list[tuple[dict, list | None]], Callable]:
+    """(모델 이름, 사진마다 (목록의 줄, 찾은 물건), 모델이 배우지 않은 물건을 알려 주는 함수). 볼 수 없는 사진은 찾은 물건이 None이다."""
+    from app.services.zone_inspector import CannotInspect, get_zone_inspector
 
     row: dict = {}
     inspector = get_zone_inspector(lambda: (manifest.parent / row["reference"]).read_bytes() if row.get("reference") else None)
     if "mock" in inspector.model_id:
         raise SystemExit("모의 탐지기로는 정확도를 재지 않습니다. DETECTOR_BACKEND와 DETECTOR_WEIGHTS_PATH를 지정하세요.")
-    pairs = []
-    for n, line in enumerate(manifest.read_text(encoding="utf-8").splitlines(), 1):
-        if not line.strip():
-            continue
-        row = json.loads(line)
+    seen: list[tuple[dict, list | None]] = []
+    for row in read_manifest(manifest):
         try:
-            dets = inspector.look((manifest.parent / row["image"]).read_bytes())
+            seen.append((row, inspector.look((manifest.parent / row["image"]).read_bytes())))
         except CannotInspect as exc:
             print(f"{row['image']}: 볼 수 없음({exc.code})", file=sys.stderr)
-            dets = None
+            seen.append((row, None))
+    return f"{inspector.model_id} {inspector.model_version} 신뢰도 {inspector.confidence}", seen, inspector.cannot_find
+
+
+def read_manifest(manifest: Path) -> list[dict]:
+    rows = [json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines() if line.strip()]
+    for row in rows:
         for z in row["zones"]:
             if z["expected_verdict"] not in ALARM | {"NORMAL", "BOUNDARY"}:
-                raise SystemExit(f"{manifest}:{n}: 알 수 없는 expected_verdict {z['expected_verdict']!r}")
+                raise SystemExit(f"{row['image']}: 알 수 없는 expected_verdict {z['expected_verdict']!r}")
+    return rows
+
+
+def true_boxes(manifest: Path, boxes: Path) -> list[tuple[dict, list | None]]:
+    """탐지기 대신 정답 네모를 쓴다. 탐지가 완벽할 때 판정 계산만의 오류를 본다. boxes는 합성 사진 도구가 쓰는 boxes.jsonl이다."""
+    found: dict[str, list] = {}
+    for line in boxes.read_text(encoding="utf-8").splitlines():
+        b = json.loads(line)
+        x, y = b["x_px"], b["y_px"]
+        found.setdefault(b["image"], []).append({"class_name": b["label"], "confidence": 1.0, "bbox_xyxy": [x, y, x + b["w_px"], y + b["h_px"]], "mask_polygon": None})
+    return [(row, found.get(Path(row["image"]).name, [])) for row in read_manifest(manifest)]
+
+
+def judge_photos(seen: list[tuple[dict, list | None]], cannot_find=lambda spec: set(), tolerance_cm: float | None = None) -> list[tuple[str, str, str, str]]:
+    """(규칙, 정답, 판정, 대상 물건) 목록. 볼 수 없다고 한 사진의 판정은 UNVERIFIABLE이다. tolerance_cm을 주면 걸침으로 보는 폭을 바꿔 잰다."""
+    from app.services.zone_inspector import ZoneSpec
+    from app.services.zone_inspector import judge as judge_zone
+
+    out = []
+    for row, dets in seen:
+        for z in row["zones"]:
             spec = ZoneSpec(
                 rule_type=z["rule_type"],
                 polygon=[tuple(p) for p in z["polygon"]],
                 target_classes=z["target_classes"],
                 homography=row.get("homography"),
                 safety_margin_cm=z["safety_margin_cm"],
-                boundary_tolerance_cm=z["boundary_tolerance_cm"],
+                boundary_tolerance_cm=z["boundary_tolerance_cm"] if tolerance_cm is None else tolerance_cm,
                 expected_qty=z.get("expected_qty"),
                 max_qty=z.get("max_qty"),
                 check_other_items=z.get("check_other_items", False),
                 is_priority=z.get("is_priority", False),
             )
             verdict = "UNVERIFIABLE" if dets is None else judge_zone(dets, spec).verdict
-            if verdict in ("NORMAL", "ABSENCE_CANDIDATE") and inspector.cannot_find(spec):
+            if verdict in ("NORMAL", "ABSENCE_CANDIDATE") and cannot_find(spec):
                 verdict = "UNVERIFIABLE"  # 배우지 않은 물건. 실제 점검과 같은 처리
-            pairs.append((z["rule_type"], z["expected_verdict"], verdict))
-    return f"{inspector.model_id} {inspector.model_version} 신뢰도 {inspector.confidence}", pairs
+            out.append((z["rule_type"], z["expected_verdict"], verdict, "+".join(z["target_classes"])))
+    return out
 
 
 def print_comparison(reports: list[dict]) -> None:
@@ -266,6 +292,8 @@ def main(argv: list[str] | None = None) -> int:
     se.add_argument("--start", type=int, default=0)
     ph = sub.add_parser("photos")
     ph.add_argument("--manifest", type=Path, required=True)
+    ph.add_argument("--true-boxes", type=Path, help="탐지기 대신 쓸 정답 네모(합성 사진의 boxes.jsonl)")
+    ph.add_argument("--tolerance", type=float, nargs="+", help="걸침으로 보는 폭(cm)을 이 값들로 바꿔 가며 정해진 자리의 판정을 센다")
     for s in (j, g, se, ph):
         s.add_argument("--report-out", type=Path)
     cmp_ = sub.add_parser("compare")
@@ -277,10 +305,22 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if a.cmd == "photos":
-        model, pairs = run_photos(a.manifest)
-        report = {"model": model, "rules": summarize(pairs)}
+        if a.true_boxes:
+            model, seen, cannot_find = "정답 네모 (탐지기 없음)", true_boxes(a.manifest, a.true_boxes), lambda spec: set()
+        else:
+            model, seen, cannot_find = look_at_photos(a.manifest)
+        rows = judge_photos(seen, cannot_find)
+        items = {item: summarize([r[:3] for r in rows if r[3] == item]) for item in sorted({r[3] for r in rows})}
+        report = {"model": model, "rules": summarize([r[:3] for r in rows]), "items": items}
         print(model)
         print_summary(report["rules"])
+        if a.tolerance:
+            report["tolerance_cm"] = {}
+            print("\n정해진 자리(KEEP_IN)에서 걸침으로 보는 폭을 바꿨을 때")
+            for cm in a.tolerance:
+                got = Counter((t, v) for rule, t, v, _ in judge_photos(seen, cannot_find, cm) if rule == "KEEP_IN" and t in ("NORMAL", "BOUNDARY", "VIOLATION_CANDIDATE"))
+                report["tolerance_cm"][f"{cm:g}"] = {f"{t} -> {v}": n for (t, v), n in sorted(got.items())}
+                print(f"  {cm:g}cm: " + ", ".join(f"{k} {n}" for k, n in report["tolerance_cm"][f"{cm:g}"].items()))
     else:
         with ProcessPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) - 1)) as pool:
             if a.cmd == "judge":

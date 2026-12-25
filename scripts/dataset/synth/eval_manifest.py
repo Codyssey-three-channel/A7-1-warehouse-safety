@@ -46,8 +46,8 @@ def zones_for(floor: dict, seen: set[int]) -> list[dict]:
             add("KEEP_IN", label, next((v for v in ("VIOLATION_CANDIDATE", "BOUNDARY") if v in where), "NORMAL"))
         if "BOUNDARY" not in where:  # 있어야 할 곳
             add("ABSENCE_WATCH", label, "NORMAL" if "NORMAL" in where else "ABSENCE_CANDIDATE", expected_qty=1)
-        if len(mine) > 1 and set(where) == {"NORMAL"}:  # 정해진 수보다 많음
-            add("KEEP_IN", label, "OVER_QUANTITY", max_qty=len(mine) - 1)
+        if len(mine) > 1 and set(where) == {"NORMAL"}:  # 정해진 수보다 많음. 수량은 있어야 할 곳 규칙이 센다 (B7)
+            add("ABSENCE_WATCH", label, "OVER_QUANTITY", expected_qty=1, max_qty=len(mine) - 1)
         others = [i for i in items if i["label"] != label and i["item"] in seen and plan.verdict_of(i["points_cm"]) == "NORMAL"]
         if others and set(where) <= {"NORMAL"}:  # 다른 물건
             add("KEEP_IN", label, "WRONG_ITEM", check_other_items=True)
