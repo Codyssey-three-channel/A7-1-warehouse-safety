@@ -19,7 +19,7 @@
 | 1 | RF-DETR 학습 | A10 | cheol. 지금 도는 학습은 giyeop이 끝내고 넘긴다 | 학습 PC, AI-Hub 이용 신청 ([순서](rfdetr_comparison.md)) |
 | 2 | 평가 사진의 정답 확인 (12/30까지) | A11 | cho | 찍은 사진 |
 | 3 | 평가 사진으로 모델 비교 (1/4까지) | A10 | cho | 정답표 |
-| 3 | 평가 사진으로 걸침 기준 재기 (1/4까지) | A3 | cheol | 정답표 |
+| 3 | 평가 사진으로 걸침 기준 재기 (1/4까지) | A3 | 미정 | 정답표 |
 | 4 | 실제 카메라 연결 | A14 | giyeop | 현장 접속 정보 |
 
 1번 일들은 서로 기다리지 않고 동시에 시작할 수 있다.
@@ -46,7 +46,7 @@
 | 명세 | 내용 | 주로 보는 곳 |
 |---|---|---|
 | A2 | 발점과 아랫변으로 위치 판정 | `backend/app/services/geometry.py` |
-| A3 | 걸침은 "주의", 위반 건수에서 제외. 기준값은 cheol이 다시 잰다 | `backend/app/services/geometry.py`, `backend/app/services/inspection_service.py` |
+| A3 | 걸침은 "주의", 위반 건수에서 제외. 기준값은 다시 잰다(담당 미정) | `backend/app/services/geometry.py`, `backend/app/services/inspection_service.py` |
 | A5 | "사용 중"·"고장 수리 중" 미리 입력, 일괄 처리, 유효 시간 | `backend/app/api/events_approvals.py`, `frontend/src/pages/AlertPages.tsx` |
 | A6 | 안전 알림 3단계 | `backend/app/services/alert_confirm.py`, `frontend/src/lib/labels.ts` |
 | A9 | "주의"만 자동 종결, 정상 복귀 뒤 사유 입력 대기, 누가 처리했는지 표시 | `backend/app/services/inspection_service.py` |
@@ -87,17 +87,15 @@
 
 ## 4. cheol 작성자
 
-구역 판정기, 재알림, 채점을 맡는다.
+RF-DETR 학습, 학습 사진과 라벨, 모델 채점을 맡는다.
 
 ### 앞으로 할 것
 
 | 명세 | 할 일 | 상태 | 끝난 기준 |
 |---|---|---|---|
+| **A10** 학습 | RF-DETR을 학습한다. 지금 도는 학습은 giyeop이 끝내고 넘긴다 | 진행 중 | 학습 기록과 모델이 비공개 저장소에 있다 |
 | **A11** 학습 자료 | 나무상자와 나무 팔레트 사진을 모으고 라벨을 훑어본다 | 자료 필요 | 나무상자가 "점검 불가"가 아니라 개수로 나온다 |
-| **A3** 걸침 기준 | 합성 장면에서는 걸친 물건의 57%를 이탈로 봤다. 실제 사진으로 다시 재고 값을 제안한다. 코드 변경은 giyeop과 함께 한다 | 사진을 기다림 | 실제 사진으로 잰 표가 [결정 목록 4절](open_questions_2026-12-22.md#4-6번을-재-본-결과)에 있다 |
 | **B7** 수량, **C4** 정품 | 실제 사진에서 개수와 다른 물건을 맞게 보는지 확인한다. 말통은 학습한 뒤에 잰다 | 확인 필요 | 놓침과 헛것 수가 문서에 있다 |
-| **B4** 볼 수 없음 | 실제로 카메라를 가리고 끄면서 10분, 90초에 알림이 오는지 본다 | 확인 필요 | 실제 카메라에서 두 경우 모두 확인한 기록이 있다 |
-| **변화 감지** (명세 밖의 비용 절감) | 끈 채로 둔다. 카메라 몇 대로는 이득이 거의 없다([까닭](change_gate_and_zone_accuracy.md#2-동작)). 카메라가 많아지거나 더 비싼 모델을 쓰면 `shadow`로 1주일 재고 다시 정한다 | 나중 | 다시 정할 때 줄어든 탐지 횟수와 놓친 변화 수를 [문서](change_gate_and_zone_accuracy.md)에 적는다 |
 
 ### 이미 된 것
 
@@ -109,18 +107,26 @@
 | B9 | "우선 확인"은 5분마다 계속, 나머지는 30분마다 3회까지. 3회 뒤 상급자, 그 뒤 30분마다. 확인 뒤 1시간 조치가 없으면 다시 알림 | `backend/app/services/reminders.py` |
 | C4 | 지정석의 다른 종류 물건 | `backend/app/services/zone_inspector.py` |
 
+### 담당을 정해야 하는 것
+
+| 명세 | 할 일 | 상태 | 끝난 기준 |
+|---|---|---|---|
+| **A3** 걸침 기준 | 합성 장면에서는 걸친 물건의 57%를 이탈로 봤다. 실제 사진으로 다시 재고 값을 제안한다. 코드 변경은 giyeop과 함께 한다 | 사진을 기다림 | 실제 사진으로 잰 표가 [결정 목록 4절](open_questions_2026-12-22.md#4-6번을-재-본-결과)에 있다 |
+| **B4** 볼 수 없음 | 실제로 카메라를 가리고 끄면서 10분, 90초에 알림이 오는지 본다 | 확인 필요 | 실제 카메라에서 두 경우 모두 확인한 기록이 있다 |
+| **변화 감지** (명세 밖의 비용 절감) | 끈 채로 둔다. 카메라 몇 대로는 이득이 거의 없다([까닭](change_gate_and_zone_accuracy.md#2-동작)). 카메라가 많아지거나 더 비싼 모델을 쓰면 `shadow`로 1주일 재고 다시 정한다 | 나중 | 다시 정할 때 줄어든 탐지 횟수와 놓친 변화 수를 [문서](change_gate_and_zone_accuracy.md)에 적는다 |
+
 ## 5. 셋이 이어지는 곳
 
 | 넘겨주는 것 | 누가 → 누구에게 | 약속한 형식 |
 |---|---|---|
 | 평가 사진 | giyeop → cho → cheol | [촬영 가이드](q40_test_capture_guide.md)의 정답표 |
-| 학습한 모델 | giyeop → cheol | 모델 파일은 비공개 저장소 [`A7-1-models`](https://github.com/Codyssey-three-channel/A7-1-models), 해시와 학습 개수는 `backend/app/model_cards.json` |
-| 구역 판정 결과 | cheol → cho | `backend/app/services/zone_inspector.py`의 `ZoneResult`. 바꿀 때는 먼저 알린다 |
-| 알릴 이벤트 | cho → cheol, giyeop | `backend/app/services/alert_confirm.py`가 횟수를 채운 것만 이벤트가 된다 |
+| 학습한 모델 | YOLO26s giyeop, RF-DETR cheol → cho(비교) | 모델 파일은 비공개 저장소 [`A7-1-models`](https://github.com/Codyssey-three-channel/A7-1-models), 해시와 학습 개수는 `backend/app/model_cards.json` |
+| 구역 판정 결과 | 미정 → cho | `backend/app/services/zone_inspector.py`의 `ZoneResult`. 바꿀 때는 먼저 알린다 |
+| 알릴 이벤트 | cho → giyeop | `backend/app/services/alert_confirm.py`가 횟수를 채운 것만 이벤트가 된다 |
 
 ## 6. 명세에 없어서 먼저 정해야 하는 것
 
-판정 모델과 신뢰도(3·23번)가 남았다([결정 목록 1절](open_questions_2026-12-22.md#1-남은-것)). 정해지면 cheol이 반영한다.
+판정 모델과 신뢰도(3·23번)가 남았다([결정 목록 1절](open_questions_2026-12-22.md#1-남은-것)). 정해지면 반영할 사람은 미정이다.
 
 | 내용 | 정해지면 맡을 사람 |
 |---|---|
