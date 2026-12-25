@@ -149,7 +149,7 @@ export default function Layout() {
       to: '/approvals/admin',
       label: '결재 템플릿·대결',
       icon: ShieldCheck,
-      visible: hasAnyRole('SITE_ADMIN', 'FIELD_MANAGER', 'SAFETY_OFFICER'),
+      visible: hasAnyRole('SITE_ADMIN', 'FIELD_MANAGER', 'SAFETY_OFFICER', 'ZONE_ASSIGNEE'),
     },
     { to: '/reports', label: '보고서 (F-10)', icon: FileBarChart2, visible: true },
     { to: '/training', label: '교육·개선 (F-11)', icon: GraduationCap, visible: true },

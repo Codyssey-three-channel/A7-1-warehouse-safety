@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core.security import ensure_utc, utcnow
-from app.models import EventStateHistory, EvidenceAsset, Inspection, NotificationDelivery, NotificationPolicy, PlannedUse, User, UserRole, Zone
+from app.models import EventStateHistory, EvidenceAsset, Inspection, NotificationDelivery, NotificationPolicy, ObjectProfile, PlannedUse, User, UserRole, Zone, ZoneRule
 from app.services.inspection_service import compute_report_summary, expire_in_use_holds, run_retention_sweep, save_asset
 from app.services.reminders import run_reminders, send_daily_digest
 from app.services.unseen import check_unseen
@@ -272,6 +272,24 @@ def test_in_use_hold_is_capped_for_priority_and_ends_as_needs_review(db, demo_cl
     assert (ev.alert_level, ev.action_status, ev.human_reason) == ("NEEDS_REVIEW", "ALERT_OPEN", None)
 
 
+def test_in_use_that_ends_during_planned_time_is_told_after_it(db):  # noqa: F811
+    rig, ev = alerted(db)
+    now = utcnow()
+    use = PlannedUse(site_id=rig.zone.site_id, zone_id=rig.zone.id, kind="IN_USE", target="대차", starts_at=now - dt.timedelta(hours=1), ends_at=now + dt.timedelta(hours=1), created_by=db.scalar(select(User.id)))
+    db.add(use)
+    ev.human_reason, ev.action_status, ev.valid_until = "IN_USE", "ACKNOWLEDGED", now - dt.timedelta(minutes=1)
+    db.flush()
+    told = lambda: db.scalar(select(func.count()).where(NotificationDelivery.event_id == ev.id))  # noqa: E731
+    before = told()
+    assert expire_in_use_holds(db, rig.zone.site_id) == 0
+    assert (ev.action_status, told()) == ("ACKNOWLEDGED", before)
+    use.ends_at = now - dt.timedelta(seconds=1)
+    db.flush()
+    assert expire_in_use_holds(db, rig.zone.site_id) == 1
+    db.flush()
+    assert ev.action_status == "ALERT_OPEN" and told() > before
+
+
 def ensure_minutes(delta: dt.timedelta) -> float:
     return delta.total_seconds() / 60
 
@@ -290,11 +308,15 @@ def test_planned_use_silences_general_zone_only_during_that_time(db):  # noqa: F
 
 def test_planned_use_api_rules(db, demo_client):  # noqa: F811
     headers = get_demo_user_headers(demo_client, "manager@local")
-    zones = {z.is_priority_safety: z.id for z in db.scalars(select(Zone))}
+    high = select(ObjectProfile.zone_id).where(ObjectProfile.importance == "HIGH")
+    zones = {z.is_priority_safety: z.id for z in db.scalars(select(Zone).where(Zone.is_priority_safety | Zone.id.not_in(high)))}
     now = utcnow()
     ok = {"target": "대차 2대", "starts_at": now.isoformat(), "ends_at": (now + dt.timedelta(hours=3)).isoformat()}
     url = "/api/v1/zones/{}/planned-uses"
     assert demo_client.post(url.format(zones[True]), headers=headers, json=ok).status_code == 422
+    rig = Rig(db, obj={"importance": "HIGH"})  # 중요한 물건이 있는 일반 구역도 중요 구역으로 본다
+    db.commit()
+    assert demo_client.post(url.format(rig.zone.id), headers=headers, json=ok).status_code == 422
     for bad in ({"target": ""}, {"ends_at": (now - dt.timedelta(hours=1)).isoformat()}, {"ends_at": (now + dt.timedelta(hours=25)).isoformat()}, {"starts_at": now.replace(tzinfo=None).isoformat()}):
         assert demo_client.post(url.format(zones[False]), headers=headers, json={**ok, **bad}).status_code == 422
     use = demo_client.post(url.format(zones[False]), headers=headers, json=ok)
@@ -400,7 +422,27 @@ def test_other_kind_of_item_in_designated_spot(db):  # noqa: F811
 
 def test_person_is_not_an_other_item(db):  # noqa: F811
     rig = Rig(db, check_other_items=True)
-    assert rig.shoot(INSIDE, cls="person")["verdict"] == "NORMAL"
+    assert rig.shoot(INSIDE, cls="person")["verdict"] == "ABSENCE_CANDIDATE"
+
+
+def test_empty_spot_without_quantity_alerts_after_30_minutes(db):  # noqa: F811
+    """5.1절: 수량을 넣지 않은 일반 지정석도 30분 비면 한 번 알린다."""
+    rig = Rig(db, sustained_alert_sec=1800)
+    for at in range(1, 62):
+        rig.shoot(at=at)
+        assert len(rig.events()) == (at >= 61)
+    (ev,) = rig.events()
+    assert (ev.absence_subtype, ev.alert_level) == ("FULL_ABSENCE", "NEEDS_REVIEW")
+
+
+def test_empty_spot_with_a_quantity_rule_alerts_once(db):  # noqa: F811
+    rig = Rig(db, expected_qty=2, sustained_alert_sec=60)
+    db.add(ZoneRule(site_id=rig.zone.site_id, zone_id=rig.zone.id, rule_type="ABSENCE_WATCH", target_classes_json=["cardboard_box"], safety_margin_cm=0, sustained_alert_sec=60))
+    db.flush()
+    for _ in range(4):
+        rig.shoot()
+    (ev,) = rig.events()
+    assert (ev.alert_level, ev.expected_qty) == ("PRIORITY", 2)
 
 
 # ---- 5.8 원본, B3 보관 ----

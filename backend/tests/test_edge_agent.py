@@ -161,3 +161,22 @@ def test_frame_is_fitted_without_stretching():
     assert tall.shape == (720, 1280, 3) and tall[:, 640].min() > 150 and tall[:, 0].max() == 0
     with pytest.raises(ValueError):
         frame_size("0x720")
+
+
+def test_edge_tells_systemd_it_is_alive_while_resting(tmp_path, monkeypatch):
+    """점검 주기가 길어도 WatchdogSec 안에 알린다. 알리지 않으면 systemd가 계속 다시 켠다."""
+    import socket
+
+    from edge import edge_agent
+
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as server:
+        server.bind(str(tmp_path / "notify"))
+        server.settimeout(1)
+        clock = [0.0]
+        monkeypatch.setattr(edge_agent.time, "monotonic", lambda: clock[0])
+        monkeypatch.setattr(edge_agent.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+        monkeypatch.setenv("NOTIFY_SOCKET", str(tmp_path / "notify"))
+        edge_agent.rest(100)
+        assert [server.recv(64) for _ in range(4)] == [b"WATCHDOG=1"] * 4 and clock[0] == 100
+        monkeypatch.setenv("NOTIFY_SOCKET", str(tmp_path / "gone"))
+        edge_agent.tell_alive()  # 알리지 못해도 촬영은 계속한다

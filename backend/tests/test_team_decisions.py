@@ -48,7 +48,8 @@ def test_other_home_is_wired_from_zones_on_the_same_camera(db):  # noqa: F811
     db.flush()
     db.add(ZoneRule(site_id=other.site_id, zone_id=other.id, rule_type="KEEP_IN", target_classes_json=["cardboard_box"], safety_margin_cm=0))
     db.flush()
-    assert rig.shoot(away)["verdict"] == "NORMAL"
+    assert rig.shoot(away)["verdict"] == "ABSENCE_CANDIDATE"  # 옆 지정석의 물건은 이탈이 아니고, 이 자리는 비었다
+    assert rig.shoot(away, [400, 100, 500, 200])["verdict"] == "NORMAL"
 
 
 def test_cannot_find_lists_untrained_targets():

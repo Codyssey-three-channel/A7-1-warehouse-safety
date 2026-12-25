@@ -29,8 +29,8 @@
 | | 일간 보고서 | `backend/app/api/reports_admin.py` |
 | | YOLO26s 탐지기 | `backend/app/services/adapters.py`의 탐지 부분, `backend/app/model_cards.json` |
 | **cho 작성자** (cheol에서 가져온 부분) | 구역 판정기, 기준 사진 비교, 다른 물건과 수량 | `backend/app/services/zone_inspector.py`, `backend/app/services/geometry.py`의 수량·다른 물건 부분 |
-| | 변화 감지 | `backend/app/services/change_gate.py` |
 | **giyeop 작성자** (cheol에서 가져온 부분) | 재알림, 볼 수 없음 | `backend/app/services/reminders.py`, `backend/app/services/unseen.py` |
+| | 변화 감지와 카메라 이동 (2026-12-25에 cho 작성자에게서 옮겼다) | `backend/app/services/change_gate.py`, `backend/app/services/camera_moved.py` |
 | **cheol 작성자** | RF-DETR 학습, 학습 사진과 라벨, 모델 채점 도구 | `scripts/training/`의 RF-DETR 부분, `scripts/bench/` |
 | **giyeop 작성자** | 작업 규칙 | [컨벤션](conventions.md) |
 
@@ -45,8 +45,8 @@
 | 데이터 준비와 학습 | giyeop 작성자 | cheol 작성자 | 자기 저장소에 RF-DETR 학습 도구를 만들었다 |
 | 알림 확정, 질문 조회, 일간 보고서, YOLO26s | cho 작성자 | giyeop 작성자 | 붙어 있는 서버 코드를 맡고 있다 |
 | RF-DETR 학습, 채점 도구 | cheol 작성자 | giyeop 작성자 | 지금 도는 학습을 하고 있다 |
-| 구역 판정기, 변화 감지 | cho 작성자 | giyeop 작성자 | 붙어 있는 서버 코드를 맡고 있다 |
-| 재알림, 볼 수 없음 | giyeop 작성자 | cho 작성자 | 이어지는 알림 확정을 맡고 있다 |
+| 구역 판정기 | cho 작성자 | giyeop 작성자 | 붙어 있는 서버 코드를 맡고 있다 |
+| 재알림, 볼 수 없음, 변화 감지 | giyeop 작성자 | cho 작성자 | 이어지는 알림 확정을 맡고 있다 |
 
 **팀 전체의 일**
 
@@ -56,7 +56,7 @@
 | 법령 원문 확인([참고표](legal_reference_table.md), 보관 기간) | cho 작성자. 최종 검토는 안전 담당자나 멘토에게 부탁한다 |
 | YOLO26s와 RF-DETR 비교([이슈 32](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/32)) | giyeop 작성자. 2026-12-25에 cho 작성자에게서 옮겼다 |
 | 개수, 다른 물건, Qwen 점수 재기 | cheol 작성자. 어느 모델을 쓸지는 팀이 정한다 |
-| 걸침 기준 다시 재기 | cho 작성자 |
+| 걸침 기준 | 다시 쟀다. 지금 기준을 그대로 둔다. 다른 의견은 cho 작성자가 [이슈 33](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/33)에 적는다 |
 | 합성 사진과 라벨 만들기 | 세 사람 모두. 물건을 나눠 맡고 [기준](synthetic_data_guide.md)을 따르고, 학습용과 평가용은 서로 바꿔 만든다([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82), [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)) |
 | YOLO26s 학습([이슈 45](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/45)) | cho 작성자 |
 | RF-DETR 학습([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)) | cheol 작성자. 지금 도는 학습은 giyeop 작성자가 끝내고 넘긴다 |

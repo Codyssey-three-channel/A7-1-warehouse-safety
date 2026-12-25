@@ -32,7 +32,7 @@ const STATUS_MAP: Record<string, { label: string; cls: string }> = {
   ALERT_OPEN: { label: '열림', cls: 'bg-red-50 text-red-700 border-red-200' },
   ACKNOWLEDGED: { label: '확인됨', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
   IN_PROGRESS: { label: '조치 중', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  POST_ACTION_PENDING: { label: '사후처리 대기', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
+  POST_ACTION_PENDING: { label: '정상 복귀, 사유 입력 대기', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
   RESOLVED: { label: '종결', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   FALSE_POSITIVE: { label: '오탐 종결', cls: 'bg-slate-100 text-slate-700 border-slate-300' },
   PENDING: { label: '결재 대기', cls: 'bg-amber-50 text-amber-700 border-amber-200' },

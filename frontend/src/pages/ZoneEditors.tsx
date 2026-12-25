@@ -53,15 +53,15 @@ export function RuleEditor({ detail, rule, onDone }: { detail: any; rule: any; o
   const important = detail.zone.is_priority_safety || (detail.objects || []).some((o: any) => o.is_active && o.importance === 'HIGH' && (rule.target_classes_json || []).includes(o.model_class_name));
   const side = marginSide(rule.rule_type, important);
   const submit = useSubmit(onDone);
-  const keys = ['safety_margin_cm', 'boundary_tolerance_cm', 'violation_alert_sec', 'sustained_alert_sec', 'cooldown_sec'] as const;
+  const keys = ['check_interval_sec', 'safety_margin_cm', 'boundary_tolerance_cm', 'violation_alert_sec', 'sustained_alert_sec', 'cooldown_sec'] as const;
   const [form, setForm] = useState(() => Object.fromEntries(keys.map((k) => [k, String(rule[k])])) as Record<(typeof keys)[number], string>);
   const [other, setOther] = useState<boolean>(rule.check_other_items);
-  const labels = { safety_margin_cm: '안전 거리(cm)', boundary_tolerance_cm: '경계로 볼 폭(cm)', violation_alert_sec: '이탈·걸침 알림까지(초)', sustained_alert_sec: '비거나 부족할 때 알림까지(초)', cooldown_sec: '같은 알림을 다시 낼 때까지(초)' };
+  const labels = { check_interval_sec: '점검 주기(초). 카메라는 맡은 규칙 가운데 가장 짧은 값으로 찍습니다', safety_margin_cm: '안전 거리(cm)', boundary_tolerance_cm: '경계로 볼 폭(cm)', violation_alert_sec: '이탈·걸침 알림까지(초)', sustained_alert_sec: '비거나 부족할 때 알림까지(초)', cooldown_sec: '같은 알림을 다시 낼 때까지(초)' };
   const changes = changed(rule, { ...Object.fromEntries(keys.map((k) => [k, Number(form[k])])), check_other_items: other });
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); submit(`/zones/${zoneId}/rules/${rule.id}`, 'PATCH', changes); }} className="space-y-1.5 border-t border-slate-100 pt-2">
-      {keys.map((k) => <Num key={k} label={labels[k]} required value={form[k]} onChange={(v) => setForm({ ...form, [k]: v })} />)}
+      {keys.map((k) => <Num key={k} label={labels[k]} required min={k === 'check_interval_sec' ? 1 : 0} value={form[k]} onChange={(v) => setForm({ ...form, [k]: v })} />)}
       {side && <SafetyLine photo={floorPhoto(detail)} inward={side === 'in'} cm={form.safety_margin_cm} onCm={(v) => setForm((x) => ({ ...x, safety_margin_cm: v }))} />}
       {rule.rule_type === 'KEEP_IN' && !side && <p className="text-slate-600">일반 지정석은 그은 선 그대로 판정하고 안전 거리를 쓰지 않습니다.</p>}
       <label className="flex items-center gap-2"><input type="checkbox" checked={other} onChange={(e) => setOther(e.target.checked)} />다른 물건이 놓였는지도 확인</label>
@@ -87,7 +87,7 @@ export function useObjectFields(before: Record<string, any> = emptyObject, detai
           <option value="HIGH">중요 (소화기, 위험물 등)</option>
         </select>
       </label>
-      <Num label="최소 수량 (비우면 세지 않음)" min={1} value={f.expected_qty} onChange={(v) => setF({ ...f, expected_qty: v })} />
+      <Num label="최소 수량 (비우면 세지 않고, 비었을 때만 알림)" min={1} value={f.expected_qty} onChange={(v) => setF({ ...f, expected_qty: v })} />
       <Num label="최대 수량 (비우면 제한 없음)" min={1} value={f.max_qty} onChange={(v) => setF({ ...f, max_qty: v })} />
       <Num label="안전 거리(cm) (비우면 구역 규칙의 값)" value={f.safety_margin_cm} onChange={(v) => setF({ ...f, safety_margin_cm: v })} />
       {side && <SafetyLine photo={floorPhoto(detail)} inward={side === 'in'} cm={f.safety_margin_cm} onCm={(v) => setF((x) => ({ ...x, safety_margin_cm: v }))} />}

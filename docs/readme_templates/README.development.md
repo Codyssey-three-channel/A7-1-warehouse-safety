@@ -6,7 +6,7 @@
 
 [![Branch](https://img.shields.io/badge/branch-development-d29922)](../branch_strategy.md)
 [![CI](https://img.shields.io/badge/CI-3%2F3%20pass-3fb950)](../../.github/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-726-3fb950)](#-pr-전-필수-체크)
+[![Tests](https://img.shields.io/badge/tests-733-3fb950)](#-pr-전-필수-체크)
 
 [**`main` 기준선**](../../README.md) · [**브랜치 전략**](../branch_strategy.md) · [**TDD 계획**](../test_plan_tdd.md) · [**LLM 계획**](../llm_selection_and_training_plan.md)
 
@@ -36,7 +36,7 @@ docker compose --profile central --profile edge up -d
 
 | 검사 | 명령 | 기대 결과 |
 |---|---|---|
-| Alembic 왕복 + Backend TDD | `.venv/bin/pytest backend/tests -v` | 전체 pass (`516`) |
+| Alembic 왕복 + Backend TDD | `.venv/bin/pytest backend/tests -v` | 전체 pass (`521`) |
 | Frontend 타입 · 테스트 · 빌드 | `cd frontend && npx tsc --noEmit && npm test && npm run build` | 0 error (`45`) |
 | Dataset 파이프라인 | `.venv/bin/python -m unittest scripts/dataset/test_dataset_pipeline.py -v` | `13/13 OK` |
 | 학습 · 승격 게이트 | `.venv/bin/python -m unittest scripts/training/test_training_pipeline.py -v` | `4/4 OK` |

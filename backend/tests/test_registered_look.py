@@ -12,9 +12,10 @@ from sqlalchemy import select
 
 from app.core import config as cfg_mod
 from app.core import database as db_mod
-from app.models import Detection, EvidenceAsset, Inspection, ObjectProfile
+from app.core.security import utcnow
+from app.models import Detection, EvidenceAsset, Inspection, ObjectProfile, Zone
 from app.services import adapters
-from app.services.inspection_service import ingest_frame_and_evaluate, save_asset
+from app.services.inspection_service import ingest_frame_and_evaluate, run_retention_sweep, save_asset
 from app.services.registered_look import FOUND_BY, MIN_FEATURES, add_registered, cut_out, feature_count
 from tests.test_admin_screens import api, approve  # noqa: F401
 from tests.test_alert_confirm import Rig, db  # noqa: F401
@@ -229,3 +230,15 @@ def test_known_name_typed_by_hand_becomes_the_known_kind(api):  # noqa: F811
     r = api("manager", "POST", f"/zones/{zone}/objects", json={"label": "입구 소화기", "model_class_name": "소화기"})
     approve(api, r.json()["approval_request_id"])
     assert next(o for o in api("manager", "GET", f"/zones/{zone}").json()["objects"] if o["label"] == "입구 소화기")["model_class_name"] == "fire_extinguisher"
+
+
+def test_removed_look_is_deleted_after_the_retention_period(db, look):  # noqa: F811
+    """지운 모습만 30일 뒤에 사라진다. 쓰는 모습은 오래돼도 둔다 (B10)."""
+    site_id = db.scalar(select(Zone.site_id))
+    old = utcnow() - dt.timedelta(days=800)
+    used, removed, waiting = (save_asset(db, site_id=site_id, kind="OBJECT_LOOK", data=look, is_pinned=pin) for pin in (True, False, False))
+    used.created_at = removed.created_at = old
+    removed.expires_at = utcnow() - dt.timedelta(minutes=1)
+    db.flush()
+    run_retention_sweep(db, site_id=site_id)
+    assert [bool(a.deleted_at) for a in (used, removed, waiting)] == [False, True, False]

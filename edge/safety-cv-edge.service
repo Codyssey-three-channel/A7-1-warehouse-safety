@@ -2,6 +2,8 @@
 Description=Safety CV Edge Agent (RTSP capture + outbox store-and-forward)
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -12,9 +14,9 @@ EnvironmentFile=/etc/safety-cv/edge.env
 ExecStart=/opt/safety-cv/.venv/bin/python /opt/safety-cv/edge/edge_agent.py --stream --db /var/lib/edge/edge_outbox.db
 Restart=always
 RestartSec=10
-WatchdogSec=60
-StartLimitIntervalSec=300
-StartLimitBurst=5
+# edge_agent.py가 30초마다 알린다. 카메라 연결을 기다리는 시간(최대 60초쯤)보다 길게 둔다
+WatchdogSec=180
+NotifyAccess=main
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=/var/lib/edge

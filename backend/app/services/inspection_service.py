@@ -281,6 +281,11 @@ def planned_now(db: Session, site_id: str, at: dt.datetime) -> dict[str, Planned
     return {t.zone_id: t for t in planned_times(db, site_id, at, at)}
 
 
+def is_quiet(db: Session, planned: dict[str, PlannedTime], ev: Event, zone: Zone) -> bool:
+    """사용 중이나 고장 수리 중으로 미리 입력한 시간 (A5)."""
+    return zone.id in planned and planned[zone.id].quiets(important=is_important_zone(db, zone), absence=ev.absence_subtype is not None)
+
+
 def notification_policy(db: Session, event: Event) -> NotificationPolicy | None:
     policies = db.scalars(
         select(NotificationPolicy).where(
@@ -642,7 +647,7 @@ def ingest_frame_and_evaluate(
     created_event_ids: list[str] = []
     pending_alerts: list[dict[str, Any]] = []
     first_detection = False
-    counted = {(c.zone.id, t) for c in contexts if c.rule.rule_type == "ABSENCE_WATCH" for t in c.target_classes}
+    counted = {(c.zone.id, t.strip().lower()) for c in contexts if c.rule.rule_type == "ABSENCE_WATCH" for t in c.target_classes}
     for c in contexts:
         if c.rule.rule_type != "KEEP_OUT":
             registered[c.zone.id] |= {t.strip().lower() for t in c.rule.target_classes_json or []}
@@ -669,8 +674,9 @@ def ingest_frame_and_evaluate(
         for ctx in contexts:
             zone, rule, matched_obj = ctx.zone, ctx.rule, ctx.qty_object
             exp_qty = matched_obj.expected_qty if matched_obj else None
-            if rule.rule_type == "KEEP_IN" and matched_obj and (zone.id, matched_obj.model_class_name) in counted:
-                exp_qty = None  # 비었는지는 수량 규칙이 본다. 두 번 알리지 않는다
+            if rule.rule_type == "KEEP_IN":
+                # 수량을 넣지 않은 지정석도 비면 알린다 (5.1절). 수량 규칙이 있으면 비었는지는 그쪽이 본다. 두 번 알리지 않는다
+                exp_qty = None if any((zone.id, t.strip().lower()) in counted for t in ctx.target_classes) else exp_qty or 1
 
             spec = ZoneSpec(
                 rule_type=rule.rule_type,
@@ -1161,7 +1167,7 @@ def compute_report_summary(
     normal_rate = round((normal_cnt / denom) * 100.0, 2) if denom > 0 else None
 
     provisional_cnt = sum(1 for e in evs if e.is_provisional_alert and e.action_status not in ("RESOLVED", "FALSE_POSITIVE"))
-    confirmed_violations = sum(1 for e in evs if e.human_reason == "MISPLACED_VIOLATION" or (e.alert_level == "PRIORITY" and e.action_status == "RESOLVED" and e.human_reason not in ("FALSE_POSITIVE", "IN_USE", "MOVING_WORK", "UNVERIFIABLE")))
+    confirmed_violations = sum(1 for e in evs if _is_violation(e))
     closed_cnt = sum(1 for e in evs if e.action_status in ("RESOLVED", "FALSE_POSITIVE"))
     boundary_events = sum(1 for e in evs if e.inspection_verdict == "BOUNDARY")
 
@@ -1245,10 +1251,14 @@ def expire_in_use_holds(db: Session, site_id: str) -> int:
         ).all()
     )
     expired = 0
+    planned = planned_now(db, site_id, now)
     for ev in held:
         vu = ensure_utc(ev.valid_until)
+        zone = db.get(Zone, ev.zone_id)
         if vu is None or vu > now:
             continue
+        if ev.action_status != "POST_ACTION_PENDING" and is_quiet(db, planned, ev, zone):
+            continue  # 미리 입력한 시간에는 알리지 않는다. 그 시간이 끝나면 다시 본다 (5.3절)
         old_status = ev.action_status
         old_reason = ev.human_reason
         ev.valid_until = None
@@ -1259,7 +1269,6 @@ def expire_in_use_holds(db: Session, site_id: str) -> int:
         ev.remind_count, ev.escalated_at = 0, None
         if ev.alert_level == "CAUTION":
             ev.alert_level = "NEEDS_REVIEW"  # 끝났는데 그대로면 "확인 필요" (A5)
-        zone = db.get(Zone, ev.zone_id)
         if ev.alert_level == "PRIORITY" or is_alert_enabled_for_zone(db, zone, now):
             dispatch_notifications(db, ev, zone, now=now, prefix="사용 시간 끝남")
         db.add(
@@ -1280,6 +1289,13 @@ def expire_in_use_holds(db: Session, site_id: str) -> int:
         )
         expired += 1
     return expired
+
+
+def _is_violation(e: Event) -> bool:
+    """위반 건수에 넣는가. 일반 구역의 걸침은 사람이 고른 사유와 상관없이 뺀다 (A3)."""
+    if e.alert_level == "PRIORITY":
+        return e.human_reason == "MISPLACED_VIOLATION" or (e.action_status == "RESOLVED" and e.human_reason not in ("FALSE_POSITIVE", "IN_USE", "MOVING_WORK", "UNVERIFIABLE"))
+    return e.human_reason == "MISPLACED_VIOLATION" and e.inspection_verdict != "BOUNDARY"
 
 
 def _photo_expiry(asset: EvidenceAsset) -> dt.datetime | None:
@@ -1306,7 +1322,7 @@ def _replace_with_blurred(db: Session, event: Event, asset: EvidenceAsset) -> bo
 
 
 def run_retention_sweep(db: Session, *, site_id: str, actor_user_id: str | None = None) -> dict[str, int]:
-    """기한이 지난 사진과 보고서 PDF를 지운다 (B3, 5.5절). 지금 쓰는 기준 사진은 지우지 않는다."""
+    """기한이 지난 사진과 보고서 PDF를 지운다 (B3, 5.5절). 지금 쓰는 기준 사진과 등록한 모습은 지우지 않는다."""
     now = utcnow()
     storage = get_storage_adapter()
     candidates = list(
@@ -1315,7 +1331,7 @@ def run_retention_sweep(db: Session, *, site_id: str, actor_user_id: str | None 
                 EvidenceAsset.site_id == site_id,
                 EvidenceAsset.deleted_at.is_(None),
                 EvidenceAsset.kind.in_(("RAW", "OVERLAY", "RECHECK", "ACTION", "REPORT_PHOTO", "REPORT_PDF"))
-                | ((EvidenceAsset.kind == "REF") & EvidenceAsset.is_pinned.is_(False)),  # 승인되지 않았거나 바꾸기 전의 기준 사진
+                | (EvidenceAsset.kind.in_(("REF", "OBJECT_LOOK")) & EvidenceAsset.is_pinned.is_(False)),  # 승인되지 않았거나 바꾸고 지운 기준 사진과 등록한 모습
             )
         ).all()
     )

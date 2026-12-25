@@ -25,7 +25,7 @@ server {
     ssl_session_cache   shared:SSL:10m;
     ssl_session_timeout 10m;
 
-    client_max_body_size 200m;
+    client_max_body_size 210m;  # 영상 200MB와 함께 보내는 값
 
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options "nosniff" always;
@@ -66,6 +66,17 @@ server {
     location = /readyz {
         proxy_pass http://api:8000/readyz;
         proxy_set_header Host $host;
+    }
+
+    # 올린 영상은 사진을 하나씩 점검하므로 오래 걸린다 (F-17)
+    location = /api/v1/inspections/video {
+        proxy_pass http://api:8000/api/v1/inspections/video;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_request_buffering off;
+        proxy_read_timeout 900s;
     }
 
     location /api/ {

@@ -284,8 +284,8 @@ export function AlertDetailPage() {
             <div className="pt-2 border-t border-slate-100 space-y-1.5">
               <label className="block font-semibold text-slate-700">담당자 원인 선택</label>
               <select className="w-full rounded border border-slate-300 px-2 py-1.5" value={reason} onChange={(e) => setReason(e.target.value)}>
-                <option value="IN_USE">사용 중 (일반 2시간, 중요 구역 최대 30분)</option>
-                <option value="MOVING_WORK">이동 작업 중 (일반 2시간, 중요 구역 최대 30분)</option>
+                <option value="IN_USE">사용 중 (2시간. 중요 구역과 우선 확인은 최대 30분)</option>
+                <option value="MOVING_WORK">이동 작업 중 (2시간. 중요 구역과 우선 확인은 최대 30분)</option>
                 <option value="MISPLACED_VIOLATION">정위치 이탈/위반 확정</option>
                 <option value="FALSE_POSITIVE">오탐 확정 요청 (F-15 결재 상신)</option>
                 <option value="UNVERIFIABLE">확인 불가</option>

@@ -167,6 +167,6 @@
 | `T-W3-01` | JWT `jti` 폐기 + Refresh Rotation (`0004_revoked_tokens`) | `/auth/refresh` 이전 토큰 `401`, `/auth/logout` access/refresh 동시 `401` | `test_wave3_hardening.py` |
 | `T-W3-02` | `custom-datasets` `asset_id` / `/export` / `/from-false-positives` | 미존재 `asset_id` `404`, 승인 `FALSE_POSITIVE` → `train` `retrain_pool` 생성 | `test_wave3_hardening.py` |
 | `T-W3-03` | `pdf_builder.py` 한글 TTF 탐색 + `%PDF-1.4` 폴백 | `find_korean_ttf()` 검출 및 `reportlab` 미설치 시 `%PDF-1.4` 정상 발행 | `test_wave3_hardening.py` |
-| `T-W3-04` | Edge RTSP fail-closed & `systemd` 유닛 | `RTSP_URL`/cv2 미비 시 fail-closed 에러, `WatchdogSec=60`/`User=edgeuser` | `test_wave3_hardening.py` |
+| `T-W3-04` | Edge RTSP fail-closed & `systemd` 유닛 | `RTSP_URL`/cv2 미비 시 fail-closed 에러, `WatchdogSec=180`/`User=edgeuser` | `test_wave3_hardening.py` |
 | `T-W3-05` | TLS 템플릿 / `--check-compose` / `backup_restore.sh` / `gitleaks` CI | `:latest` 탐지, `TLSv1.2/1.3`+`HSTS`, CI `gitleaks`·`--audit-level=critical` | `test_wave3_hardening.py` |
 | `T-W3-06` | `scripts/training/` Replay Buffer·Q7·승격 게이트·SHA-256 | `test` 혼입 차단, 합성 상한 제어, 안전 클래스 Recall 하락 거부 | `test_training_pipeline.py` |

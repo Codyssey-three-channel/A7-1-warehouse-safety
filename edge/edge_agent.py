@@ -19,6 +19,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import socket
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
@@ -33,6 +34,29 @@ DEFAULT_MAX_BYTES = 2 * 1024 * 1024 * 1024  # 2GB (Q36)
 DEFAULT_MAX_ROWS = 10_000  # 10,000건 (Q36)
 FRAME_KEEP_SEC = 24 * 3600
 BACKOFF_SCHEDULE_SEC = (2, 5, 15, 60)
+WATCHDOG_PING_SEC = 30.0  # safety-cv-edge.service의 WatchdogSec보다 짧아야 한다
+
+
+def tell_alive() -> None:
+    """systemd에 살아 있다고 알린다. 알리지 않으면 WatchdogSec마다 다시 켜진다. systemd로 켜지 않았으면 아무 일도 하지 않는다."""
+    address = os.environ.get("NOTIFY_SOCKET", "")
+    if not address:
+        return
+    if address.startswith("@"):
+        address = "\0" + address[1:]
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.sendto(b"WATCHDOG=1", address)
+    except OSError as exc:
+        print(json.dumps({"level": "WARN", "event": "WATCHDOG_NOTIFY_FAILED", "error": str(exc)}))
+
+
+def rest(seconds: float) -> None:
+    """다음 촬영까지 쉰다. 점검 주기가 길어도 멈춘 것으로 보이지 않게 나눠 쉬며 알린다."""
+    until = time.monotonic() + seconds
+    while (left := until - time.monotonic()) > 0:
+        tell_alive()
+        time.sleep(min(left, WATCHDOG_PING_SEC))
 
 
 def make_idempotency_key(camera_id: str, captured_at: dt.datetime, frame_bytes: bytes) -> str:
@@ -265,6 +289,7 @@ class EdgeOutbox:
             "X-Edge-Token": edge_token,
         }
         for row in self.list_ready():
+            tell_alive()  # 중앙이 끊기면 한 건에 timeout_sec씩 걸린다
             body = self._build_outbound_body(row)
             try:
                 if transport is not None:
@@ -339,10 +364,11 @@ def capture_rtsp_loop(
         outbox.flush(ingest_url, edge_token)
         outbox.purge_sent()
         if max_frames <= 0 or captured < max_frames:
-            time.sleep(max(0.0, (outbox.central_interval_sec or interval_sec) - (time.monotonic() - started)))
+            rest((outbox.central_interval_sec or interval_sec) - (time.monotonic() - started))
 
     while max_frames <= 0 or captured < max_frames:
         started = time.monotonic()
+        tell_alive()
         usage = shutil.disk_usage(outbox.db_path.parent)
         used_pct = (usage.used / usage.total) * 100.0 if usage.total else 0.0
         if used_pct >= disk_warn_pct:

@@ -165,7 +165,7 @@ export function SectorDetailPage() {
               </div>
             </div>
 
-            <PlannedUseCard key={detail.zone.id} zoneId={detail.zone.id} zonePriority={detail.zone.is_priority_safety} important={detail.zone.is_priority_safety || objects.some((o: any) => o.importance === 'HIGH')} onMessage={setMsg} />
+            <PlannedUseCard key={detail.zone.id} zoneId={detail.zone.id} important={detail.zone.is_priority_safety || objects.some((o: any) => o.importance === 'HIGH')} onMessage={setMsg} />
 
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <h2 className="text-sm font-bold text-slate-800 mb-2">등록한 물체</h2>
@@ -197,9 +197,9 @@ export function SectorDetailPage() {
   );
 }
 
-function PlannedUseCard({ zoneId, zonePriority, important, onMessage }: { zoneId: string; zonePriority: boolean; important: boolean; onMessage: (m: string) => void }) {
+function PlannedUseCard({ zoneId, important, onMessage }: { zoneId: string; important: boolean; onMessage: (m: string) => void }) {
   const [uses, setUses] = useState<any[]>([]);
-  const [form, setForm] = useState({ kind: zonePriority ? 'UNDER_REPAIR' : 'IN_USE', target: '', substitute: '', starts_at: '', ends_at: '' });
+  const [form, setForm] = useState({ kind: important ? 'UNDER_REPAIR' : 'IN_USE', target: '', substitute: '', starts_at: '', ends_at: '' });
 
   async function load() {
     setUses(await apiFetch<any[]>(`/zones/${zoneId}/planned-uses`));
@@ -216,7 +216,7 @@ function PlannedUseCard({ zoneId, zonePriority, important, onMessage }: { zoneId
         method: 'POST',
         body: JSON.stringify({ kind: form.kind, target: form.target, substitute: form.substitute, starts_at: new Date(form.starts_at).toISOString(), ends_at: new Date(form.ends_at).toISOString() }),
       });
-      setForm({ kind: zonePriority ? 'UNDER_REPAIR' : 'IN_USE', target: '', substitute: '', starts_at: '', ends_at: '' });
+      setForm({ kind: important ? 'UNDER_REPAIR' : 'IN_USE', target: '', substitute: '', starts_at: '', ends_at: '' });
       if (r.message) onMessage(r.message);
       load();
     } catch (err: any) {
@@ -238,7 +238,7 @@ function PlannedUseCard({ zoneId, zonePriority, important, onMessage }: { zoneId
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm text-xs space-y-2">
       <h2 className="text-sm font-bold text-slate-800">사용 중 · 고장 수리 중 미리 입력</h2>
-      <p className="text-slate-500">{zonePriority ? '중요 구역은 고장 수리 중만 입력할 수 있고 결재를 받아야 합니다. 승인되면 물건이 없다는 알림만 멈추고 다른 알림은 계속합니다.' : '이 시간에는 알리지 않고 점검 기록만 남깁니다. 며칠 걸리면 고장 수리 중으로 입력하세요.'}</p>
+      <p className="text-slate-500">{important ? '중요 구역과 중요한 물건이 있는 구역은 고장 수리 중만 입력할 수 있고 결재를 받아야 합니다. 승인되면 물건이 없다는 알림만 멈추고 다른 알림은 계속합니다.' : '이 시간에는 알리지 않고 점검 기록만 남깁니다. 며칠 걸리면 고장 수리 중으로 입력하세요.'}</p>
       {uses.map((u) => (
         <div key={u.id} className="flex items-center justify-between border-t border-slate-100 pt-1.5">
           <span><strong>{PLANNED[u.kind]}</strong> · {u.target}{u.substitute && ` (대신 ${u.substitute})`} · {formatKST(u.starts_at)} ~ {formatKST(u.ends_at)}</span>
@@ -246,7 +246,7 @@ function PlannedUseCard({ zoneId, zonePriority, important, onMessage }: { zoneId
         </div>
       ))}
       <form onSubmit={add} className="space-y-1.5">
-        <label className="block">상태<select className={input} value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>{Object.entries(PLANNED).filter(([k]) => !zonePriority || k === 'UNDER_REPAIR').map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <label className="block">상태<select className={input} value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>{Object.entries(PLANNED).filter(([k]) => !important || k === 'UNDER_REPAIR').map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label className="block">대상<input required className={input} value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} placeholder="예: 대차 2대" /></label>
         {needsApproval && <label className="block">대신 둔 물건<input required className={input} value={form.substitute} onChange={(e) => setForm({ ...form, substitute: e.target.value })} placeholder="예: 예비 소화기 1대" /></label>}
         <label className="block">시작<input required type="datetime-local" className={input} value={form.starts_at} onChange={(e) => setForm({ ...form, starts_at: e.target.value })} /></label>

@@ -21,7 +21,7 @@
 | F-09 | 안전 알림, 재알림, 상급자 알림 | giyeop | 확인 필요 | [이슈 10](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/10) |
 | F-10 | 보고서 | cho | 됨 | [이슈 11](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/11) |
 | F-11 | 교육과 개선 기록 | giyeop | 됨 | [이슈 12](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/12) |
-| F-12 | 질문 조회와 용어 사전 | cho | 확인 필요 | [이슈 13](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/13) |
+| F-12 | 질문 조회와 용어 사전 | cho | 됨 | [이슈 13](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/13) |
 | F-13 | 학습용 사진 모으기 | giyeop | 됨 | [이슈 14](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/14) |
 | F-14 | 로그인, 권한, 기록 보관 | giyeop | 확인 필요 | [이슈 15](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/15) |
 | F-15 | 전자결재 | giyeop | 됨 | [이슈 16](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/16) |
@@ -77,11 +77,11 @@
 
 - [x] 모의 카메라를 끊으면 '점검 불가'가 남고 다시 이어지면 중복 없이 들어온다
 - [x] 카메라를 옮기거나 돌린 사진은 알아채고, 사람이 지나가거나 어두워진 것은 움직임으로 보지 않는다
-- [ ] **실제 카메라**의 사진이 30초마다 들어온다
+- [ ] **핸드폰 카메라**의 사진이 정한 간격마다 들어온다. 실제 NVR은 현장에 도입할 때 본다
 
 **남은 것**
 
-- 실제 NVR 연결은 [할 일] A14 이슈에서 한다
+- 핸드폰 연결은 [이슈 34](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/34)에서 한다
 
 **구현한 곳:** [`edge_agent.py`](../../edge/edge_agent.py), [`events_approvals.py`](../../backend/app/api/events_approvals.py), [`camera_moved.py`](../../backend/app/services/camera_moved.py), [`virtual_nvr.py`](../../scripts/demo/virtual_nvr.py)
 
@@ -174,7 +174,7 @@
 **끝난 기준**
 
 - [x] 한 사진에 구역이 여러 개여도 물건 찾기는 1번만 한다
-- [ ] **직접 찍은 평가 사진**으로 잰 표가 있다
+- [x] **합성 평가 사진**으로 잰 표가 있다 ([결과](../change_gate_and_zone_accuracy.md)). 현장 성능은 나중에 직접 찍은 사진으로 잰다
 
 **남은 것**
 
@@ -262,8 +262,8 @@
 
 **규칙**
 
-- 일반 지정석이 비면 30분 뒤에 알린다. 통로 같은 곳은 1분이다
-- '사용 중'은 일반 구역 2시간, 중요 구역 30분까지다. 중요 구역은 미리 입력할 수 없다
+- 일반 지정석이 비면 수량을 정하지 않았어도 30분 뒤에 알린다. 통로 같은 곳은 1분이다
+- '사용 중'은 일반 구역 2시간, 중요 구역과 '우선 확인' 알림은 30분까지다. 중요 구역과 중요한 물건이 있는 구역은 미리 입력할 수 없다
 - '고장 수리 중'은 한 번에 7일까지다. 중요 구역은 대신 둔 물건을 적고 결재를 받는다
 - 일부 부족과 너무 많음은 '주의', 위험물이면 '확인 필요', 0개는 '우선 확인'이다
 
@@ -307,7 +307,7 @@
 **끝난 기준**
 
 - [x] 정한 횟수를 채우기 전에는 알림이 없다
-- [ ] **실제 메일과 메신저**로 받는다
+- [ ] **메신저**로 받는다. 메일은 시험 서버로 확인했고, 회사 메일은 도입할 때 연결한다
 
 **남은 것**
 
@@ -392,7 +392,7 @@
 
 ## F-12 질문 조회와 용어 사전
 
-**담당:** cho 작성자 · **상태:** 확인 필요 (코드와 자동 시험은 있지만 실제 장비, 서비스, 사진으로 확인하지 못했다) · **통합 명세:** C1, 5.6절, 5.9절
+**담당:** cho 작성자 · **상태:** 됨 (실제 GPT와 현장에서 쓰는 질문으로 쟀다) · **통합 명세:** C1, 5.6절, 5.9절
 
 '지난주 비상구 알림 보여줘'처럼 물으면 기록을 찾아 표로 보여 준다.
 

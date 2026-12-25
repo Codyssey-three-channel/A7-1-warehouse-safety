@@ -4,7 +4,7 @@
 - **기준 버전:** `MVP v1.4` (`Q1`, `Q7`, `Q18`, `Q37`, `Q38`, `Q40`, `Q41`, `Q42`)
 - **연계 문서:** [`./external_execution_runbook.md`](./external_execution_runbook.md) · [`./q40_test_capture_guide.md`](./q40_test_capture_guide.md) · [`../scripts/dataset/README.md`](../scripts/dataset/README.md) · [`./design/07_pipelines.md`](./design/07_pipelines.md) · [`./production_readiness_recommendations.md`](./production_readiness_recommendations.md)
 
-> **원칙:** 본 문서는 **검증 전 성능 수치(mAP/Recall)를 약속하지 않습니다.** 모든 KPI는 `Q40` 연구소 겸 소형 창고 **직접 촬영 분리 평가셋(`test`)**에서만 측정하며, 합성/공개 데이터는 `test` 분할에 절대 혼입하지 않습니다(`Q7`). 학습된 가중치의 운영 반영은 **자동 배포 금지** — `F-15` 전자결재(`4-eyes`) 및 섀도우 검증 통과 후에만 수동 승격합니다.
+> **원칙:** 본 문서는 **검증 전 성능 수치(mAP/Recall)를 약속하지 않습니다.** 모든 KPI는 `Q40` 연구소 겸 소형 창고 **직접 촬영 분리 평가셋(`test`)**에서만 측정하며, 합성/공개 데이터는 `test` 분할에 절대 혼입하지 않습니다(`Q7`). **2026-12-25 변경:** 직접 찍기 전까지는 [합성 평가 사진](synthetic_data_guide.md#구역-판정을-재는-사진)(`synthetic_eval`)으로 모델을 견주고, 고른 모델은 "임시"로만 씁니다. 학습된 가중치의 운영 반영은 **자동 배포 금지** — `F-15` 전자결재(`4-eyes`) 및 섀도우 검증 통과 후에만 수동 승격합니다.
 
 ---
 

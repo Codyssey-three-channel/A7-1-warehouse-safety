@@ -48,7 +48,7 @@ describe('apiFetch /auth/refresh & Layout RBAC nav filtering', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it('hides admin/write navigation links for VIEWER role', async () => {
+  it.each(['VIEWER', 'ZONE_ASSIGNEE'])('hides admin/write navigation links for VIEWER role', async (role) => {
     class MockEventSource {
       onopen: (() => void) | null = null;
       onmessage: ((ev: MessageEvent) => void) | null = null;
@@ -62,7 +62,7 @@ describe('apiFetch /auth/refresh & Layout RBAC nav filtering', () => {
       name: '정열람',
       site_id: 's1',
       site_name: '데모 공장',
-      roles: ['VIEWER'],
+      roles: [role],
     });
 
     vi.stubGlobal(
@@ -80,7 +80,7 @@ describe('apiFetch /auth/refresh & Layout RBAC nav filtering', () => {
               name: '정열람',
               site_id: 's1',
               site_name: '데모 공장',
-              roles: ['VIEWER'],
+              roles: [role],
             }),
             { status: 200 },
           );
@@ -107,7 +107,7 @@ describe('apiFetch /auth/refresh & Layout RBAC nav filtering', () => {
     expect(screen.getByText('보고서 (F-10)')).toBeInTheDocument();
     expect(screen.queryByText('카메라·4점 보정')).not.toBeInTheDocument();
     expect(screen.queryByText('물체 등록·세그멘테이션')).not.toBeInTheDocument();
-    expect(screen.queryByText('결재 템플릿·대결')).not.toBeInTheDocument();
+    expect(!!screen.queryByText('결재 템플릿·대결')).toBe(role === 'ZONE_ASSIGNEE'); // 구역 담당자도 대리 결재를 맡긴다
     expect(screen.queryByText('관리·감사 로그')).not.toBeInTheDocument();
   });
 });

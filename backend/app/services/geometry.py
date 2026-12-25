@@ -338,7 +338,10 @@ def evaluate_zone_detections(
         if worst_verdict == "NORMAL" and max_qty is not None and qty_in_zone > max_qty:
             worst_verdict, alert_level = "OVER_QUANTITY", "CAUTION"
 
-    if check_other_items and other_items and worst_verdict in ("NORMAL", "BOUNDARY", "OVER_QUANTITY"):
+    # 지정석이 비고 다른 물건이 놓였으면 "비었음"보다 "다른 물건"이 더 알맞다. 수량 규칙의 0개는 그대로 알린다 (B7)
+    hidden = ("NORMAL", "BOUNDARY", "OVER_QUANTITY", *(("ABSENCE_CANDIDATE",) if rule_type == "KEEP_IN" else ()))
+    if check_other_items and other_items and worst_verdict in hidden:
+        absence_subtype = None
         worst_verdict, alert_level = "WRONG_ITEM", "NEEDS_REVIEW"
 
     return {

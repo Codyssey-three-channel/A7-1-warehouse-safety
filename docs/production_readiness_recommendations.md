@@ -25,7 +25,7 @@
 | 9 | 비밀번호 해시 `scrypt` → `Argon2id` 교체 | 최신 권고 해시 | 이미 표준 라이브러리 `scrypt`(솔트+메모리 하드해시) 적용 중. 추가 C 네이티브 의존성 실익이 낮음 | **보류 (현행 유지)** | 현행 `scrypt` 유지 (보안인증 ISMS/외부 감사 요구 시 전환) |
 | 10 | Prometheus + Grafana + ELK 풀 스택 | 가시성 플랫폼 | 초기 현장에선 리소스·운영 부담 과다. 구조화 로그 + `X-Request-ID` + `/readyz` + `DeviceHealth` + Slack/SMTP 경보로 충분 | **축소 채택** | 경량 지표(`readyz`, `DeviceHealth`, 감사로그) 유지; 카메라 50대+ 시 Prometheus/Grafana 추가 |
 | 11 | PostgreSQL Row-Level Security (RLS) | 테넌트 격리 강화 | 현재 단일~소수 사업장 앱 계층 `site_id` 필터 + `T-SEC-05` 통과. B2B SaaS 다고객 판매 시점까지는 복잡도 대비 이득 작음 | **보류** | 앱 레벨 격리 + `llm_ro` 뷰 격리 유지 (멀티테넌트 SaaS 전환 시 활성화) |
-| 12 | 백업·복구 자동화 (`pg_dump` + MinIO 버전닝 + 월 1회 복구 훈련) | 데이터 유실 방지 | 감사 스냅샷·보고서 PDF·승인 증빙 유실은 치명적. 단순 cron 스크립트만으로 고효율 확보 | **채택 (필수)** | 외부 운영 서버 배포 시 필수 설정 (아래 2절 절차 참고) |
+| 12 | 백업·복구 자동화 (`pg_dump` + 월 1회 복구 훈련) | 데이터 유실 방지 | 감사 스냅샷·보고서 PDF·승인 증빙 유실은 치명적. 단순 cron 스크립트만으로 고효율 확보 | **채택 (필수)** | 외부 운영 서버 배포 시 필수 설정 (아래 2절 절차 참고) |
 | 13 | 공식 PDF 한글 서체 임베딩 (`reportlab` + Noto Sans KR TTF) | 한글 리포트 가독성 | 현재 순수 Python `%PDF-1.4`로 무결성·뷰어 호환 확보. 단, 대외 제출·경영진 열람에는 한글 글리프 필수 | **조건부 채택 (P1)** | 현재 ASCII 요약+JSON 다이제스트. 대외 배포 전 TTF 임베딩 전환 권장 |
 | 14 | 실모델·실데이터·현장 연동 (`AI-Hub 510`, `Q40`, `ONNX/TensorRT`, `Ollama`, `NVR`, `법령 검증`) | 핵심 도메인 품질 | 코드 완성도보다 오탐률/미탐률(Recall/Precision)과 현장 캘리브레이션이 실제 서비스 성패를 좌우 | **채택 (최우선)** | 파이프라인/어댑터/가이드 준비 완료, 국내 IP/GPU/현장 실측 대기 |
 | 15 | 공급망 보안 (`pip-audit`, `npm audit`, 이미지 태그 고정, 시크릿 스캔) | 보안 기본기 | 저비용·자동화 가능. `minio` 저장소 아카이브(2026-04-25) 주의 | **채택 (필수)** | **적용 완료** (`docker-compose.yml` 고정 태그 + `.github/workflows/ci.yml` `pip-audit`/`npm audit`; MinIO 장기 대안 검토 병행) |
@@ -59,7 +59,7 @@
    - TLS 1.2/1.3 사내 CA 인증서 적용 + 443 리다이렉트 + `Strict-Transport-Security` 헤더 활성화
    - `.env.prod`에 무작위 시크릿 주입 후 `preflight_check.py --env-file .env.prod` 통과(`exit 0`)
    - `alembic upgrade head` 직후 `infra/postgres/post_migrate_hardening.sql` 실행 및 `POST /api/v1/system/bootstrap-admin` 1회 호출 후 `BOOTSTRAP_ADMIN_TOKEN` 제거
-   - 일일 `pg_dump` 암호화 백업(오프사이트/별도 볼륨) + MinIO 버킷 버전닝·복제 설정 + **월 1회 복구 리허설**
+   - 일일 `pg_dump` 암호화 백업(오프사이트/별도 볼륨) + 사진 저장소 백업(버전 기록은 **켜지 않는다.** 켜면 기간이 지나 지운 사진이 남는다. [통합 명세 5.5절](team_spec_2026-12-22.md#55-보관-기간-b3)) + **월 1회 복구 리허설**
 3. **업무·법무:**
    - `SAFETY_OFFICER`가 `docs/legal_reference_table.md` 최신 법령 조항·보존기간 최종 서명
    - 실제 구역 4점 바닥 Homography 보정(재투영 오차 `≤ 5cm` 권장) 및 오탐/미탐 임계치 현장 튜닝
