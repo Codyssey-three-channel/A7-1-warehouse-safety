@@ -8,14 +8,14 @@
 
 | 확인한 내용 | 출처 | 확인 정도 |
 |---|---|---|
-| 국외 반출은 수행기관·NIA와 별도 합의. 승인받지 않은 사람에게 제공하거나 보여 주는 것 금지 | [AI-Hub 이용정책](https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105) | 검색 결과로만 봄. 원문을 직접 열어 확인해야 함 |
-| 학습한 모델은 출처를 밝히면 쓸 수 있음. 원본과 단순 가공본은 공유 불가 | [AI-Hub FAQ](https://aihub.or.kr/aihubnews/faq/list.do) | 위와 같음 |
+| 국외 반출은 수행기관·NIA와 별도 합의. 승인받지 않은 사람에게 제공하거나 보여 주는 것 금지 | [AI-Hub 이용정책](https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105) | **원문 확인함**(2026-12-25) |
+| 자료로 학습해 만든 모델은 영리·비영리로 자유롭게 쓰고 **배포할 수 있음.** 데이터셋의 정식 이름과 AI 허브(aihub.or.kr)를 출처로 적어야 함. 원본과 단순 가공본은 공유 불가 | [AI-Hub FAQ](https://aihub.or.kr/aihubnews/faq/list.do)의 "영리적(상업적) 목적으로 사용할 수 있나요?" | **원문 확인함**(2026-12-25). 해외 서비스를 따로 말하지는 않음 |
 | 클라우드별로 국외 반출을 따로 판정하거나 예외를 승인하는 절차는 운영하지 않음. 국내에서 저장·처리하고 인스턴스의 공인 IP도 국내여야 함. 팀원끼리도 받은 자료를 넘길 수 없고 각자 신청해야 함 | [다른 팀이 AI-Hub 답변을 옮긴 글](https://github.com/AI-X-16-1/AUTUNE/issues/390) | 공식 문서가 아님 |
 
 | 자료 | Kaggle | 학습할 곳 |
 |---|---|---|
 | Roboflow 공개 자료 4종 (CC BY 4.0), 우리가 만든 합성 사진 | 가능 | Kaggle 또는 우리 PC |
-| **AI-Hub 사진으로 학습한 모델 파일** | **확인할 때까지 올리지 않는다**(비공개도). 이용 조건을 아직 확인하지 못했다([이슈 100](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/100)) | 우리 PC |
+| **AI-Hub 사진으로 학습한 모델 파일** | 원문으로는 출처를 적으면 가능하다. **giyeop 작성자가 확정하기 전까지는 올리지 않는다**([이슈 100](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/100)) | 우리 PC |
 | AI-Hub 510 | **불가** | RTX 4060 8GB PC ([7절](#7-ai-hub-사진은-우리-pc에서-학습한다)) |
 | 현장 사진, 평가용으로 찍은 사진(Q40) | 불가 | 우리 PC. 평가 사진은 학습에 쓰지 않는다 |
 
