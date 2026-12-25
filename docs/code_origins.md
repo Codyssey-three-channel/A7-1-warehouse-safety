@@ -34,7 +34,7 @@
 | 탐지·LLM·저장소 연결부 | `services/adapters.py` | 83% | YOLO26s, RF-DETR, 외부 API, 배우지 않은 물건 처리 |
 | 질문 조회 안전장치 | `services/llm_query.py` | 88% | 이름을 별칭으로 바꾸기 |
 | 보고서 PDF | `services/pdf_builder.py` | 92% | 얼굴을 가린 사진 넣기 |
-| DB 표 | `models.py`, `backend/alembic/versions/0001`~`0004` | 93% (`models.py`) | `0005`~`0014` 추가 |
+| DB 표 | `models.py`, `backend/alembic/versions/0001`~`0004` | 93% (`models.py`) | `0005`~`0015` 추가 |
 | 현장 장비 | `edge/edge_agent.py` | 86% | 원본 24시간 보관, 중앙이 정한 주기 따르기 |
 | 화면 | `frontend/src/pages/` | 72% | 구역·카메라·사용자 등록 화면 |
 | 데이터 준비 | `scripts/dataset/` | 85% | 촬영분별 나누기, 학습 재현 자료의 도구 |
