@@ -15,7 +15,7 @@
 
 ---
 
-## 2. 기능별 상세 명세 (`F-01` ~ `F-15`)
+## 2. 기능별 상세 명세 (`F-01` ~ `F-17`)
 
 ### F-01. 섹터 관리 (`P0`)
 - **목적:** `Site → Facility → Line → Zone` 3단 이상 계층과 담당자를 관리한다.
@@ -38,6 +38,7 @@
   - 주기 수집 실패·프레임 누락·지연 임계 초과 시 `device_health` 및 `inspections`(`is_available=false`, `INSPECTION_UNAVAILABLE`)를 기록한다.
   - Edge 단절 시 `edge_outbox`에 적재하고 복구 시 `idempotency_key`로 중복 없이 중앙에 재전송한다(`Q13`).
 - **권한:** 관리(`SITE_ADMIN`, `FIELD_MANAGER`) / 헬스 열람(전 역할).
+  - **카메라 이동 알림(2026-12-25 추가, 통합 명세 A15):** 기준 사진과 SIFT·RANSAC으로 견줘 화면이 가로의 1% 넘게 옮겨 간 상태가 `CAMERA_MOVED_ALERT_SEC`(600초) 이어지면 `cameras.moved_notified_at`을 남기고 관리자에게 한 번 알린다. 제자리로 오거나 기준 사진이 바뀌면 지운다.
 - **수용 기준:** 모의 RTSP 강제 중단 시 1주기 내 `INSPECTION_UNAVAILABLE` 기록 및 대시보드 장애 배너 표시; 복구 후 중복 `inspections` 0건.
 
 ### F-03. 구역 · 바닥 4점 Homography 보정 설정 (`P0`)
@@ -46,6 +47,7 @@
 - **처리 규칙:**
   - 자기교차 다각형, 음수 마진, 0/음수 실측 길이는 저장/상신 단계에서 `422` 차단한다.
   - 4점 Homography가 유효하면 역변환 오차 미리보기를 보여 주고, 미보정 시 저장은 가능하되 `calibration_missing=true` 경고 배지를 상시 노출한다(`Q17`).
+  - **안전 거리 그리기(2026-12-25 추가, 통합 명세 B5):** 사진에서 누른 점을 Homography로 바닥 cm로 바꿔 구역 선까지의 거리를 `safety_margin_cm`에 넣고, 그 거리의 선을 사진에 그린다. `KEEP_OUT`은 바깥, 중요 `KEEP_IN`은 안쪽으로 잰다. 보정이 없으면 숫자로만 넣는다.
   - 운영 중인 구역·규칙·보정 변경은 **`F-15`(`RULE_CALIB_CHANGE`, `MANDATORY`)** 승인 후 반영한다.
 - **수용 기준:** 오목 다각형 저장 가능, 자기교차 다각형 거부, 미보정 카메라 이벤트에 경고 플래그 자동 기록.
 
@@ -174,6 +176,17 @@
   - 찾지 못한 것은 근거로 쓰지 않는다. 배우지 않은 물건의 수량 규칙은 `UNVERIFIABLE`(`MODEL_CLASS_UNKNOWN`)로 남긴다.
   - 등록한 모습이 바뀌면(`inspections.looks_key`) 지난 탐지 결과를 다시 쓰지 않는다.
 - **수용 기준:** 배우지 않은 물건이 `KEEP_OUT` 구역에 있으면 그 이름으로 알림이 나고, 보이지 않을 때 `ABSENCE_CANDIDATE`를 만들지 않는다.
+
+### F-17. 영상 파일로 점검하기 (`P1`, 2026-12-25 추가)
+- **목적:** 녹화한 영상에서 일정한 간격으로 사진을 뽑아 카메라 사진과 같은 규칙으로 점검한다. 기준은 [통합 명세 5.13절](../team_spec_2026-12-22.md)이다.
+- **입력:** `POST /inspections/video` — `camera_id`, `file`(`200MB`·10분), `interval_sec`(비우면 카메라의 점검 주기), `recorded_at`(비우면 지금 − 영상 길이).
+- **처리 규칙:**
+  - 뽑는 사진이 120장을 넘으면 필요한 간격을 알려 주고 `422`. 끝나는 시각이 지금보다 뒤면 `422`. 다른 영상을 점검하는 중이면 `409`.
+  - 사진마다 `captured_at = 시작 + 초`로 저장하고 한 장씩 커밋한다. 연속 횟수 `N`은 `interval_sec`로 계산한다.
+  - `idempotency_key`는 카메라, 영상의 SHA-256, 시각으로 만든다. 같은 영상을 같은 시각으로 올리면 다시 세지 않는다.
+  - 카메라의 연결 상태(`device_health`)와 이동 상태는 바꾸지 않는다. 임시 파일은 끝나면 지우고 `VIDEO_INSPECTED`를 감사 기록에 남긴다.
+- **권한:** `SITE_ADMIN`, `FIELD_MANAGER`, `SAFETY_OFFICER`.
+- **수용 기준:** 비상구 앞에 상자를 놓는 영상에서 놓은 뒤의 사진부터 `VIOLATION_CANDIDATE`가 나오고 알림이 한 건 난다.
 
 ---
 

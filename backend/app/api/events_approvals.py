@@ -59,6 +59,7 @@ from app.services.photos import read_photo
 from app.services.pubsub import broker
 from app.services.recurrence import find_recurrences
 from app.services.demo_scenes import demo_frame, scene_for
+from app.services.video_check import inspect_video
 
 router = APIRouter()
 KST = ZoneInfo("Asia/Seoul")
@@ -163,10 +164,26 @@ async def upload_inspection_image(
         captured_at=now,
         idempotency_key=idem,
         source_resolution="upload",
-        allow_detection_reuse=False,  # 사람이 직접 요청한 점검은 항상 탐지기를 돌린다
+        uploaded=True,
     )
     db.commit()
     return res
+
+
+@router.post("/inspections/video")
+def upload_inspection_video(
+    camera_id: str = Form(...),
+    interval_sec: int = Form(default=0, ge=0, le=3600),
+    recorded_at: AwareDatetime | None = Form(default=None),
+    file: UploadFile = File(...),
+    ctx: AuthContext = Depends(require_roles("SITE_ADMIN", "FIELD_MANAGER", "SAFETY_OFFICER")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """올린 영상에서 일정한 간격으로 사진을 뽑아 차례로 점검한다 (F-17). interval_sec가 0이면 카메라의 점검 주기를 쓴다."""
+    cam = db.scalar(select(Camera).where(Camera.id == camera_id, Camera.site_id == ctx.site_id))
+    if not cam:
+        raise HTTPException(status_code=404, detail="카메라를 찾을 수 없습니다.")
+    return inspect_video(db, ctx.site_id, cam, file.file, interval_sec=interval_sec, recorded_at=recorded_at, actor_user_id=ctx.user.id)
 
 
 @router.get("/inspections/detection-reuse")

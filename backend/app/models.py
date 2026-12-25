@@ -163,6 +163,8 @@ class Camera(Base):
     channel: Mapped[str | None] = mapped_column(String(32), nullable=True)
     heartbeat_timeout_sec: Mapped[int] = mapped_column(Integer, default=90, nullable=False)
     ref_asset_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("evidence_assets.id"), nullable=True)
+    moved_since: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # 기준 사진과 다른 곳을 보기 시작한 때 (A15)
+    moved_notified_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

@@ -298,6 +298,7 @@ def get_zone_detail(zone_id: str, ctx: AuthContext = Depends(get_current_user), 
         "calibration": {
             "mode": calib.mode if calib else "NONE",
             "reprojection_error_cm": calib.reprojection_error_cm if calib else None,
+            "homography_matrix_json": calib.homography_matrix_json if calib else None,
             "world_size_cm_json": calib.world_size_cm_json if calib else None,
             "version": calib.version if calib else 0,
         },
@@ -523,6 +524,7 @@ def list_cameras(ctx: AuthContext = Depends(get_current_user), db: Session = Dep
                 "channel": c.channel,
                 "ref_asset_id": c.ref_asset_id,
                 "photo_asset_id": latest_photo.get(c.id) or c.ref_asset_id,
+                "moved_since": ensure_utc(c.moved_since).isoformat() if c.moved_notified_at else None,
                 "is_active": c.is_active,
                 "version": c.version,
                 "calibration": {
@@ -530,6 +532,7 @@ def list_cameras(ctx: AuthContext = Depends(get_current_user), db: Session = Dep
                     "image_points_json": cal.image_points_json if cal else None,
                     "world_size_cm_json": cal.world_size_cm_json if cal else None,
                     "reprojection_error_cm": cal.reprojection_error_cm if cal else None,
+                    "homography_matrix_json": cal.homography_matrix_json if cal else None,
                     "version": cal.version if cal else 0,
                 },
                 "health": {

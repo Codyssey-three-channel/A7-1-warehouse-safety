@@ -58,6 +58,7 @@ from app.services.alert_confirm import (
     state_of,
     verdict_of,
 )
+from app.services.camera_moved import watch_camera
 from app.services.change_gate import GateDecision, compare_frames, parse_ignore_rects
 from app.services.faces import BLUR_SCORE, FaceModelMissing, find_faces
 from app.services.pubsub import broker
@@ -383,7 +384,12 @@ def _check_change_gate(
     )
     if ref is None or ref.raw_detections_json is None:
         return GateDecision(False, None, "NO_REFERENCE"), None
-    if captured_at - ensure_utc(ref.captured_at) >= dt.timedelta(seconds=settings.change_gate_max_reuse_sec):
+    max_reuse = settings.change_gate_max_reuse_sec
+    if any(is_important_zone(db, z) for z in zones):
+        max_reuse = min(max_reuse, settings.change_gate_important_max_reuse_sec)
+        if max_reuse <= 0:
+            return GateDecision(False, None, "IMPORTANT_ZONE"), None
+    if captured_at - ensure_utc(ref.captured_at) >= dt.timedelta(seconds=max_reuse):
         return GateDecision(False, None, "REFERENCE_EXPIRED"), None
     if ref.observation_status == "AMBIGUOUS" or ref.recheck_attempted:
         return GateDecision(False, None, "REFERENCE_AMBIGUOUS"), None
@@ -435,7 +441,7 @@ def _registered_looks(db: Session, objects: Iterable[ObjectProfile]) -> tuple[li
     return looks, hashlib.sha256(repr(wanted).encode()).hexdigest()[:16]
 
 
-def _reference_photo(db: Session, camera: Camera) -> bytes | None:
+def reference_photo(db: Session, camera: Camera) -> bytes | None:
     asset = db.get(EvidenceAsset, camera.ref_asset_id) if camera.ref_asset_id else None
     if asset is None or asset.deleted_at is not None:
         return None
@@ -457,9 +463,14 @@ def ingest_frame_and_evaluate(
     force_ambiguous: bool = False,
     is_available: bool = True,
     error_code: str | None = None,
-    allow_detection_reuse: bool = True,
+    uploaded: bool = False,
+    interval_sec: int | None = None,
 ) -> dict[str, Any]:
-    """카메라 프레임 1회 추론 -> 소속 활성 구역 전체 팬아웃 판정 (idempotent)."""
+    """카메라 프레임 1회 추론 -> 소속 활성 구역 전체 팬아웃 판정 (idempotent).
+
+    uploaded는 카메라가 아니라 사람이 올린 사진이나 영상이다. 늘 탐지기를 돌리고, 카메라의 상태는 바꾸지 않는다.
+    interval_sec는 올린 영상에서 사진을 뽑은 간격이다. 비우면 카메라의 점검 주기를 쓴다.
+    """
     existing = db.scalar(select(Inspection).where(Inspection.idempotency_key == idempotency_key))
     if existing:
         return {"duplicate": True, "inspection_id": existing.id, "events_created": []}
@@ -503,7 +514,7 @@ def ingest_frame_and_evaluate(
         ).all()
     )
     weights_sha256 = _compute_weights_sha256(settings.detector_weights_path)
-    interval_sec = camera_interval_sec(db, camera)
+    interval_sec = interval_sec or camera_interval_sec(db, camera)
     contexts: list[RuleContext] = []
     registered: dict[str, set[str]] = {}  # 구역마다 그 자리에 있어도 되는 물건
     camera_objects: list[ObjectProfile] = []
@@ -527,16 +538,19 @@ def ingest_frame_and_evaluate(
 
     simulated = hint_detections is not None or recheck_detections is not None or force_ambiguous or recheck_fail
     gate, gate_ref = GateDecision(False, None, "OFF"), None
-    if settings.change_gate_mode != "off" and allow_detection_reuse and not simulated:
+    if settings.change_gate_mode != "off" and not uploaded and not simulated:
         gate, gate_ref = _check_change_gate(
             db, camera=camera, zones=zones, image_bytes=image_bytes, captured_at=cap_utc, weights_sha256=weights_sha256, looks_key=looks_key
         )
         if gate.unchanged and any(may_alert(c) and needs_real_detection(db, c) for c in contexts):
             gate = GateDecision(False, gate.score, "PENDING_ALERT")
 
+    if not uploaded and not simulated:
+        watch_camera(db, camera, reference_photo(db, camera), image_bytes, cap_utc)
+
     cannot_inspect = None
     detection_source = "DETECTOR"
-    inspector = get_zone_inspector(lambda: _reference_photo(db, camera))
+    inspector = get_zone_inspector(lambda: reference_photo(db, camera))
     if gate.unchanged and settings.change_gate_mode == "on":
         # 추론만 생략한다. 아래의 구역 규칙 판정과 이벤트 처리는 똑같이 수행한다.
         detection_source = "REUSED"
@@ -794,8 +808,8 @@ def ingest_frame_and_evaluate(
         db.flush()
         created_event_ids += _check_unseen(db, camera, cap_utc)
 
-    db.add(
-        DeviceHealth(
+    if not uploaded:  # 올린 사진과 영상은 카메라가 살아 있다는 뜻이 아니다
+        db.add(DeviceHealth(
             site_id=site_id,
             camera_id=camera.id,
             status="ONLINE" if clock_skew_ms < settings.clock_skew_warn_sec * 1000 else "DEGRADED",
@@ -803,8 +817,7 @@ def ingest_frame_and_evaluate(
             latency_ms=42,
             clock_skew_ms=clock_skew_ms,
             error_detail="CLOCK_SKEW_WARNING" if clock_skew_ms >= settings.clock_skew_warn_sec * 1000 else None,
-        )
-    )
+        ))
     db.flush()
     broker.publish(
         site_id,

@@ -881,6 +881,7 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
             if old and old.id != new.id:
                 old.is_pinned, old.expires_at = False, utcnow() + dt.timedelta(days=get_settings().evidence_retention_days)
             new.is_pinned, new.expires_at = True, None
+            cam.moved_since = cam.moved_notified_at = None  # 새 기준 사진과 처음부터 다시 견준다 (A15)
         for field in CAMERA_FIELDS:
             if field in payload:
                 setattr(cam, field, payload[field])

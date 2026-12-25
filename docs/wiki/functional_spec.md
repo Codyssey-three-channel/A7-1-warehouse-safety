@@ -26,6 +26,7 @@
 | F-14 | 로그인, 권한, 기록 보관 | giyeop | 확인 필요 | [이슈 15](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/15) |
 | F-15 | 전자결재 | giyeop | 됨 | [이슈 16](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/16) |
 | F-16 | 등록한 모습으로 물건 찾기 | giyeop | 확인 필요 | [이슈 89](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/89) |
+| F-17 | 영상 파일로 점검하기 | giyeop | 확인 필요 | [이슈 93](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/93) |
 
 ## F-01 구역과 섹터 관리
 
@@ -60,7 +61,7 @@
 
 ## F-02 카메라와 사진 입력
 
-**담당:** giyeop 작성자 · **상태:** 확인 필요 (코드와 자동 시험은 있지만 실제 장비, 서비스, 사진으로 확인하지 못했다) · **통합 명세:** A12, A14, B4
+**담당:** giyeop 작성자 · **상태:** 확인 필요 (코드와 자동 시험은 있지만 실제 장비, 서비스, 사진으로 확인하지 못했다) · **통합 명세:** A12, A14, A15, B4
 
 카메라를 등록하고 30초마다 사진을 받는다. 끊기면 '점검 불가'로 남긴다.
 
@@ -70,19 +71,21 @@
 - 현장 장비가 끊기면 사진을 모아 두었다가 다시 이어지면 보낸다. 같은 사진은 한 번만 저장한다
 - 카메라 주소와 비밀번호는 DB와 Git에 적지 않는다. 환경 변수의 이름만 적는다
 - 받지 못한 사진을 정상으로 세지 않는다
+- 카메라가 움직여 화면이 기준 사진과 어긋난 상태가 10분 이어지면 관리자에게 한 번 알린다
 
 **끝난 기준**
 
 - [x] 모의 카메라를 끊으면 '점검 불가'가 남고 다시 이어지면 중복 없이 들어온다
+- [x] 카메라를 옮기거나 돌린 사진은 알아채고, 사람이 지나가거나 어두워진 것은 움직임으로 보지 않는다
 - [ ] **실제 카메라**의 사진이 30초마다 들어온다
 
 **남은 것**
 
 - 실제 NVR 연결은 [할 일] A14 이슈에서 한다
 
-**구현한 곳:** [`edge_agent.py`](../../edge/edge_agent.py), [`events_approvals.py`](../../backend/app/api/events_approvals.py), [`virtual_nvr.py`](../../scripts/demo/virtual_nvr.py)
+**구현한 곳:** [`edge_agent.py`](../../edge/edge_agent.py), [`events_approvals.py`](../../backend/app/api/events_approvals.py), [`camera_moved.py`](../../backend/app/services/camera_moved.py), [`virtual_nvr.py`](../../scripts/demo/virtual_nvr.py)
 
-**시험:** [`test_edge_agent.py`](../../backend/tests/test_edge_agent.py), [`test_virtual_nvr.py`](../../scripts/demo/test_virtual_nvr.py)
+**시험:** [`test_video_and_camera_moved.py`](../../backend/tests/test_video_and_camera_moved.py), [`test_edge_agent.py`](../../backend/tests/test_edge_agent.py), [`test_virtual_nvr.py`](../../scripts/demo/test_virtual_nvr.py)
 
 **원본에서 참고한 곳**
 
@@ -102,6 +105,7 @@
 
 - 바닥 4점은 '바닥 거리 보정', 구역의 4점은 '구역 점 4개'라고 부른다
 - 안전 거리는 구역과 물건별로 따로 두고, 겹치면 더 큰 값을 쓴다
+- 안전 거리는 사진 위에 선을 그려서 정하거나 cm로 적는다. 그리려면 바닥 거리 보정이 있어야 한다
 - 선이 서로 꼬인 구역은 저장하지 않는다
 - 보정하지 않은 카메라는 경고를 보인다
 
@@ -109,10 +113,11 @@
 
 - [x] 네 꼭짓점을 바꾼 결과의 오차가 0.5cm보다 작다
 - [x] 꼬인 다각형은 거부한다
+- [x] 사진에 그린 안전 거리 선과 cm 값이 1cm 안에서 맞는다
 
-**구현한 곳:** [`geometry.py`](../../backend/app/services/geometry.py), [`SectorPages.tsx`](../../frontend/src/pages/SectorPages.tsx), [`ZoneEditors.tsx`](../../frontend/src/pages/ZoneEditors.tsx)
+**구현한 곳:** [`geometry.py`](../../backend/app/services/geometry.py), [`SectorPages.tsx`](../../frontend/src/pages/SectorPages.tsx), [`ZoneEditors.tsx`](../../frontend/src/pages/ZoneEditors.tsx), [`SafetyLine.tsx`](../../frontend/src/components/SafetyLine.tsx), [`floor.ts`](../../frontend/src/lib/floor.ts)
 
-**시험:** [`test_geometry.py`](../../backend/tests/test_geometry.py)
+**시험:** [`test_geometry.py`](../../backend/tests/test_geometry.py), [`safety_line_and_video.test.tsx`](../../frontend/src/__tests__/safety_line_and_video.test.tsx)
 
 **원본에서 참고한 곳**
 
@@ -153,12 +158,13 @@
 
 ## F-05 물건 찾기와 구역 판정
 
-**담당:** cheol 작성자 · **상태:** 확인 필요 (코드와 자동 시험은 있지만 실제 장비, 서비스, 사진으로 확인하지 못했다) · **통합 명세:** A2, A3, A10, C4
+**담당:** cheol 작성자 · **상태:** 확인 필요 (코드와 자동 시험은 있지만 실제 장비, 서비스, 사진으로 확인하지 못했다) · **통합 명세:** A2, A3, A10, A15, C4
 
 사진 한 장에서 물건을 한 번만 찾고, 그 카메라의 모든 구역에 대해 정상, 걸침, 이탈, 없음, 볼 수 없음을 판정한다.
 
 **규칙**
 
+- 사진이 달라졌을 때만 모델을 돌린다. 중요 구역을 보는 카메라는 사진마다 돌린다
 - 안팎은 **발점**(네모 아랫변의 가운데)으로, 걸침은 **아랫변 전체**로 본다
 - 일반 구역의 걸침은 아랫변이 선을 10cm 이상 넘은 때다. 중요 구역은 0cm다
 - 모델이 배우지 않은 물건은 '없음'이 아니라 '점검 불가'다
@@ -544,5 +550,34 @@
 | 참고한 곳 | 가져온 것 | 다르게 한 것 |
 |---|---|---|
 | [a7-1-cheol: `aligned.py 163~184행`](https://github.com/Codyssey-three-channel/a7-1-cheol/blob/dd4f94984e19050f06909c2c58d987a5357236e1/zonecheck/judge/aligned.py#L163-L184) | 특징점 짝을 RANSAC으로 거르기 | 사진 전체가 아니라 등록한 물건 하나를 찾는다 |
+
+## F-17 영상 파일로 점검하기
+
+**담당:** giyeop 작성자 · **상태:** 확인 필요 (3D로 만든 영상으로만 확인했다) · **통합 명세:** A14, [5.13절](../team_spec_2026-12-22.md#513-영상-파일로-점검하기-a14)
+
+영상을 올리면 일정한 간격으로 사진을 뽑아 카메라 사진과 똑같이 점검하고 알린다.
+
+**규칙**
+
+- 200MB, 10분, 사진 120장까지. 간격을 비우면 그 카메라의 점검 주기를 쓴다
+- "1분 동안 이어지면"은 뽑은 장수가 아니라 영상의 시간으로 센다
+- 이미 더 나중 사진을 점검한 카메라에 옛 영상을 올리면 기록만 하고 알리지 않는다
+- 영상 파일은 점검이 끝나면 지운다
+
+**끝난 기준**
+
+- [x] 상자를 놓는 영상에서 놓은 뒤의 사진부터 막힘으로 나오고 알림이 한 건 난다
+- [x] 같은 영상을 같은 시각으로 다시 올려도 두 번 세지 않는다
+- [ ] 핸드폰으로 찍은 영상으로 확인한다
+
+**구현한 곳:** [`video_check.py`](../../backend/app/services/video_check.py), [`events_approvals.py`](../../backend/app/api/events_approvals.py), [`VideoCheck.tsx`](../../frontend/src/components/VideoCheck.tsx)
+
+**시험:** [`test_video_and_camera_moved.py`](../../backend/tests/test_video_and_camera_moved.py), [`safety_line_and_video.test.tsx`](../../frontend/src/__tests__/safety_line_and_video.test.tsx)
+
+**원본에서 참고한 곳**
+
+| 참고한 곳 | 가져온 것 | 다르게 한 것 |
+|---|---|---|
+| [A7-1-cho: `inspections.py 78~148행`](https://github.com/Codyssey-three-channel/A7-1-cho/blob/108dc327bb5a2182c2c91a900fe5dd17833394a1/backend/app/routers/inspections.py#L78-L148) | 영상에서 간격마다 사진을 뽑아 이어서 점검하기 | 길이 제한, 옛 영상은 기록만 하기를 더했다. 알림까지의 시간은 간격에 맞춰 센다 |
 
 처음 설계(2026-12-20)는 [기능 명세서 v1.4](../design/01_functional_spec.md)에 있다.

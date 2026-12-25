@@ -16,6 +16,11 @@ export const RULE_TYPES: Record<string, string> = {
   ABSENCE_WATCH: '수량 확인',
 };
 
+export const VERDICTS: Record<string, string> = {
+  NORMAL: '정상', BOUNDARY: '걸침', VIOLATION_CANDIDATE: '이탈·막힘', ABSENCE_CANDIDATE: '비거나 부족', OVER_QUANTITY: '너무 많음',
+  WRONG_ITEM: '다른 물건', NEEDS_REVIEW: '애매함', UNVERIFIABLE: '볼 수 없음', INSPECTION_UNAVAILABLE: '점검 불가',
+};
+
 export const LEVELS: Record<string, string> = { PRIORITY: '우선 확인', NEEDS_REVIEW: '확인 필요', CAUTION: '주의' };
 export const CHANNELS: Record<string, string> = { SSE: '화면', SLACK: '메신저', SMTP: '메일' };
 export const STEP_TYPES: Record<string, string> = { REVIEW: '검토', AGREE: '합의', DELEGATED_FINAL: '전결', FINAL_APPROVE: '최종 결재', CC: '참조' };

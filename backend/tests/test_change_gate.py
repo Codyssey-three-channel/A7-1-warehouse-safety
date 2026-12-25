@@ -14,7 +14,7 @@ from app.core import config as cfg_mod
 from app.core import database as db_mod
 from app.core.config import Settings
 from app.core.security import utcnow
-from app.models import Camera, Event, Inspection, Zone
+from app.models import Camera, Event, Inspection, ObjectProfile, Zone
 from app.services import adapters
 from app.services.change_gate import compare_frames, is_usable_photo, parse_ignore_rects
 from app.services.inspection_service import ingest_frame_and_evaluate
@@ -113,6 +113,8 @@ def gate(demo_client, monkeypatch):
 
         def mode(self, value, **env):
             monkeypatch.setenv("CHANGE_GATE_MODE", value)
+            # 시드의 CAM-01은 중요 구역을 본다. 다시 쓰기 자체를 시험하려고 일반 카메라처럼 둔다
+            env = {"CHANGE_GATE_IMPORTANT_MAX_REUSE_SEC": 1800, **env}
             for k, v in env.items():
                 monkeypatch.setenv(k, str(v))
             cfg_mod.get_settings.cache_clear()
@@ -134,7 +136,8 @@ def gate(demo_client, monkeypatch):
     adapters.reset_adapters()
 
 
-def test_off_by_default(gate):
+def test_off_always_detects(gate):
+    gate.mode("off")
     gate.send(frame(seed=1), 0)
     assert gate.send(frame(seed=2), 5)["detection_source"] == "DETECTOR"
     assert gate.detector.calls == 2
@@ -192,11 +195,31 @@ def test_conditions_that_force_detection(gate):
     assert gate.send(frame(seed=2), 1)["change_gate_reason"] == "REFERENCE_AMBIGUOUS"
     gate.detector.dets = [EXIT_BOX]
     gate.send(frame(seed=3), 2)
-    assert gate.send(frame(seed=4), 3, allow_detection_reuse=False)["detection_source"] == "DETECTOR"
+    assert gate.send(frame(seed=4), 3, uploaded=True)["detection_source"] == "DETECTOR"
     gate.mode("on", DETECTOR_CONF_THRESHOLD=0.5)
     assert gate.send(frame(seed=5), 4)["change_gate_reason"] == "MODEL_CHANGED"
     # 늦게 도착한 과거 프레임을 미래의 탐지 결과로 판정하지 않는다
     assert gate.send(frame(seed=6), -1)["detection_source"] == "DETECTOR"
+
+
+def test_camera_with_important_zone_always_detects_by_default(gate):
+    """기본값은 켜짐이고, 중요 구역을 보는 카메라만 사진마다 탐지한다 (A15)."""
+    settings = Settings(_env_file=None)
+    assert (settings.change_gate_mode, settings.change_gate_important_max_reuse_sec) == ("on", 0)
+    gate.mode("on", CHANGE_GATE_IMPORTANT_MAX_REUSE_SEC=0)
+    gate.send(frame(seed=1), 0)
+    assert gate.send(frame(seed=2), 1)["change_gate_reason"] == "IMPORTANT_ZONE"
+    gate.mode("on", CHANGE_GATE_IMPORTANT_MAX_REUSE_SEC=120)
+    assert gate.send(frame(seed=3), 2)["detection_source"] == "REUSED"
+    assert gate.send(frame(seed=4), 4)["change_gate_reason"] == "REFERENCE_EXPIRED"
+    with db_mod.SessionLocal() as db:
+        for z in db.scalars(select(Zone)):
+            z.is_priority_safety = False
+        for o in db.scalars(select(ObjectProfile)):
+            o.importance = "NORMAL"
+        db.commit()
+    gate.mode("on", CHANGE_GATE_IMPORTANT_MAX_REUSE_SEC=0)
+    assert gate.send(frame(seed=5), 5)["detection_source"] == "REUSED"
 
 
 def test_simulated_detections_never_become_reference(gate):

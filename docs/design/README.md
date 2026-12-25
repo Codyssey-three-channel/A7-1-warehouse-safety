@@ -38,7 +38,7 @@
 | 문서 | 파일 | 다루는 내용 |
 |---|---|---|
 | **00. 인덱스 & 기획 요약** | [`README.md`](./README.md) | 표기 규칙, 확정 기획 요약, 전체 ID 체계, 추적성 매트릭스 |
-| **01. 기능 명세서** | [`01_functional_spec.md`](./01_functional_spec.md) | `F-01`~`F-16` 상세 입력·처리 규칙·예외·권한·결재·수용 기준, NFR |
+| **01. 기능 명세서** | [`01_functional_spec.md`](./01_functional_spec.md) | `F-01`~`F-17` 상세 입력·처리 규칙·예외·권한·결재·수용 기준, NFR |
 | **02. 화면 명세서** | [`02_screen_spec.md`](./02_screen_spec.md) | IA/사이트맵, RBAC 메뉴 매트릭스, `SCR-01`~`SCR-13` 와이어프레임·상태·API 바인딩 |
 | **03. 전체 시스템 아키텍처** | [`03_system_architecture.md`](./03_system_architecture.md) | C4 Context/Container, Edge↔중앙 경계, Compose 프로필, 장애 격리·관측성·백업 |
 | **04. 서브 아키텍처** | [`04_sub_architectures.md`](./04_sub_architectures.md) | 6개 서브시스템(Edge / CV·기하 / 이벤트·알림·SSE / 결재엔진 / 로컬 LLM / 스토리지·RBAC·감사) |
@@ -72,7 +72,7 @@
 | prefix | 의미 | 범위 |
 |---|---|---|
 | `Q` | 결정 항목 | `Q1` ~ `Q42` |
-| `F` | 기능 ID | `F-01` ~ `F-16` |
+| `F` | 기능 ID | `F-01` ~ `F-17` |
 | `SCR` | 화면 ID | `SCR-01` ~ `SCR-13` |
 | `P` | 파이프라인 ID | `P-1` ~ `P-8` |
 | `W` | 워크플로우 ID | `W-1` ~ `W-8` |
@@ -96,6 +96,7 @@
 | `F-14` RBAC·감사 로그·보존 | Q9, Q11, Q14, Q22 | SCR-01, SCR-13 | P-8 | — | UC-08, UC-10 | P0 / P1 |
 | `F-15` 공통 전자결재 | Q23~Q28 | SCR-11, SCR-12 | P-6 | W-5, W-6, W-7 | UC-10, UC-11 | P0 / P1 / P2 |
 | `F-16` 등록한 모습으로 찾기 | Q5, Q18 (통합 명세 B10) | SCR-05 | P-2, P-4 | W-5 | UC-01, UC-02 | P1 |
+| `F-17` 영상 파일로 점검 | Q36 (통합 명세 A14) | SCR-04 | P-1 | — | UC-01~06 | P1 |
 
 ---
 

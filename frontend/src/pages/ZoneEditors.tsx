@@ -6,6 +6,7 @@ import { apiFetch, getSavedUser } from '../lib/api';
 import { className, DAYS, OBJECT_CLASSES, ROLES, RULE_TYPES } from '../lib/labels';
 import Looks from '../components/Looks';
 import PointPicker, { addPoint, Point } from '../components/PointPicker';
+import SafetyLine, { FloorPhoto } from '../components/SafetyLine';
 
 export const input = 'w-full rounded border border-slate-300 px-2 py-1 mt-0.5';
 const card = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm text-xs space-y-2';
@@ -38,7 +39,19 @@ function Num({ label, value, onChange, min = 0, required = false }: { label: str
   return <label className="block">{label}<input type="number" min={min} required={required} className={input} value={value} onChange={(e) => onChange(e.target.value)} /></label>;
 }
 
-export function RuleEditor({ zoneId, rule, onDone }: { zoneId: string; rule: any; onDone: Done }) {
+/** 구역 상세에서 안전 거리를 그리는 데 필요한 것. */
+export const floorPhoto = (detail: any): FloorPhoto => ({ assetId: detail?.latest_raw_asset_id, polygon: detail?.zone?.polygon_json || [], matrix: detail?.calibration?.homography_matrix_json });
+
+/** 안전 거리를 재는 쪽. 비워 둘 자리는 바깥, 중요한 지정석은 안쪽이고 일반 지정석과 수량 규칙은 쓰지 않는다. */
+export function marginSide(ruleType: string, important: boolean): 'out' | 'in' | null {
+  if (ruleType === 'KEEP_OUT') return 'out';
+  return ruleType === 'KEEP_IN' && important ? 'in' : null;
+}
+
+export function RuleEditor({ detail, rule, onDone }: { detail: any; rule: any; onDone: Done }) {
+  const zoneId = detail.zone.id;
+  const important = detail.zone.is_priority_safety || (detail.objects || []).some((o: any) => o.is_active && o.importance === 'HIGH' && (rule.target_classes_json || []).includes(o.model_class_name));
+  const side = marginSide(rule.rule_type, important);
   const submit = useSubmit(onDone);
   const keys = ['safety_margin_cm', 'boundary_tolerance_cm', 'violation_alert_sec', 'sustained_alert_sec', 'cooldown_sec'] as const;
   const [form, setForm] = useState(() => Object.fromEntries(keys.map((k) => [k, String(rule[k])])) as Record<(typeof keys)[number], string>);
@@ -49,6 +62,8 @@ export function RuleEditor({ zoneId, rule, onDone }: { zoneId: string; rule: any
   return (
     <form onSubmit={(e) => { e.preventDefault(); submit(`/zones/${zoneId}/rules/${rule.id}`, 'PATCH', changes); }} className="space-y-1.5 border-t border-slate-100 pt-2">
       {keys.map((k) => <Num key={k} label={labels[k]} required value={form[k]} onChange={(v) => setForm({ ...form, [k]: v })} />)}
+      {side && <SafetyLine photo={floorPhoto(detail)} inward={side === 'in'} cm={form.safety_margin_cm} onCm={(v) => setForm((x) => ({ ...x, safety_margin_cm: v }))} />}
+      {rule.rule_type === 'KEEP_IN' && !side && <p className="text-slate-600">일반 지정석은 그은 선 그대로 판정하고 안전 거리를 쓰지 않습니다.</p>}
       <label className="flex items-center gap-2"><input type="checkbox" checked={other} onChange={(e) => setOther(e.target.checked)} />다른 물건이 놓였는지도 확인</label>
       <button disabled={!Object.keys(changes).length} className={primary}>변경 결재 올리기</button>
     </form>
@@ -57,10 +72,13 @@ export function RuleEditor({ zoneId, rule, onDone }: { zoneId: string; rule: any
 
 const emptyObject = { importance: 'NORMAL', expected_qty: null, max_qty: null, is_hazardous: false, safety_margin_cm: null };
 
-export function useObjectFields(before: Record<string, any> = emptyObject) {
+export function useObjectFields(before: Record<string, any> = emptyObject, detail?: any) {
   const text = (v: any) => (v === null || v === undefined ? '' : String(v));
   const [f, setF] = useState({ importance: before.importance, expected_qty: text(before.expected_qty), max_qty: text(before.max_qty), is_hazardous: before.is_hazardous, safety_margin_cm: text(before.safety_margin_cm) });
   const values = { importance: f.importance, expected_qty: optional(f.expected_qty), max_qty: optional(f.max_qty), is_hazardous: f.is_hazardous, safety_margin_cm: optional(f.safety_margin_cm) };
+  const important = f.importance === 'HIGH' || !!detail?.zone?.is_priority_safety;
+  const sides = (detail?.rules || []).map((r: any) => marginSide(r.rule_type, important));
+  const side = sides.includes('out') ? 'out' : sides.find(Boolean);
   const fields = (
     <>
       <label className="block">중요도
@@ -72,15 +90,16 @@ export function useObjectFields(before: Record<string, any> = emptyObject) {
       <Num label="최소 수량 (비우면 세지 않음)" min={1} value={f.expected_qty} onChange={(v) => setF({ ...f, expected_qty: v })} />
       <Num label="최대 수량 (비우면 제한 없음)" min={1} value={f.max_qty} onChange={(v) => setF({ ...f, max_qty: v })} />
       <Num label="안전 거리(cm) (비우면 구역 규칙의 값)" value={f.safety_margin_cm} onChange={(v) => setF({ ...f, safety_margin_cm: v })} />
+      {side && <SafetyLine photo={floorPhoto(detail)} inward={side === 'in'} cm={f.safety_margin_cm} onCm={(v) => setF((x) => ({ ...x, safety_margin_cm: v }))} />}
       <label className="flex items-center gap-2"><input type="checkbox" checked={f.is_hazardous} onChange={(e) => setF({ ...f, is_hazardous: e.target.checked })} />위험물</label>
     </>
   );
   return { values, fields };
 }
 
-export function ObjectEditor({ object, onDone }: { object: any; onDone: Done }) {
+export function ObjectEditor({ object, detail, onDone }: { object: any; detail: any; onDone: Done }) {
   const submit = useSubmit(onDone);
-  const { values, fields } = useObjectFields(object);
+  const { values, fields } = useObjectFields(object, detail);
   const changes = changed(object, values);
   return (
     <form onSubmit={(e) => { e.preventDefault(); submit(`/objects/${object.id}`, 'PATCH', changes); }} className="space-y-1.5 border-t border-slate-100 pt-2">
@@ -188,6 +207,7 @@ export function ZoneCreatePage() {
   }
 
   const cam = cams.find((c) => c.id === f.camera_id);
+  const side = marginSide(f.rule_type, f.is_priority_safety);
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold text-slate-900">구역 등록</h1>
@@ -208,6 +228,7 @@ export function ZoneCreatePage() {
             </div>
           </fieldset>
           <Num label="안전 거리(cm)" required value={f.safety_margin_cm} onChange={(v) => setF({ ...f, safety_margin_cm: v })} />
+          {side && points.length === 4 && cam && <SafetyLine photo={{ assetId: cam.photo_asset_id, polygon: points, matrix: cam.calibration.homography_matrix_json }} inward={side === 'in'} cm={f.safety_margin_cm} onCm={(v) => setF((x) => ({ ...x, safety_margin_cm: v }))} />}
           <label className="block">주 담당자<select required className={input} value={f.assignee_user_id} onChange={(e) => setF({ ...f, assignee_user_id: e.target.value })}><option value="">고르세요</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={f.is_priority_safety} onChange={(e) => setF({ ...f, is_priority_safety: e.target.checked })} />중요 구역 (소화기, 비상구, 위험물 구역)</label>
           <button disabled={points.length !== 4 || !classes.length} className={primary}>구역 등록 결재 올리기</button>

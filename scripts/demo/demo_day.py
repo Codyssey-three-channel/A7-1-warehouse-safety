@@ -136,6 +136,9 @@ def run_camera(job: tuple[str, str, str, int, dict[str, Any] | None, str]) -> di
         def save_bytes(self, key, data, *, bucket=None):
             return key, len(data), "0" * 64
 
+        def read_bytes(self, key, *, bucket=None):
+            return None  # 사진을 남기지 않으므로 기준 사진도 없다. 카메라 이동은 보지 않는다
+
     adapters.set_storage_driver(NoStorage())
     Base.metadata.create_all(database.engine)
 

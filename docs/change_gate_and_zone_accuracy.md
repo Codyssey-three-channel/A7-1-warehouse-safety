@@ -9,7 +9,7 @@
 | 넣을 수 있는가 | 가능하다. 카메라가 고정이고 같은 화면을 30초~5분마다 반복해서 본다. |
 | cheol 방식 그대로 되는가 | 안 된다. cheol은 구역 안만 정상 기준 사진과 비교한다. 이 저장소의 `KEEP_IN`은 구역 밖 물체를, `KEEP_OUT`은 구역 밖 50cm 마진까지 위반으로 보므로 구역 안만 보면 놓친다. |
 | 비용이 주는가 | 탐지기가 비쌀수록 크다. YOLOv8n은 원래 가벼워 절대 절감량이 작다(3절). |
-| 위험은 | 바닥과 색이 거의 같은 물체를 "변화 없음"으로 볼 수 있다(3절). 그래서 기본값은 `off`이고 `shadow`로 먼저 확인한다. |
+| 위험은 | 바닥과 색이 거의 같은 물체를 "변화 없음"으로 볼 수 있다(3절). 그래서 **중요 구역을 보는 카메라에서는 다시 쓰지 않는다.** |
 
 ## 2. 동작
 
@@ -27,17 +27,18 @@
 
 | 설정 | 기본 | 뜻 |
 |---|---|---|
-| `CHANGE_GATE_MODE` | `off` | `shadow`는 탐지도 하면서 재사용했을 때와 같은지 기록한다. `on`은 추론을 생략한다. |
+| `CHANGE_GATE_MODE` | `on` | `off`는 늘 탐지한다. `shadow`는 탐지도 하면서 재사용했을 때와 같은지 기록한다. `on`은 추론을 생략한다. |
 | `CHANGE_GATE_MAX_REUSE_SEC` | `1800` | 게이트가 변화를 놓쳤을 때 늦어질 수 있는 최대 시간이기도 하다. |
+| `CHANGE_GATE_IMPORTANT_MAX_REUSE_SEC` | `0` | 중요 구역이나 중요한 물건을 보는 카메라의 최대 시간. `0`이면 사진마다 탐지한다. |
 | `CHANGE_GATE_IGNORE_RECTS` | 빈 값 | `x1,y1,x2,y2;...` (0~1 비율) |
 
 **연속 관측과 함께 쓸 때:** 다음 관측에서 새 알림이 나갈 수 있으면 게이트가 "변화 없음"이어도 실제로 탐지한다(`PENDING_ALERT`). 다시 쓴 결과만으로는 알림을 내지 않는다. 한 번의 오탐이 N회로 늘어나는 것을 막는다.
 
 점검마다 `inspections.detection_source`(`DETECTOR`/`REUSED`/`SHADOW_MATCH`/`SHADOW_MISMATCH`), 비교한 점검 ID, 변화 점수를 남긴다(Alembic `0005_change_gate`). 합계는 `GET /api/v1/inspections/detection-reuse?days=7`에서 본다.
 
-**지금은 끈 채로 쓴다(2026-12-24, [이슈 43](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/43)).** 카메라 몇 대를 30초마다 점검하는 규모에서는 줄어드는 비용이 거의 없고(3절), 바닥과 색이 비슷한 물건을 놓칠 위험만 남는다. 카메라가 많아지거나 더 큰 모델이나 외부 비전 API를 쓰게 되면 아래 순서로 다시 정한다.
+**2026-12-25부터 켠 채로 쓴다([이슈 92](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/92)).** 그 전에는 꺼 두고 `shadow`로 1주일 재기로 했지만([이슈 43](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/43)) 하지 못했다. 대신 정답이 있는 영상으로 재서 놓친 변화가 없는 것을 확인했고(3절), 중요 구역에서는 쓰지 않는다. 카메라 몇 대에서는 줄어드는 비용이 작다. 카메라가 많거나 큰 모델, 외부 비전 API를 쓸 때 이득이 커진다.
 
-**켜려면:** `shadow`로 1주 이상 운영 → `reusable_rate`와 `shadow_mismatch_rate` 확인 → 불일치 사진 검토 → `on`. 불일치에는 게이트의 놓침뿐 아니라 탐지기 자체의 흔들림도 섞인다.
+**실제 카메라를 연결하면:** 하루 이상 `shadow`로 두고 `reusable_rate`와 `shadow_mismatch_rate`를 본다. 불일치에는 게이트의 놓침뿐 아니라 탐지기 자체의 흔들림도 섞이므로 사진을 함께 본다.
 
 ## 3. 게이트 측정
 
@@ -70,6 +71,15 @@
 80%를 생략하면 추론 관련 CPU 시간이 약 67% 준다(1스레드: 76ms → 10 + 0.2 x 76 ≈ 25ms). 다만 카메라 1대를 30초마다 점검해도 YOLOv8n 추론은 하루 4분 정도라 **카메라 몇 대 규모에서는 체감 이득이 거의 없다.** 카메라가 많거나, 더 큰 모델·외부 비전 API를 쓸 때 의미가 커진다.
 
 함께 고친 것: 탐지기 모델을 프레임마다 새로 로드하던 것을 가중치 파일이 바뀔 때만 로드하도록 바꿨다. 게이트를 꺼도 적용된다.
+
+**매초 정답이 있는 3D 평가 영상 16편** (2026-12-25, `videos`). 1초마다 한 장씩 2,080장을 보고, 건너뛴 사진의 정답이 비교 기준의 정답과 다르면(물건이나 사람이 나타남, 사라짐, 절반 넘게 옮겨 감) 놓친 것으로 셌다.
+
+| 조건 | 건너뜀 | 바뀐 순간 | 놓친 변화 |
+|---|---|---|---|
+| 그대로 | 1,452/2,080 (70%) | 245 | 0 |
+| 센서 잡음과 천천히 바뀌는 밝기를 더함 | 1,481/2,080 (71%) | 245 | 0 |
+
+두 조건은 같은 영상이라 따로 센 표본이 아니다. 245번에 0번이면 95% 상한은 약 1.5%다. 영상에는 바닥과 밝기가 비슷한 물건이 없으므로 위 표의 한계는 그대로 남는다.
 
 ## 4. 구역 판정 정확도
 
@@ -134,6 +144,7 @@ python scripts/bench/eval_zone_judgment.py judge --scenes 1000 --priority
 python scripts/bench/eval_zone_judgment.py judge --scenes 1000 --box-jitter 0.05 --miss-rate 0.05
 python scripts/bench/eval_zone_judgment.py gate --sequences 9 --frames 40 --start 3000
 python scripts/bench/eval_zone_judgment.py sensitivity --pairs 100 --start 7000
+python scripts/bench/eval_zone_judgment.py videos docs/assets/eval_videos          # --noise를 붙이면 잡음과 밝기 변화를 더한다
 ```
 
 실제 가중치와 Q40 촬영본이 생기면 같은 채점으로 탐지기까지 포함해 잰다. 모의 탐지기로는 실행되지 않는다.

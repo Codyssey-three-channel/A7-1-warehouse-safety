@@ -48,15 +48,17 @@
 | 여러 번 이어서 보여야 확정한다 | `judgment.py`의 `next_consecutive_count`, `is_confirmed` | `services/alert_confirm.py` | 횟수가 구역마다 다르다(최소 2). 걸침과 이탈을 따로 센다 |
 | 외부 LLM API를 쓴다 | `text_to_sql.py`의 `llm_settings`, `llm_generate` | `services/adapters.py`의 `_call_api` | LLM이 SQL을 쓰지 않고 정해진 조회 계획만 만든다. 이름은 별칭으로 보낸다 |
 | 일간 보고서 | `routers/dashboard.py`의 `report` | `api/reports_admin.py` | 최근 24시간이 아니라 한국 시간의 하루로 센다 |
+| 올린 영상에서 간격마다 사진을 뽑아 점검한다 | `routers/inspections.py`의 `inspect_video` | `services/video_check.py` | 길이와 크기 제한, 찍은 시각, 옛 영상은 기록만 하기를 더했다. 알림까지의 시간은 간격에 맞춰 센다 |
 | YOLO26s를 후보로 쓴다 | `detector_yolo.py` | `services/adapters.py` | ONNX 대신 우리가 학습한 `.pt` 모델을 쓴다 |
 
 ## 4. cheol에서 참고한 것
 
 | 생각과 규칙 | cheol의 위치 | 우리 위치 | 다르게 한 것 |
 |---|---|---|---|
-| 사진이 달라졌을 때만 자세히 본다 | `zonecheck/judge/aligned.py` | `backend/app/services/change_gate.py` | 정상 기준 사진이 아니라 **마지막으로 탐지한 사진**과, 구역 안이 아니라 **화면 전체**를 비교한다. 기본은 꺼짐 ([이유와 측정값](change_gate_and_zone_accuracy.md)) |
+| 사진이 달라졌을 때만 자세히 본다 | `zonecheck/judge/aligned.py` | `backend/app/services/change_gate.py` | 정상 기준 사진이 아니라 **마지막으로 탐지한 사진**과, 구역 안이 아니라 **화면 전체**를 비교한다. 중요 구역에서는 쓰지 않는다 ([이유와 측정값](change_gate_and_zone_accuracy.md)) |
 | 판정 방식을 바꿔 끼우는 틀 | `zonecheck/judge/base.py`의 `Inspector` | `services/zone_inspector.py` | 물건 목록과 바닥 위치를 함께 돌려준다 |
 | 특징점 짝을 RANSAC으로 거르기 | `judge/aligned.py`의 `_align` | `services/registered_look.py` | 흔들린 사진 전체를 맞추는 대신 **등록한 물건 하나**를 찾는다. ORB 대신 SIFT를 쓴다 |
+| 특징점으로 기준 사진과 얼마나 어긋났는지 보기 | `judge/aligned.py`의 `_align` | `services/camera_moved.py` | 사진을 맞추는 데 쓰지 않고, 카메라가 움직인 것을 관리자에게 알리는 데 쓴다 |
 | 빈 바닥 기준 사진과 비교 | `judge/aligned.py`, `judge/floor.py` | `services/zone_inspector.py`의 `ReferenceInspector` | 탐지 모델에 **더해서** 쓴다. 기준 사진은 결재로 바꾼다 |
 | 다른 물건, 수량 다름 | `judge/detect.py` | `services/geometry.py`, `zone_inspector.py` | 물건마다 따로 센다 |
 | 다시 알림 | `zonecheck/core/events.py`의 `EventTracker` | `services/reminders.py` | "우선 확인"은 상급자에게도 알린다 |
