@@ -33,7 +33,7 @@
 - 여럿이 쓰는 브랜치에는 강제 푸시(`--force`)를 하지 않는다.
 - AI 도구가 만드는 브랜치는 `claude/...`, `codex/...`처럼 도구 이름으로 시작한다. **[기존]**
 
-> **지금 상태 (2026-12-24):** `main`과 작업 브랜치만 쓴다. 작업 브랜치에서 `main`으로 PR을 올린다. `main`, `release`, `development`에는 두 명의 승인과 CI 3개가 필요하도록 [규칙](../.github/rulesets/two-reviews.json)을 켜 두었다. **`release`와 `development`는 현장에 처음 설치할 때 만든다.** 세 명이 일하는 지금 만들면 PR마다 두 명의 승인을 세 번 받아야 한다. 2026-12-24에 정했다([이슈 52](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/52)).
+> **지금 상태 (2026-12-24):** `main`과 작업 브랜치만 쓴다. 작업 브랜치에서 `main`으로 PR을 올린다. `main`, `release`, `development`에는 한 명의 승인과 CI 3개가 필요하도록 [규칙](../.github/rulesets/one-review.json)을 켜 두었다. **`release`와 `development`는 현장에 처음 설치할 때 만든다.** 세 명이 일하는 지금 만들면 PR마다 승인을 세 번 받아야 한다. 2026-12-24에 정했다([이슈 52](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/52)).
 
 ## 3. 커밋
 
@@ -66,9 +66,9 @@ ref: A4
 1. 작업 브랜치에서 `development`로 올린다. 관련 이슈가 있으면 `Closes #번호`를 적는다. **[기존]**
 2. 설명에 **무엇을, 왜, 어떻게 확인했는지, 확인하지 못한 것**을 적는다. 화면이 바뀌면 사진을 넣는다. **[제안]**
 3. 자동 검사(CI) 3개가 모두 통과해야 한다: `backend-and-migrations`, `frontend`, `secret-scan`. **[기존]**
-4. **올린 사람을 뺀 두 명이 모두 승인해야 병합한다. 병합도 승인한 두 명 가운데 한 명이 한다.** 자기 PR은 자기가 병합하지 않는다. 승인 뒤에 커밋을 더 올리면 다시 승인받는다. (2026-12-24에 정함)
-   - PR을 올릴 때 다른 두 명을 담당자와 검토자로 지정한다: `0802222`, `feelosophysics`, `giyeop-cody` 가운데 본인을 뺀 둘
-   - 규칙은 [`two-reviews.json`](../.github/rulesets/two-reviews.json)이다. 저장소의 `Settings → Rules → Rulesets → New ruleset → Import a ruleset`에서 이 파일을 고르면 켜진다. 승인이 두 개가 안 되면 관리자도 병합할 수 없다
+4. **올린 사람이 아닌 한 명이 승인해야 병합한다. 병합도 승인한 사람이 한다.** 자기 PR은 자기가 병합하지 않는다. 승인 뒤에 커밋을 더 올리면 다시 승인받는다. (2026-12-25에 두 명에서 한 명으로 바꿈)
+   - PR을 올릴 때 다른 한 명을 검토자로 지정한다: `0802222`와 `giyeop-cody`가 서로의 PR을 본다
+   - 규칙은 [`one-review.json`](../.github/rulesets/one-review.json)이다. 저장소의 `Settings → Rules → Rulesets → New ruleset → Import a ruleset`에서 이 파일을 고르면 켜진다. 승인이 없으면 관리자도 병합할 수 없다
    - GitHub에는 승인이 다 모인 뒤 올린 사람이 병합 버튼을 누르는 것만 막는 설정이 없다. 이 부분은 서로 지킨다
 5. 명세가 바뀌는 PR은 회의에서 정한 뒤에 병합한다. **[제안]**
 
@@ -179,7 +179,7 @@ cd frontend && npx tsc --noEmit && npm test && npm run build
 | # | 질문 | 임시안 |
 |---|---|---|
 | 1 | `development`, `release` 브랜치를 만들까 | **정함(2026-12-24):** 현장에 처음 설치할 때 만든다. 그때까지는 `main`과 작업 브랜치만 쓴다 ([2절](#2-브랜치)) |
-| 2 | ~~검토 승인을 1명으로 할까~~ | **정함(2026-12-24):** 올린 사람을 뺀 두 명 |
+| 2 | ~~검토 승인을 1명으로 할까~~ | **정함(2026-12-25):** 올린 사람이 아닌 한 명. 2026-12-24에는 두 명이었다 |
 | 3 | 커밋 설명을 한국어로 통일할까 | 한국어 |
 | 4 | GitHub에서 브랜치 보호를 켤까 | **정함(2026-12-24):** 켠다. [4절](#4-pr과-검토)의 규칙 파일을 쓴다 |
 | 5 | 영역별 담당을 cho, cheol 작성자가 맡을 수 있나 | [역할 2절](roles.md#2-영역별-담당)대로 |

@@ -84,12 +84,12 @@ on:
 
 ### GitHub 브랜치 보호 (2026-12-24에 켬)
 
-규칙 파일은 [`two-reviews.json`](../.github/rulesets/two-reviews.json)이고 `Settings → Rules → Rulesets`에 켜져 있다. `release`와 `development`를 만들면 따로 설정하지 않아도 적용된다.
+규칙 파일은 [`one-review.json`](../.github/rulesets/one-review.json)이고 `Settings → Rules → Rulesets`에 켜져 있다. `release`와 `development`를 만들면 따로 설정하지 않아도 적용된다.
 
 - 대상: `main`, `release`, `development`
 - 필수 체크: `backend-and-migrations`, `frontend`, `secret-scan`
 - Force push 금지, Branch deletion 금지
-- `main`, `release`: PR 없이 직접 push 금지 (올린 사람을 뺀 두 명의 승인이 필요하다. [컨벤션 4절](conventions.md#4-pr과-검토))
+- `main`, `release`: PR 없이 직접 push 금지 (올린 사람이 아닌 한 명의 승인이 필요하다. [컨벤션 4절](conventions.md#4-pr과-검토))
 
 ### 기존 커밋 히스토리 분류 요약 (참고용 · 재작성 없이 매핑)
 
