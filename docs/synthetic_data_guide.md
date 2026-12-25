@@ -25,7 +25,7 @@
 | 말통 | 드럼통, 플라스틱 상자, 양동이 |
 | 소화기 | 빨간 통, 빨간 배관, 소화전함 |
 | 나무상자 | **나무 팔레트**, 나무 판자 |
-| 대차 | 선반, 사다리, 바퀴 달린 의자 |
+| 대차 | 나무 팔레트, 선반, 사다리, 바퀴 달린 의자 |
 
 ## 2. 얼마나 만드나
 
@@ -114,6 +114,71 @@
 - 합성을 **넣지 않은 것, 15%, 30%**를 견준다([학습 계획](fine_tuning_and_continual_learning_plan.md)). 직접 찍은 사진에서 나아질 때만 쓴다.
 - **합성 평가용 점수로 모델을 고르지 않는다.** 어느 물건과 각도에 약한지 찾는 데만 쓴다. 모델은 직접 찍은 `test`로 정한다. 합성 사진은 `test`에 넣지 않는다.
 
-## 10. 도구
+## 10. 만드는 도구
 
-[3D 영상을 만든 프로그램](eval_videos_3d.md)은 방 하나와 카메라 세 대가 고정이고 영상만 만든다. 위 기준으로 여러 장소와 배치를 뽑고 라벨을 쓰는 기능은 **아직 없다.** 지금 받아 둔 3D 모양도 말통 1개, 소화기 1개, 나무상자 2개, 손수레 1개뿐이라, 이용 조건이 맞는 모양을 더 찾거나 만들어야 한다.
+[`scripts/dataset/synth/`](../scripts/dataset/synth/)가 위 기준대로 장소, 카메라, 배치를 정하고 사진과 라벨을 함께 만든다. 네 물건의 3D 모양(학습용 4개, 평가용 2개씩)과 장소 9곳이 들어 있다. 모양은 Poly Haven(CC0)과 직접 그린 도형이다.
+
+```bash
+python3.13 -m venv .venv-render && .venv-render/bin/pip install bpy==5.3.1 opencv-python-headless
+```
+
+```bash
+.venv-render/bin/python scripts/demo/render3d/fetch_assets.py data/raw/render_assets --synth
+```
+
+시험분 20장이다. 맡은 물건과 만든 사람을 바꿔 넣는다.
+
+```bash
+.venv-render/bin/python scripts/dataset/synth/render.py --assets data/raw/render_assets --out data/synthetic/cart_train --labels hand_cart --split train --maker cho --places t1 --layouts 0-4
+```
+
+전부 만들 때는 `--places`와 `--layouts`를 뺀다. 이미 만든 배치는 건너뛰므로 끊겨도 이어서 할 수 있다. 다 만들면 기준을 지켰는지 센다.
+
+```bash
+python scripts/dataset/synth/plan.py check data/synthetic/cart_train
+```
+
+| 이슈 | 학습용 (`--split train`) | 평가용 (`--split synthetic_eval`) |
+|---|---|---|
+| [81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81) | `--labels jerrycan fire_extinguisher` | `--labels wood_crate` |
+| [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82) | `--labels wood_crate` | `--labels hand_cart` |
+| [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83) | `--labels hand_cart` | `--labels jerrycan fire_extinguisher` |
+
+- 그래픽카드 없이 CPU 4개로 한 장에 약 @@SEC@@초 걸렸다. 360장이면 @@HOUR@@시간쯤이다. `--samples 16`으로 줄이면 빨라지고 사진이 조금 거칠어진다.
+- 둘레가 비어 있고 물건이 새것처럼 깨끗해 실제 창고보다 단순하다. 그래서 직접 찍은 사진에서 나아지는지 꼭 잰다.
+
+## 11. 받아서 쓰는 합성 자료: SORDI.ai
+
+[Industrial Scene 04](https://www.kaggle.com/datasets/sordi-ai/industrial-scene-04-dataset)를 학습에 함께 쓴다(2026-12-25, giyeop 작성자가 정함).
+
+| 항목 | 내용 |
+|---|---|
+| 양 | 사진 48,501장(8,742 + 39,759), 720p, 약 9.6GB |
+| 이용 조건 | MIT (Kaggle 페이지의 표시) |
+| 우리가 쓰는 물건 | `fire_extinguisher` → 소화기, `jack`과 `trolley` → 대차 |
+| 없는 물건 | 말통, 나무상자. **이 자료로 대신하지 못한다** |
+
+1. Kaggle에 로그인해 받고 압축을 푼다. `data/raw/`는 Git에 올라가지 않는다.
+2. 물건 이름과 견본을 본다. `jack`이 자키가 맞는지, `dolly`를 대차로 볼지 여기서 정한다.
+
+   ```bash
+   python scripts/dataset/sordi_to_yolo.py inspect data/raw/sordi04 --sheet runs/sordi04.jpg
+   ```
+
+3. 600장을 골라 바꾼다.
+
+   ```bash
+   python scripts/dataset/sordi_to_yolo.py convert data/raw/sordi04 --output data/synthetic/sordi04 --limit 600
+   ```
+
+4. 학습 목록에 넣는다. 우리가 만든 것과 합쳐 30%를 넘으면 멈춘다.
+
+   ```bash
+   python scripts/dataset/add_open_photos.py --base <장소를 나눈 폴더> --synthetic data/synthetic/sordi04 data/synthetic/cart_train --output <새 폴더>
+   ```
+
+**조심할 것**
+
+- `dolly`가 나온 사진은 정할 때까지 뺀다. 라벨 없이 넣으면 대차를 배경으로 배운다. 정하면 `sordi_to_yolo.py`의 `MAP`으로 옮긴다.
+- 가려져 거의 안 보이는 소화기에도 라벨이 있다. 짧은 변이 12픽셀보다 작은 네모가 있는 사진은 뺀다.
+- 실제 파일로는 아직 돌려 보지 못했다. 페이지에 적힌 라벨 형식대로 만들고 흉내 낸 자료로 시험했다.

@@ -2,6 +2,7 @@
 """3D 평가 영상에 쓰는 자료를 내려받는다 (약 500MB). 이미 받은 파일은 건너뛴다.
 
   python scripts/demo/render3d/fetch_assets.py <자료 폴더>
+  python scripts/demo/render3d/fetch_assets.py <자료 폴더> --synth   # 합성 사진용. 작업자는 받지 않는다
 
 - Poly Haven (CC0): 물건과 벽·바닥 질감. https://polyhaven.com/license
 - Microsoft Rocketbox (MIT): 작업자와 동작. https://github.com/microsoft/Microsoft-Rocketbox
@@ -22,6 +23,12 @@ MODELS = (
     "power_box_01 plastic_crate_01 barrel_03 ladder_sectioned_01 industrial_pastic_container tool_cart"
 ).split()
 TEXTURES = "concrete_floor_worn_001 painted_plaster_wall corrugated_iron_02".split()
+# 합성 사진(scripts/dataset/synth)에만 더 쓰는 것
+SYNTH_MODELS = "metal_jerrycan hand_truck industrial_storage_cart".split()
+SYNTH_TEXTURES = (
+    "concrete_floor_02 concrete_floor_painted painted_concrete garage_floor hangar_concrete_floor smooth_concrete_floor "
+    "concrete_block_wall worn_plaster_wall white_plaster_02"
+).split()
 ROCKETBOX = "https://github.com/microsoft/Microsoft-Rocketbox.git"
 ROCKETBOX_COMMIT = "0943055db6ec570bcef9f2c8b41c9e5467c808f9"
 AVATARS = ("Construction_Male_01", "Construction_Male_03", "Delivery_Male_01")
@@ -71,16 +78,18 @@ def rocketbox(folder: Path) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
+    synth = sys.argv[2:] == ["--synth"]
+    if len(sys.argv) != 2 and not synth:
         print(__doc__)
         return 2
     root = Path(sys.argv[1])
     (root / "ph").mkdir(parents=True, exist_ok=True)
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        jobs = [pool.submit(model, root / "ph", m) for m in MODELS] + [pool.submit(texture, root / "ph", t) for t in TEXTURES]
+        jobs = [pool.submit(model, root / "ph", m) for m in MODELS + SYNTH_MODELS * synth] + [pool.submit(texture, root / "ph", t) for t in TEXTURES + SYNTH_TEXTURES * synth]
         for j in jobs:
             j.result()
-    rocketbox(root / "rb")
+    if not synth:
+        rocketbox(root / "rb")
     print(f"자료를 {root}에 받았습니다.")
     return 0
 
