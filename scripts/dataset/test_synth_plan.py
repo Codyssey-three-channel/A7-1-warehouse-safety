@@ -120,7 +120,7 @@ class JudgeTest(unittest.TestCase):
         line = self.truth([("jerrycan", square(edge, 0))], [0])
         self.assertIn(("KEEP_IN", "jerrycan", "BOUNDARY"), line)
         self.assertFalse([t for t in line if t[:2] == ("ABSENCE_WATCH", "jerrycan")])  # 걸친 것은 있는지 묻지 않는다
-        self.assertIn(("KEEP_IN", "jerrycan", "OVER_QUANTITY"), self.truth([("jerrycan", square(-40, 0)), ("jerrycan", square(40, 0))], [0, 1]))
+        self.assertIn(("ABSENCE_WATCH", "jerrycan", "OVER_QUANTITY"), self.truth([("jerrycan", square(-40, 0)), ("jerrycan", square(40, 0))], [0, 1]))
 
     def test_hidden_item_is_not_asked(self) -> None:
         hidden = self.truth([("jerrycan", square(0, 0))], [])

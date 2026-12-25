@@ -56,10 +56,11 @@ class Q40ManifestTests(unittest.TestCase):
 
         adapters.set_detector_adapter(Empty())
         try:
-            _, pairs = ev.run_photos(self.root / "q40.jsonl")
+            _, seen, cannot_find = ev.look_at_photos(self.root / "q40.jsonl")
+            pairs = [r[:3] for r in ev.judge_photos(seen, cannot_find)]
             self.assertEqual(pairs, [("KEEP_OUT", "VIOLATION_CANDIDATE", "NORMAL")] * 2)
             Empty.class_names = ["person"]
-            self.assertEqual({v for _, _, v in ev.run_photos(self.root / "q40.jsonl")[1]}, {"UNVERIFIABLE"})
+            self.assertEqual({r[2] for r in ev.judge_photos(*ev.look_at_photos(self.root / "q40.jsonl")[1:])}, {"UNVERIFIABLE"})
         finally:
             adapters.reset_adapters()
 

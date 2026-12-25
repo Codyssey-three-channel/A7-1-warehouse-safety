@@ -89,12 +89,26 @@ class EvalTests(unittest.TestCase):
                 (Path(d) / "dark.jpg").write_bytes(zs.render(scene, noise_seed=1, gain=0.02))
                 m = Path(d) / "m.jsonl"
                 m.write_text("\n".join(json.dumps({"image": n, "zones": [zone]}) for n in ("a.jpg", "dark.jpg")), encoding="utf-8")
-                model, pairs = ev.run_photos(m)
+                model, seen, cannot_find = ev.look_at_photos(m)
+                pairs = [r[:3] for r in ev.judge_photos(seen, cannot_find)]
         finally:
             adapters.reset_adapters()
         self.assertTrue(model.startswith("fake 1"))
         self.assertEqual([v for _, _, v in pairs], ["VIOLATION_CANDIDATE", "UNVERIFIABLE"])
         self.assertEqual(ev.summarize(pairs)["KEEP_OUT"]["missed"], 1)
+
+    def test_true_boxes_and_tolerance(self):
+        """왼쪽으로 5cm쯤 나간 물건은 폭이 10cm면 정상, 0cm면 걸침이다. 정답 네모는 탐지기 없이 읽는다."""
+        zone = {
+            "rule_type": "KEEP_IN", "polygon": [[100, 100], [300, 100], [300, 300], [100, 300]], "target_classes": ["jerrycan"],
+            "safety_margin_cm": 0, "boundary_tolerance_cm": 10, "expected_verdict": "BOUNDARY",
+        }
+        with tempfile.TemporaryDirectory() as d:
+            m, b = Path(d) / "m.jsonl", Path(d) / "boxes.jsonl"
+            m.write_text(json.dumps({"image": "images/a.jpg", "homography": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "zones": [zone]}), encoding="utf-8")
+            b.write_text(json.dumps({"image": "a.jpg", "label": "jerrycan", "x_px": 95, "y_px": 150, "w_px": 60, "h_px": 60}), encoding="utf-8")
+            seen = ev.true_boxes(m, b)
+        self.assertEqual([ev.judge_photos(seen, tolerance_cm=cm)[0] for cm in (None, 0)], [("KEEP_IN", "BOUNDARY", v, "jerrycan") for v in ("NORMAL", "BOUNDARY")])
 
     def test_photos_refuses_mock_detector(self):
         from app.core.config import get_settings
@@ -107,7 +121,7 @@ class EvalTests(unittest.TestCase):
                 m = Path(d) / "m.jsonl"
                 m.write_text(json.dumps({"image": "a.jpg", "zones": []}), encoding="utf-8")
                 with self.assertRaises(SystemExit):
-                    ev.run_photos(m)
+                    ev.look_at_photos(m)
         finally:
             os.environ.pop("DETECTOR_BACKEND")
             if old is not None:
