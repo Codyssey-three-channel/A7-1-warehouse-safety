@@ -24,7 +24,7 @@ NAMES = ["person", "cardboard_box", "wood_crate", "fire_extinguisher", "jerrycan
 # 자키는 사진에서 대차로 라벨을 단다 (docs/synthetic_data_guide.md)
 MAP = {"fire_extinguisher": "fire_extinguisher", "jack": "hand_cart", "trolley": "hand_cart"}
 # 우리 물건으로 볼지 눈으로 정하지 못했다. 라벨 없이 넣으면 배경으로 배우므로 이 물건이 나온 사진은 뺀다
-UNSURE = {"dolly", "person", "human", "worker", "cardboard_box", "box", "carton", "wood_crate", "wooden_crate", "crate", "jerrycan", "canister", "hand_cart", "handcart", "cart", "pallet_truck", "hand_truck"}
+UNSURE = {"dolly", "electrical_jack", "stillage", "person", "human", "worker", "cardboard_box", "box", "carton", "wood_crate", "wooden_crate", "crate", "jerrycan", "canister", "hand_cart", "handcart", "cart", "pallet_truck", "hand_truck"}
 WIDTH, HEIGHT = 1280, 720
 IMAGES = {".jpg", ".jpeg", ".png"}
 
@@ -46,7 +46,10 @@ def pairs(root: Path) -> list[tuple[Path, Path]]:
     for p in root.rglob("*.json"):
         parts = p.relative_to(root).with_suffix("").parts
         if "labels" in parts:
-            labels[tuple("*" if x == "labels" else x for x in parts)] = p
+            i = parts.index("labels")
+            rest = parts[i + 1:]
+            # 실제 자료는 labels/json/0.json이고 사진은 images/0.jpg다
+            labels[(*parts[:i], "*", *(rest[1:] if len(rest) > 1 and rest[0] == "json" else rest))] = p
     out = []
     for p in root.rglob("*"):
         if p.suffix.lower() not in IMAGES:
@@ -60,8 +63,20 @@ def pairs(root: Path) -> list[tuple[Path, Path]]:
     return sorted(out)
 
 
-def yolo_lines(boxes: list[dict], width: int, height: int, least: float) -> list[str]:
-    """화면 밖은 자르고, 짧은 변이 least픽셀보다 작은 네모가 있으면 ValueError를 낸다."""
+def hidden(box: dict, boxes: list[dict], most: float = 0.6) -> bool:
+    """더 앞에 선 물건(아랫변이 더 낮은 네모) 하나가 60% 넘게 덮으면 거의 안 보이는 것으로 친다. 어림이라 견본을 눈으로 본다."""
+    area = max(1.0, (box["Right"] - box["Left"]) * (box["Bottom"] - box["Top"]))
+    for o in boxes:
+        if o is box or o["Bottom"] <= box["Bottom"] + 3:
+            continue
+        w, h = min(box["Right"], o["Right"]) - max(box["Left"], o["Left"]), min(box["Bottom"], o["Bottom"]) - max(box["Top"], o["Top"])
+        if w > 0 and h > 0 and w * h / area > most:
+            return True
+    return False
+
+
+def yolo_lines(boxes: list[dict], width: int, height: int, least: float, most: float = 1.0) -> list[str]:
+    """화면 밖은 자르고, 짧은 변이 least픽셀보다 작거나 화면의 most보다 넓은 네모가 있으면 ValueError를 낸다."""
     lines = []
     for b in boxes:
         if b["name"] not in MAP:
@@ -69,7 +84,9 @@ def yolo_lines(boxes: list[dict], width: int, height: int, least: float) -> list
         x0, x1 = (min(max(b[k], 0), width) for k in ("Left", "Right"))
         y0, y1 = (min(max(b[k], 0), height) for k in ("Top", "Bottom"))
         if min(x1 - x0, y1 - y0) < least:
-            raise ValueError("너무 작은 네모")
+            raise ValueError("네모가 너무 작음")
+        if (x1 - x0) * (y1 - y0) > most * width * height:
+            raise ValueError("네모가 너무 큼")
         lines.append(f"{NAMES.index(MAP[b['name']])} {(x0 + x1) / 2 / width:.6f} {(y0 + y1) / 2 / height:.6f} {(x1 - x0) / width:.6f} {(y1 - y0) / height:.6f}")
     return lines
 
@@ -106,10 +123,10 @@ def inspect(root: Path, sheet: Path | None) -> None:
         print(f"견본: {sheet}")
 
 
-def convert(root: Path, output: Path, limit: int, seed: int, least: float) -> int:
+def convert(root: Path, output: Path, limit: int, seed: int, least: float, drop: frozenset[str] = frozenset(), most: float = 0.5) -> int:
     """물건마다 고르게, 이어 찍힌 사진이 몰리지 않게 고른다."""
     root = root.resolve(strict=True)
-    ready, skipped = defaultdict(list), Counter()
+    ready, skipped, seen = defaultdict(list), Counter(), set()
     for image, label in pairs(root):
         boxes = read_boxes(label)
         names = {b["name"] for b in boxes}
@@ -120,18 +137,27 @@ def convert(root: Path, output: Path, limit: int, seed: int, least: float) -> in
             skipped["쓸 물건이 없음"] += 1
             continue
         try:
-            lines = yolo_lines(boxes, WIDTH, HEIGHT, least)
-        except ValueError:
-            skipped["네모가 너무 작음"] += 1
+            lines = yolo_lines(boxes, WIDTH, HEIGHT, least, most)
+        except ValueError as exc:
+            skipped[str(exc)] += 1
             continue
+        if any(b["name"] in MAP and hidden(b, boxes) for b in boxes):
+            skipped["물건이 거의 가려짐"] += 1
+            continue
+        # 같은 장면이 이어서 두 번 찍혀 있다. 네모 자리가 모두 같으면 한 장만 쓴다
+        same = tuple(lines)
+        if same in seen:
+            skipped["같은 장면"] += 1
+            continue
+        seen.add(same)
         ready["+".join(sorted(names & set(MAP)))].append((image, lines))
     rng, chosen = random.Random(seed), []
     groups = sorted(ready.items(), key=lambda g: len(g[1]))
     for i, (_, items) in enumerate(groups):
         share = (limit - len(chosen)) // (len(groups) - i)
         n = min(share, len(items))
-        step = len(items) / n if n else 1  # 이름 순서를 같은 간격으로 나눠 칸마다 하나씩
-        chosen += [items[min(len(items) - 1, int((k + rng.random()) * step))] for k in range(n)]
+        # 이름 순서를 겹치지 않는 칸으로 나눠 칸마다 하나씩. 칸이 겹치면 같은 사진을 두 번 고른다
+        chosen += [items[rng.randrange(k * len(items) // n, (k + 1) * len(items) // n)] for k in range(n)]
     if not chosen:
         raise ValueError("쓸 사진이 없습니다. inspect로 물건 이름을 확인하세요.")
     images, labels = output / "train" / "images", output / "train" / "labels"
@@ -139,6 +165,8 @@ def convert(root: Path, output: Path, limit: int, seed: int, least: float) -> in
     labels.mkdir(parents=True)
     rows, count = [], Counter()
     for image, lines in chosen:
+        if image.relative_to(root).as_posix() in drop:
+            continue
         source = image.relative_to(root).as_posix()
         name = f"sordi04_{hashlib.sha256(source.encode()).hexdigest()[:16]}"
         target = images / f"{name}{image.suffix.lower()}"
@@ -148,7 +176,7 @@ def convert(root: Path, output: Path, limit: int, seed: int, least: float) -> in
         rows.append({"split": "train", "file": target.name, "sha256": hashlib.sha256(target.read_bytes()).hexdigest(), "source": "SORDI.ai Industrial Scene 04", "page": "https://www.kaggle.com/datasets/sordi-ai/industrial-scene-04-dataset", "original": source, "licence": "MIT", "is_synthetic": True})
     (output / "photos.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     (output / "data.yaml").write_text(f"path: .\ntrain: train/images\nnames: [{', '.join(NAMES)}]\n", encoding="utf-8")
-    print(f"사진 {len(rows):,}장, 네모 {dict(count)}. 뺀 사진 {dict(skipped)}")
+    print(f"사진 {len(rows):,}장, 네모 {dict(count)}. 뺀 사진 {dict(skipped)}. 쓸 수 있는 사진 { {k: len(v) for k, v in ready.items()} }")
     return 0
 
 
@@ -162,12 +190,14 @@ def main(argv: list[str] | None = None) -> int:
     make.add_argument("--output", type=Path, required=True)
     make.add_argument("--limit", type=int, default=600)
     make.add_argument("--seed", type=int, default=42)
-    make.add_argument("--least", type=float, default=12, help="네모의 짧은 변이 이보다 작은 물건이 있으면 그 사진을 뺀다")
+    make.add_argument("--least", type=float, default=40, help="네모의 짧은 변이 이보다 작은 물건이 있으면 그 사진을 뺀다")
+    make.add_argument("--most", type=float, default=0.5, help="네모가 화면의 이 비율보다 넓으면 그 사진을 뺀다")
+    make.add_argument("--drop", type=Path, help="눈으로 보고 뺄 사진의 목록 (photos.jsonl의 original, 한 줄에 하나)")
     a = parser.parse_args(argv)
     if a.job == "inspect":
         inspect(a.root, a.sheet)
         return 0
-    return convert(a.root, a.output, a.limit, a.seed, a.least)
+    return convert(a.root, a.output, a.limit, a.seed, a.least, frozenset(a.drop.read_text(encoding="utf-8").split()) if a.drop else frozenset(), a.most)
 
 
 if __name__ == "__main__":

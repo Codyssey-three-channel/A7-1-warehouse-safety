@@ -177,14 +177,16 @@ python scripts/dataset/synth/plan.py check data/synthetic/cart_train
 | 우리가 쓰는 물건 | `fire_extinguisher` → 소화기, `jack`과 `trolley` → 대차 |
 | 없는 물건 | 말통, 나무상자. **이 자료로 대신하지 못한다** |
 
+**고른 553장이 비공개 저장소 `A7-1-models`의 `synthetic-sordi-extinguisher-cart-2026-12-25`에 있다.** 그것을 받아 쓰면 4번만 하면 된다.
+
 1. Kaggle에 로그인해 받고 압축을 푼다. `data/raw/`는 Git에 올라가지 않는다.
-2. 물건 이름과 견본을 본다. `jack`이 자키가 맞는지, `dolly`를 대차로 볼지 여기서 정한다.
+2. 물건 이름과 견본을 본다. `jack`은 자키가 맞다. `dolly`, `electrical_jack`(전동 자키), `stillage`를 대차로 볼지는 여기서 정한다.
 
    ```bash
    python scripts/dataset/sordi_to_yolo.py inspect data/raw/sordi04 --sheet runs/sordi04.jpg
    ```
 
-3. 600장을 골라 바꾼다.
+3. 600장을 골라 바꾼다. 라벨을 그려 눈으로 보고, 뺄 사진의 `original`을 한 줄에 하나씩 적어 `--drop`으로 주면 뺀다.
 
    ```bash
    python scripts/dataset/sordi_to_yolo.py convert data/raw/sordi04 --output data/synthetic/sordi04 --limit 600
@@ -198,6 +200,7 @@ python scripts/dataset/synth/plan.py check data/synthetic/cart_train
 
 **조심할 것**
 
-- `dolly`가 나온 사진은 정할 때까지 뺀다. 라벨 없이 넣으면 대차를 배경으로 배운다. 정하면 `sordi_to_yolo.py`의 `MAP`으로 옮긴다.
-- 가려져 거의 안 보이는 소화기에도 라벨이 있다. 짧은 변이 12픽셀보다 작은 네모가 있는 사진은 뺀다.
-- 실제 파일로는 아직 돌려 보지 못했다. 페이지에 적힌 라벨 형식대로 만들고 흉내 낸 자료로 시험했다.
+- `dolly`, `electrical_jack`, `stillage`가 나온 사진은 정할 때까지 뺀다(48,501장 가운데 36,855장). 라벨 없이 넣으면 대차를 배경으로 배운다. 정하면 `sordi_to_yolo.py`의 `MAP`으로 옮긴다.
+- 가려져 거의 안 보이는 물건에도 라벨이 있다. 짧은 변이 40픽셀보다 작거나, 화면의 절반보다 넓거나, 앞의 물건에 60% 넘게 덮인 네모가 있는 사진은 뺀다. 덮인 정도는 네모로만 어림한다.
+- 거울 같은 벽에 비친 물건에는 라벨이 없다. 도구가 걸러 내지 못하므로 눈으로 보고 뺀다.
+- 실제 자료 48,501장으로 돌려 봤다(2026-12-25). 이것으로 학습해 보지는 않았다.
