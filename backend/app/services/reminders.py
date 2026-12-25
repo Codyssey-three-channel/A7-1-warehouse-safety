@@ -15,7 +15,7 @@ from app.models import ApprovalDelegation, Event, EventStateHistory, SystemSetti
 from app.services.adapters import send_notification
 from app.services.alert_confirm import LEVEL_ORDER, OPEN_STATUSES, is_important_zone
 from app.services.approval_service import write_audit
-from app.services.inspection_service import KST, LEVEL_LABELS, PlannedTime, dispatch_notifications, is_alert_enabled_for_zone, notification_policy, planned_now
+from app.services.inspection_service import KST, LEVEL_LABELS, PlannedTime, dispatch_notifications, is_alert_enabled_for_zone, is_quiet, notification_policy, planned_now
 from app.services.pubsub import broker
 
 
@@ -40,11 +40,6 @@ def _superiors(db: Session, site_id: str, role: str, now: dt.datetime) -> list[s
     return list(dict.fromkeys([*ids, *delegates]))
 
 
-def _is_quiet(db: Session, planned: dict[str, PlannedTime], ev: Event, zone: Zone) -> bool:
-    """사용 중이나 고장 수리 중으로 미리 입력한 시간 (A5)."""
-    return zone.id in planned and planned[zone.id].quiets(important=is_important_zone(db, zone), absence=ev.absence_subtype is not None)
-
-
 def _crossed(start: dt.datetime, last: dt.datetime, now: dt.datetime, every_min: int) -> bool:
     """start부터 every_min마다 오는 때가 last와 now 사이에 있었나."""
     step = max(1, every_min) * 60
@@ -61,7 +56,7 @@ def _reopen_unattended(db: Session, site_id: str, now: dt.datetime, planned: dic
     for ev in db.scalars(stmt).all():
         zone = db.get(Zone, ev.zone_id)
         last = db.scalar(select(func.max(EventStateHistory.changed_at)).where(EventStateHistory.event_id == ev.id)) or ev.opened_at
-        if now - ensure_utc(last) < dt.timedelta(minutes=minutes) or notification_policy(db, ev) is None or _is_quiet(db, planned, ev, zone):
+        if now - ensure_utc(last) < dt.timedelta(minutes=minutes) or notification_policy(db, ev) is None or is_quiet(db, planned, ev, zone):
             continue
         ev.action_status, ev.remind_count, ev.escalated_at = "ALERT_OPEN", 0, None
         dispatch_notifications(db, ev, zone, now=now, prefix="확인 뒤 조치 없음")
@@ -120,7 +115,7 @@ def run_reminders(db: Session, site_id: str, now: dt.datetime | None = None) -> 
         policy = notification_policy(db, ev)
         if policy is None or not (ev.alert_level == "PRIORITY" or is_important_zone(db, zone) or is_alert_enabled_for_zone(db, zone, now)):
             continue
-        if _is_quiet(db, planned, ev, zone):
+        if is_quiet(db, planned, ev, zone):
             continue
         last = ensure_utc(ev.last_notified_at or ev.opened_at)
         if (now - last).total_seconds() < policy.remind_interval_sec:

@@ -402,6 +402,12 @@ def test_14_15_16_report_counts(db):  # noqa: F811
         event.human_reason = reason
         db.flush()
         assert summary(rig.zone)["confirmed_violations"] == count, reason
+    # 일반 구역의 걸침은 어떤 사유를 골라도 위반으로 세지 않는다 (A3)
+    event.human_reason = "MISPLACED_VIOLATION"
+    for level, verdict, count in (("CAUTION", "BOUNDARY", 0), ("NEEDS_REVIEW", "VIOLATION_CANDIDATE", 1), ("PRIORITY", "BOUNDARY", 1)):
+        event.alert_level, event.inspection_verdict = level, verdict
+        db.flush()
+        assert summary(rig.zone)["confirmed_violations"] == count, (level, verdict)
 
 
 def test_15_official_report_for_one_zone(demo_client, db):  # noqa: F811

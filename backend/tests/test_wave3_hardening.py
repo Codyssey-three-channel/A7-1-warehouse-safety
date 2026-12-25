@@ -136,7 +136,7 @@ def test_edge_rtsp_fail_closed_and_systemd_unit(tmp_path: Path, monkeypatch: pyt
         mod.capture_rtsp_loop(rtsp_url="rtsp://127.0.0.1:8554/cam", camera_id="CAM-01", outbox=ob, ingest_url="http://x", edge_token="t")
 
     svc = (ROOT / "edge" / "safety-cv-edge.service").read_text(encoding="utf-8")
-    assert "User=edgeuser" in svc and "WatchdogSec=60" in svc and "Restart=always" in svc
+    assert "User=edgeuser" in svc and "WatchdogSec=180" in svc and mod.WATCHDOG_PING_SEC < 180 and "Restart=always" in svc
 
 
 def test_ops_tls_backup_preflight_compose_and_ci(tmp_path: Path) -> None:

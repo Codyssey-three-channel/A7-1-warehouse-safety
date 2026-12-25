@@ -400,8 +400,8 @@ def add_planned_use(
         )
         db.commit()
         return {"status": "PENDING_APPROVAL", "approval_request_id": req.id, "message": "중요 구역이라 결재를 올렸습니다. 승인될 때까지는 계속 알립니다."}
-    if zone.is_priority_safety:
-        raise HTTPException(status_code=422, detail="중요 구역은 사용 중을 미리 입력할 수 없습니다. 알림이 온 뒤 건별로 처리하세요.")
+    if is_important_zone(db, zone):
+        raise HTTPException(status_code=422, detail="중요 구역과 중요한 물건이 있는 구역은 사용 중을 미리 입력할 수 없습니다. 알림이 온 뒤 건별로 처리하세요.")
     if body.ends_at <= body.starts_at or body.ends_at <= utcnow():
         raise HTTPException(status_code=422, detail="종료 시각은 시작 시각과 지금보다 뒤여야 합니다.")
     days = get_settings().repair_max_days

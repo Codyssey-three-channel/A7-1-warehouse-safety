@@ -19,8 +19,8 @@
 | 1 | RF-DETR 학습 | A10 | cheol. 지금 도는 학습은 giyeop이 끝내고 넘긴다 | 학습 PC, AI-Hub 이용 신청 ([순서](rfdetr_comparison.md)) |
 | 2 | 평가 사진의 정답 확인 (12/30까지) | A11 | cho | 합성 평가 사진 |
 | 3 | 평가 사진으로 모델 비교 (1/4까지) | A10 | giyeop | 정답표 |
-| 4 | 평가 사진으로 걸침 기준 재기 (1/7까지) | A3 | cho | 정답표, 모델 비교 |
-| 5 | 판정 모델과 신뢰도 정하기 (1/8까지) | A10 | giyeop, cho | 모델 비교, 걸침 기준 |
+| 4 | 평가 사진으로 걸침 기준 재기. **됨**(2026-12-25). 지금 기준을 그대로 둔다 | A3 | cho | 정답표 |
+| 5 | 판정 모델과 신뢰도 정하기 (1/8까지) | A10 | giyeop, cho | 모델 비교 |
 | 6 | 핸드폰을 카메라로 연결 | A14 | giyeop | 핸드폰의 RTSP 앱 |
 
 1번 일들은 서로 기다리지 않고 동시에 시작할 수 있다.
@@ -40,16 +40,17 @@
 | **A11** 학습 자료 | 말통, 소화기 학습 사진 만들기. 합성 평가 사진은 만들었다 | 자료 필요 | 말통이 "점검 불가"가 아니라 개수로 나온다 |
 | **A10** 판정 모델 | 평가 사진으로 YOLO26s, YOLOv8n, 기준 사진 비교 + RF-DETR을 구역 판정까지 비교한다. 신뢰도는 **평가 사진과 다른 사진**으로 맞춘다. YOLO 두 모델은 쟀다([이슈 32](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/32)) | 진행 중 | 같은 사진으로 잰 비교표가 있고, YOLO26s를 유지할지 정한다 |
 | **A14** 카메라 입력 | [핸드폰](phone_camera.md)을 카메라로 연결하고, 끊겼다가 다시 이어지는지 확인. 현장 NVR 대신이다(2026-12-25) | 확인 필요 | 핸드폰 사진이 10초마다 들어오고, 앱을 껐다 켜도 이어진다 |
-| **A7** 알림 채널 | 실제 메일 서버와 메신저로 보내 보기. 이 PC 안의 시험 서버로는 확인했다. [순서](notify_test.md)대로 `scripts/ops/check_notify.py`로 한 번 보낸다 | 확인 필요 | 구역 담당자가 메일을 받고, 메신저 방에 글자만 온다 |
+| **A7** 알림 채널 | 메신저로 한 번 보내 보기([순서](notify_test.md), `scripts/ops/check_notify.py`). 메일은 시험 서버로 확인했고, 회사 메일 서버는 도입할 때 연결한다 | 확인 필요 | 메신저 방에 글자만 온다 |
 | **B2** 얼굴 가리기 | 공개 사진으로 재고 고쳤다([결과](face_blur_check.md)). **현장 사진으로는 따로 재지 않고 통과로 정했다**(2026-12-24, giyeop 작성자) | 됨 | 사람이 있는 사진 여러 장에서 보이는 얼굴이 없다 |
 | **B4** 볼 수 없음 | 핸드폰 카메라를 가리고 끄면서 10분, 90초에 알림이 오는지 본다 | 확인 필요 | 핸드폰 카메라에서 두 경우 모두 확인한 기록이 있다 |
+| **A15** 변화 감지 | 3D 영상 16편에서 70%를 건너뛰고 놓친 변화가 없어 켰다. 중요 구역을 보는 카메라는 사진마다 모델을 돌린다([잰 결과](change_gate_and_zone_accuracy.md#3-게이트-측정)). 실제 카메라에서 다시 본다 | 확인 필요 | 실제 카메라 하루치에서 줄어든 탐지 횟수와 놓친 변화 수가 [문서](change_gate_and_zone_accuracy.md)에 있다 |
 
 ### 이미 된 것
 
 | 명세 | 내용 | 주로 보는 곳 |
 |---|---|---|
-| A2 | 발점과 아랫변으로 위치 판정 | `backend/app/services/geometry.py` |
-| A3 | 걸침은 "주의", 위반 건수에서 제외. 기준값은 cho가 다시 잰다 | `backend/app/services/geometry.py`, `backend/app/services/inspection_service.py` |
+| B4 | 중요 구역을 볼 수 없으면 "확인 필요" | `backend/app/services/unseen.py` |
+| B9 | "우선 확인"은 5분마다 계속, 나머지는 30분마다 3회까지. 3회 뒤 상급자, 그 뒤 30분마다. 확인 뒤 1시간 조치가 없으면 다시 알림 | `backend/app/services/reminders.py` |
 | A5 | "사용 중"·"고장 수리 중" 미리 입력, 일괄 처리, 유효 시간 | `backend/app/api/events_approvals.py`, `frontend/src/pages/AlertPages.tsx` |
 | A6 | 안전 알림 3단계 | `backend/app/services/alert_confirm.py`, `frontend/src/lib/labels.ts` |
 | A9 | "주의"만 자동 종결, 정상 복귀 뒤 사유 입력 대기, 누가 처리했는지 표시 | `backend/app/services/inspection_service.py` |
@@ -76,13 +77,17 @@
 |---|---|---|---|
 | **A11** 정답 확인 | 합성 평가 사진 30장을 골라 계산한 정답이 맞는지 본다. 사진은 올라왔다 | 확인 필요 | 다른 것이 있으면 고쳤다 |
 | **A1·A4** 알림 횟수 | 현장 사진에서 1분, 2회, 30분이 너무 잦거나 늦지 않은지 본다 | 확인 필요 | 하루치 기록에서 헛알림 수를 세고 값을 유지할지 정한다 |
-| **A3** 걸침 기준 | 합성 장면에서는 걸친 물건의 57%를 이탈로 봤다. 합성 평가 사진으로 다시 재도 57%였다(2026-12-25). 지금 기준을 그대로 둘지 정한다. 코드 변경은 giyeop과 함께 한다 | 확인 필요 | 합성 평가 사진으로 잰 표가 [결정 목록 4절](open_questions_2026-12-22.md#4-6번을-재-본-결과)에 있다 |
-| **A15** 변화 감지 | 3D 영상 16편에서 70%를 건너뛰고 놓친 변화가 없어 켰다. 중요 구역을 보는 카메라는 사진마다 모델을 돌린다([잰 결과](change_gate_and_zone_accuracy.md#3-게이트-측정)). 실제 카메라에서 다시 본다 | 확인 필요 | 실제 카메라 하루치에서 줄어든 탐지 횟수와 놓친 변화 수가 [문서](change_gate_and_zone_accuracy.md)에 있다 |
+| **A3** 걸침 기준 | 걸친 물건의 57%를 이탈로 보는 지금 기준을 **그대로 두기로 했다**(2026-12-25, giyeop 작성자). 다르게 볼 것이 있으면 [이슈 33](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/33)에 적고 회의에 올린다 | 확인 필요 | 다른 의견이 있는지 이슈에 남아 있다 |
 
 ### 이미 된 것
 
 | 명세 | 내용 | 주로 보는 곳 |
 |---|---|---|
+| A2 | 발점과 아랫변으로 위치 판정 | `backend/app/services/geometry.py` |
+| A3 | 걸침은 "주의", 위반 건수에서 제외. 걸침 폭은 다시 쟀다 | `backend/app/services/geometry.py`, `backend/app/services/inspection_service.py` |
+| A10 | 판정기를 바꿔 끼우는 틀, 기준 사진 비교 | `backend/app/services/zone_inspector.py` |
+| B7 | 최소·최대·정해진 수량, 물건마다 따로 셈 | `backend/app/services/geometry.py`, `backend/app/services/zone_inspector.py` |
+| C4 | 지정석의 다른 종류 물건 | `backend/app/services/zone_inspector.py` |
 | A1, A4 | 연속 N회 뒤 알림. 중요 구역은 2회 | `backend/app/services/alert_confirm.py` |
 | A8 | 일·주·월·년 보고서, 구역별 집계, 미결 표시. 공식본의 PDF와 결재 부분은 giyeop이 돕는다 | `backend/app/api/reports_admin.py`, `backend/app/services/pdf_builder.py` |
 | A8 | 종결한 뒤 30일 안에 다시 생긴 알림을 "조치 뒤 재발"로 표시 | `backend/app/services/recurrence.py` |
@@ -102,15 +107,7 @@ RF-DETR 학습, 학습 사진과 라벨, 모델 채점을 맡는다.
 | **A11** 학습 자료 | 나무상자와 나무 팔레트 사진을 모으고 라벨을 훑어본다 | 자료 필요 | 나무상자가 "점검 불가"가 아니라 개수로 나온다 |
 | **B7** 수량, **C4** 정품 | 개수와 다른 물건을 맞게 보는지 확인한다. 합성 평가 사진으로 쟀다([결과](change_gate_and_zone_accuracy.md)). 말통은 학습한 뒤에 잰다 | 확인 필요 | 놓침과 헛것 수가 문서에 있다 |
 
-### 이미 된 것
-
-| 명세 | 내용 | 주로 보는 곳 |
-|---|---|---|
-| A10 | 판정기를 바꿔 끼우는 틀, 기준 사진 비교 | `backend/app/services/zone_inspector.py` |
-| B4 | 중요 구역을 볼 수 없으면 "확인 필요" | `backend/app/services/unseen.py` |
-| B7 | 최소·최대·정해진 수량, 물건마다 따로 셈 | `backend/app/services/geometry.py`, `backend/app/services/zone_inspector.py` |
-| B9 | "우선 확인"은 5분마다 계속, 나머지는 30분마다 3회까지. 3회 뒤 상급자, 그 뒤 30분마다. 확인 뒤 1시간 조치가 없으면 다시 알림 | `backend/app/services/reminders.py` |
-| C4 | 지정석의 다른 종류 물건 | `backend/app/services/zone_inspector.py` |
+만들어 둔 판정기, 수량, 다른 물건 부분은 cho, 재알림과 볼 수 없음은 giyeop이 이어서 맡는다([역할 2절](roles.md#2-영역별-담당)).
 
 ## 5. 셋이 이어지는 곳
 

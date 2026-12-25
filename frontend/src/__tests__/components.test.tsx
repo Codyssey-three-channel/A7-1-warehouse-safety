@@ -14,7 +14,7 @@ describe('T-FE-02 & T-FE-03 Common badges & AuthImage', () => {
 
   it('renders Korean StatusBadge labels', () => {
     render(<StatusBadge status="POST_ACTION_PENDING" />);
-    expect(screen.getByText('사후처리 대기')).toBeInTheDocument();
+    expect(screen.getByText('정상 복귀, 사유 입력 대기')).toBeInTheDocument();
   });
 
   it('renders 90-day expired placeholder when asset returns HTTP 410', async () => {

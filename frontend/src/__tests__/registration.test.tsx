@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ApprovalDiff from '../components/ApprovalDiff';
 import { RegisterObjectPage } from '../pages/SectorPages';
-import { ObjectEditor, ZoneCreatePage } from '../pages/ZoneEditors';
+import { ObjectEditor, RuleEditor, ZoneCreatePage } from '../pages/ZoneEditors';
 
 const cams = [{ id: 'c1', name: '입구', photo_asset_id: 'a1', calibration: { mode: 'NONE' } }];
 const users = [{ id: 'u1', name: '담당 가', is_active: true }];
@@ -32,6 +32,17 @@ describe('등록과 변경', () => {
     fireEvent.click(send);
     await waitFor(() => expect(done).toHaveBeenCalled());
     expect(calls).toEqual([{ path: '/api/v1/objects/o1', method: 'PATCH', body: { importance: 'HIGH', expected_qty: null } }]);
+  });
+
+  it('구역 규칙에서 점검 주기를 바꾼다', async () => {
+    const calls = mockApi();
+    const done = vi.fn();
+    const rule = { id: 'r1', rule_type: 'ABSENCE_WATCH', target_classes_json: [], check_interval_sec: 30, safety_margin_cm: 0, boundary_tolerance_cm: 10, violation_alert_sec: 60, sustained_alert_sec: 1800, cooldown_sec: 600, check_other_items: false };
+    render(<RuleEditor detail={{ zone: { id: 'z1', is_priority_safety: false } }} rule={rule} onDone={done} />);
+    fireEvent.change(screen.getByLabelText(/점검 주기/), { target: { value: '60' } });
+    fireEvent.click(screen.getByText('변경 결재 올리기'));
+    await waitFor(() => expect(done).toHaveBeenCalled());
+    expect(calls).toEqual([{ path: '/api/v1/zones/z1/rules/r1', method: 'PATCH', body: { check_interval_sec: 60 } }]);
   });
 
   it('구역은 점 4개를 찍어야 올릴 수 있다', async () => {

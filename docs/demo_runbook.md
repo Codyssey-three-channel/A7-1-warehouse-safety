@@ -81,14 +81,14 @@ docker compose --profile central --profile edge up -d
    - 우하단 SSE 토스트, 우선 확인 카운터 증가, 알림 목록(`SCR-06`) `조치 필요` 탭 노출 확인
 2. **`UC-02` 사람 진입**: 확장안이라 시연하지 않는다 (통합 명세 B1)
 3. **`UC-03` 현장 해소 → 자동 종결 금지 (`POST_ACTION_PENDING`) & `UC-03-HAZMAT`**
-   - **[UC-03 해소(사후대기)]** 클릭 → `PRIORITY` 이벤트가 자동 `RESOLVED` 되지 않고 **`POST_ACTION_PENDING`**(사후 처리 대기) 상태로 유지됨을 확인
+   - **[UC-03 해소(사후대기)]** 클릭 → `PRIORITY` 이벤트가 자동 `RESOLVED` 되지 않고 **`POST_ACTION_PENDING`**(정상 복귀, 사유 입력 대기) 상태로 유지됨을 확인
    - `UC-03-HAZMAT` (`POST /api/v1/demo/run/UC-03-HAZMAT`): 금지 구역 내 위험물(`jerrycan`) 침범 시나리오 확인
    - 알림 상세(`SCR-07`)에서 **[우선 확인 종결 결재 상신 (F-15)]** → `safety@local`(1차) → `manager@local`(최종) 승인 후에만 `RESOLVED` 전환 + SHA-256 스냅샷 생성
 4. **`UC-04` 소화기 부재 (`FULL_ABSENCE`, 우선 안전/법정 참고 구역)**
    - **[UC-04 소화기 부재]** 클릭 → `CAM-02 소화기존-03` (`is_priority_safety=True`) 부재 감지 및 **`PRIORITY` (`우선 확인`)** 경고 생성 확인 (일반 비우선 필수품은 `NEEDS_REVIEW`)
 5. **`UC-05` 말통 수량 감소 (`3 → 2 → 0`) & `CLEAR-CAM2` 정상 복구**
    - **[UC-05 말통 2/3]** → `LOW_QUANTITY` / `확인 필요`(말통은 위험물이라 `주의`보다 한 단계 높다)
-   - **[CAM-02 정상 복구]** → `사후처리 대기`(`POST_ACTION_PENDING`)로 전환. 자동 종결은 `주의` 등급만 된다
+   - **[CAM-02 정상 복구]** → `정상 복귀, 사유 입력 대기`(`POST_ACTION_PENDING`)로 전환. 자동 종결은 `주의` 등급만 된다
    - **[UC-05 말통 0/3]** → `FULL_ABSENCE` / `우선 확인` (결재 종결 필수)
 6. **`UC-06` 경계 걸침 (`BOUNDARY`)**
    - **[UC-06 경계 걸침]** → `주의` 표시 + **`걸침(위반 제외)`** 태그, 보고서(`SCR-08`) 위반 건수 제외 확인
