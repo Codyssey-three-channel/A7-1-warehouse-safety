@@ -166,6 +166,12 @@ class MockDetectorAdapter:
         ]
 
 
+def weights_name(path: str | Path) -> str:
+    """점검 기록(inspections.model_version, 32자)에 남길 가중치 이름. 길면 앞부분과 이름의 해시로 줄인다."""
+    name = Path(path).name
+    return name if len(name) <= 32 else f"{name[:23]}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
+
+
 class RFDETRDetector:
     """RF-DETR Small(Apache-2.0). 우리 물품으로 학습한 가중치를 쓴다. 클래스 이름은 가중치 파일에서 읽는다."""
 
@@ -174,7 +180,7 @@ class RFDETRDetector:
             raise FileNotFoundError(f"가중치 파일을 찾을 수 없습니다: {weights_path!r}")
         from rfdetr import RFDETRSmall  # type: ignore[import-not-found]
 
-        self.model_id, self.model_version = "rfdetr-small", Path(weights_path).name
+        self.model_id, self.model_version = "rfdetr-small", weights_name(weights_path)
         self._model = RFDETRSmall(pretrain_weights=weights_path)
         self.class_names = list(self._model.class_names)
         self._lock = threading.Lock()
@@ -252,7 +258,7 @@ def _build_detector_adapter() -> DetectorAdapter:
 
                 class _YoloAdapter:
                     model_id = "yolov8n-pt" if backend == "yolov8" else "yolo26s-pt"
-                    model_version = Path(settings.detector_weights_path).name
+                    model_version = weights_name(settings.detector_weights_path)
 
                     def __init__(self) -> None:
                         self._model = YOLO(settings.detector_weights_path)
@@ -302,7 +308,7 @@ def _build_detector_adapter() -> DetectorAdapter:
 
                 class _OnnxYoloAdapter:
                     model_id = "yolov8n-onnx"
-                    model_version = Path(settings.detector_weights_path).name
+                    model_version = weights_name(settings.detector_weights_path)
 
                     # 기본 6클래스 (scripts/dataset/manifest.json canonical_classes 정합)
                     _DEFAULT_CLASSES = [
