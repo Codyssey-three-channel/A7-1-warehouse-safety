@@ -57,6 +57,7 @@ from app.services.date_range import kst_days
 from app.services.faces import MAX_BOXES, check_boxes
 from app.services.photos import read_photo
 from app.services.pubsub import broker
+from app.services.recurrence import find_recurrences
 from app.services.demo_scenes import demo_frame, scene_for
 
 router = APIRouter()
@@ -299,7 +300,8 @@ def list_events(
     mine = {z: can_handle_alerts(db, ctx, z) for z in {f["zone_id"] for f in filtered}}
     shown = {f["id"] for f in filtered}
     handled = _handled(db, [e for e in rows if e.id in shown], users)
-    return [f | {"handled": handled.get(f["id"]), "can_handle": mine[f["zone_id"]]} for f in filtered]
+    again = find_recurrences(db, [e for e in rows if e.id in shown])
+    return [f | {"handled": handled.get(f["id"]), "can_handle": mine[f["zone_id"]], "recurrence": again.get(f["id"])} for f in filtered]
 
 
 def _handled(db: Session, events: list[Event], users: dict[str, str]) -> dict[str, dict[str, str]]:
@@ -358,6 +360,7 @@ def get_event_detail(event_id: str, ctx: AuthContext = Depends(get_current_user)
             "resolved_at": e.resolved_at.isoformat() if e.resolved_at else None,
             "handled": _handled(db, [e], users).get(e.id),
             "can_handle": can_handle_alerts(db, ctx, e.zone_id),
+            "recurrence": find_recurrences(db, [e]).get(e.id),
         },
         "evidence": {
             "raw_asset_id": insp.raw_asset_id if insp else None,

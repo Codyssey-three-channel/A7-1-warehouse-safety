@@ -103,7 +103,7 @@
 
 | 출처 | 내용 | 지금 |
 |---|---|---|
-| cho | 조치한 뒤 나아졌는지, 다시 생겼는지 기록 (`follow_up`) | 만들지 않았다. 회의에서 넣을지 정한다 |
+| cho | 조치한 뒤 나아졌는지, 다시 생겼는지 기록 (`follow_up`) | 만들었다(2026-12-25, 이슈 50). 표를 더하지 않고 `backend/app/services/recurrence.py`가 조회로 잇는다 |
 | cho | 신뢰도 값을 바꿔 가며 재는 도구 (`samples/confidence_sweep.py`) | 평가 사진이 생기면 우리 채점 도구로 잰다 |
 | cheol | 사진 재생기와 가상 시계 | cheol 코드는 쓰지 않았다. 사진을 RTSP로 트는 [가상 NVR](virtual_cctv.md)을 새로 만들었고, 가상 시계는 없다 |
 | cheol | RF-DETR 학습 자료 변환 (`tools/train/`) | RF-DETR을 학습하기로 하면 다시 본다 |

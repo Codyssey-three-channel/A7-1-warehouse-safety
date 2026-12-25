@@ -1,0 +1,12 @@
+{"id": "M-001", "category": "QUERY_PLAN", "prompt": "구역 z-ext와 z-exit-01의 알림 보여줘", "expected": {"table": "events", "filters": {"zone_id": ["z-ext", "z-exit-01"]}}}
+{"id": "M-002", "category": "QUERY_PLAN", "prompt": "걸침이나 이탈로 뜬 알림", "expected": {"table": "events", "filters": {"inspection_verdict": ["BOUNDARY", "VIOLATION_CANDIDATE"]}}}
+{"id": "M-003", "category": "QUERY_PLAN", "prompt": "CAM-01하고 CAM-02 점검 기록", "expected": {"table": "inspections", "filters": {"camera_id": ["CAM-01", "CAM-02"]}}}
+{"id": "M-004", "category": "QUERY_PLAN", "prompt": "아직 처리 안 됐거나 조치 중인 알림", "expected": {"table": "events", "filters": {"action_status": ["ALERT_OPEN", "IN_PROGRESS"]}}}
+{"id": "M-005", "category": "QUERY_PLAN", "prompt": "우선 확인이랑 확인 필요 등급 알림만 골라줘", "expected": {"table": "events", "filters": {"alert_level": ["PRIORITY", "NEEDS_REVIEW"]}}}
+{"id": "M-006", "category": "QUERY_PLAN", "prompt": "z-ext에서 난 수량 초과나 다른 물건 알림", "expected": {"table": "events", "filters": {"zone_id": "z-ext", "inspection_verdict": ["OVER_QUANTITY", "WRONG_ITEM"]}}}
+{"id": "M-007", "category": "QUERY_PLAN", "prompt": "CAM-01, CAM-02에서 애매하게 나온 점검", "expected": {"table": "inspections", "filters": {"camera_id": ["CAM-01", "CAM-02"], "observation_status": "AMBIGUOUS"}}}
+{"id": "M-008", "category": "QUERY_PLAN", "prompt": "종결됐거나 오탐으로 끝난 소화기 알림", "expected": {"table": "events", "filters": {"object_class": "fire_extinguisher", "action_status": ["RESOLVED", "FALSE_POSITIVE"]}}}
+{"id": "M-009", "category": "QUERY_PLAN", "prompt": "z-ext랑 z-exit-01 중 이탈 알림 난 것", "expected": {"table": "events", "filters": {"zone_id": ["z-ext", "z-exit-01"], "inspection_verdict": "VIOLATION_CANDIDATE"}}}
+{"id": "M-010", "category": "QUERY_PLAN", "prompt": "걸침, 이탈, 빔 알림 모아서 보여줘", "expected": {"table": "events", "filters": {"inspection_verdict": ["BOUNDARY", "VIOLATION_CANDIDATE", "ABSENCE_CANDIDATE"]}}}
+{"id": "M-011", "category": "QUERY_PLAN", "prompt": "확인함 상태인 걸침 알림", "expected": {"table": "events", "filters": {"action_status": "ACKNOWLEDGED", "inspection_verdict": "BOUNDARY"}}}
+{"id": "M-012", "category": "QUERY_PLAN", "prompt": "CAM-02의 재확인 불가 점검", "expected": {"table": "inspections", "filters": {"camera_id": "CAM-02", "inspection_verdict": "UNVERIFIABLE"}}}

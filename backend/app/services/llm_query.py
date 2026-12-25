@@ -46,6 +46,11 @@ ALLOWED_TABLES: dict[str, dict[str, Any]] = {
 }
 
 
+def as_list(value: Any) -> list[Any]:
+    """조건 값은 하나일 수도 있고 목록일 수도 있다."""
+    return value if isinstance(value, list) else [value]
+
+
 def listed_filters(table: str) -> set[str]:
     """LLM에 알려 주는 조건."""
     return ALLOWED_TABLES[table]["filters"] - ALLOWED_TABLES[table].get("quiet", set())
@@ -117,7 +122,14 @@ class Aliases:
         filters = plan.get("filters")
         if not isinstance(filters, dict):
             return plan
-        return {**plan, "filters": {k: self._ids.get(v, v) if isinstance(v, str) else v for k, v in filters.items()}}
+        def restore_value(v: Any) -> Any:
+            if isinstance(v, str):
+                return self._ids.get(v, v)
+            if isinstance(v, list):
+                return [restore_value(x) for x in v]
+            return v
+
+        return {**plan, "filters": {k: restore_value(v) for k, v in filters.items()}}
 
 
 def _iso_or_none(value: Any) -> str | None:
@@ -180,15 +192,28 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
     for k, v in raw_filters.items():
         if k not in spec["filters"]:
             return {"valid": False, "error": f"허용되지 않는 필터 컬럼입니다: {table}.{k}", "applied_plan": None, "rows": []}
-        param_name = f"f_{k}"
+        values = as_list(v)  # 구역·카메라·상태를 여러 개 한 번에 묻기 (#73)
+        if not values:
+            return {"valid": False, "error": f"빈 조건입니다: {table}.{k}", "applied_plan": None, "rows": []}
+        if any(not isinstance(x, (str, bool)) for x in values):  # DB 오류가 나기 전에 막는다
+            return {"valid": False, "error": f"쓸 수 없는 조건 값입니다: {table}.{k}", "applied_plan": None, "rows": []}
         if k == "object_class":  # 한 알림에 물건이 여럿일 수 있다
-            if not isinstance(v, str) or v not in OBJECT_NAMES:
+            if any(not isinstance(x, str) or x not in OBJECT_NAMES for x in values):
                 return {"valid": False, "error": f"모르는 물건 종류입니다: {v}", "applied_plan": None, "rows": []}
-            where_clauses.append(f"object_classes LIKE :{param_name}")
-            params[param_name] = f"%,{v},%"
+            likes = []
+            for i, x in enumerate(values):
+                likes.append(f"object_classes LIKE :f_{k}_{i}")
+                params[f"f_{k}_{i}"] = f"%,{x},%"
+            where_clauses.append(f"({' OR '.join(likes)})")
+        elif len(values) == 1:
+            where_clauses.append(f"{spec.get('columns', {}).get(k, k)} = :f_{k}")
+            params[f"f_{k}"] = values[0]
         else:
-            where_clauses.append(f"{spec.get('columns', {}).get(k, k)} = :{param_name}")
-            params[param_name] = v
+            names = []
+            for i, x in enumerate(values):
+                names.append(f":f_{k}_{i}")
+                params[f"f_{k}_{i}"] = x
+            where_clauses.append(f"{spec.get('columns', {}).get(k, k)} IN ({', '.join(names)})")
         sanitized_filters[k] = v
 
     limit = max(1, min(100, int(plan.get("limit", 50))))

@@ -153,6 +153,7 @@ export function AlertListPage() {
                       {ev.is_provisional_alert && <span className="rounded bg-red-50 border border-red-200 px-1 text-red-700">잠정</span>}
                       {ev.inspection_verdict === 'BOUNDARY' && <span className="rounded bg-amber-50 border border-amber-200 px-1 text-amber-700">걸침(위반 제외)</span>}
                       {VERDICT_LABELS[ev.absence_subtype || ev.inspection_verdict] && <span className="rounded bg-slate-100 px-1 text-slate-700">{VERDICT_LABELS[ev.absence_subtype || ev.inspection_verdict]}</span>}
+                      {ev.recurrence && <span className="rounded bg-violet-50 border border-violet-200 px-1 text-violet-700">재발 {ev.recurrence.count}번째</span>}
                       {ev.remind_count > 0 && <span className="rounded bg-orange-50 border border-orange-200 px-1 text-orange-700">재알림 {ev.remind_count}회{ev.escalated_at ? ' · 상급자 알림' : ''}</span>}
                       {ev.pending_approval_request_id && <span className="rounded bg-purple-50 border border-purple-200 px-1 text-purple-700">결재 대기</span>}
                       {ev.calibration_missing && <span className="rounded bg-red-100 px-1 text-red-800">미보정</span>}
@@ -236,6 +237,11 @@ export function AlertDetailPage() {
         <Link to="/alerts" className="text-xs font-medium text-sky-600 hover:underline">← 목록으로</Link>
       </div>
 
+      {ev.recurrence && (
+        <div className="rounded-lg bg-violet-50 border border-violet-200 px-3 py-2 text-xs text-violet-900">
+          <b>조치 뒤 재발 {ev.recurrence.count}번째</b>입니다. 종결한 같은 문제가 다시 생겼습니다. <Link to={`/alerts/${ev.recurrence.last_event_id}`} className="font-medium text-sky-600 hover:underline">앞의 알림 보기</Link> ({formatKST(ev.recurrence.last_resolved_at)} 종결)
+        </div>
+      )}
       {msg && <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-800">{msg}</div>}
 
       <div className="grid lg:grid-cols-3 gap-4">

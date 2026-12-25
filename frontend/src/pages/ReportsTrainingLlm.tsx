@@ -241,6 +241,7 @@ export function ReportsPage() {
               { k: '확정 위반 / 잠정', v: `${data.confirmed_violations} / ${data.provisional_alerts}` },
               { k: '총 이벤트', v: data.total_events },
               { k: '종결 건수', v: data.closed_events },
+              { k: '조치 뒤 재발', v: data.recurred_events ?? 0 },
               { k: '조치 완료율', v: data.closure_rate_pct !== null ? `${data.closure_rate_pct}%` : 'N/A' },
               { k: '평균 확인 시간', v: data.avg_ack_minutes !== null ? `${data.avg_ack_minutes}분` : 'N/A' },
               { k: '평균 처리 시간', v: data.avg_resolve_minutes !== null ? `${data.avg_resolve_minutes}분` : 'N/A' },
@@ -267,6 +268,15 @@ export function ReportsPage() {
               {data.open_events > (data.open_cases || []).length && <div className="text-slate-500">오래된 {data.open_cases.length}건만 표시합니다.</div>}
             </div>
           </div>
+
+          {(data.recurred_zones || []).length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <h2 className="text-sm font-bold text-slate-800 mb-2">조치해도 다시 생기는 구역</h2>
+              <div className="flex flex-wrap gap-2 text-xs">
+                {data.recurred_zones.map((z: any) => <span key={z.zone_id} className="rounded bg-violet-50 border border-violet-200 px-2 py-0.5 text-violet-800">{z.zone_name} {z.count}건</span>)}
+              </div>
+            </div>
+          )}
 
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <h2 className="text-sm font-bold text-slate-800 mb-3">일자별 발생 추이 (captured_at KST · {data.period_start} ~ {data.period_end})</h2>

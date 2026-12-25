@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     ack_no_action_min: int = 60  # "우선 확인"을 확인만 하고 이만큼 조치 기록이 없으면 다시 알린다 (B9)
     superior_repeat_min: int = 30  # 상급자에게 다시 알리는 간격 (B9)
     daily_digest_hour: int = 8  # 처리되지 않은 알림 목록을 현장 관리자에게 보내는 시각(한국 시간). -1이면 보내지 않는다 (A8)
+    recurrence_days: int = 30  # 종결한 뒤 이 날수 안에 같은 문제가 다시 생기면 재발로 본다 (이슈 50)
     remind_max_count: int = 3  # "우선 확인"이 아닌 알림을 다시 알리는 횟수. 그 뒤에는 세기만 한다 (B9)
 
     segmenter_backend: str = "mock"  # mock | mobilesam

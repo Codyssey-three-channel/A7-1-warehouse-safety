@@ -62,6 +62,7 @@ from app.services.change_gate import GateDecision, compare_frames, parse_ignore_
 from app.services.faces import BLUR_SCORE, FaceModelMissing, find_faces
 from app.services.pubsub import broker
 from app.services.record_retention import log_disposal
+from app.services.recurrence import find_recurrences
 from app.services.zone_inspector import CannotInspect, ZoneResult, ZoneSpec, get_zone_inspector, judge
 from app.services.scene_renderer import render_overlay
 
@@ -1140,6 +1141,13 @@ def compute_report_summary(
         open_stmt = open_stmt.where(Event.zone_id == zone_id)
     open_cases = list(db.scalars(open_stmt.order_by(Event.opened_at)).all())
 
+    again = find_recurrences(db, evs)  # 조치 뒤 재발 (이슈 50)
+    repeats: dict[str, int] = {}
+    for e in evs:
+        if e.id in again:
+            repeats[e.zone_id] = repeats.get(e.zone_id, 0) + 1
+    zone_names = {z.id: z.name for z in db.scalars(select(Zone).where(Zone.id.in_(repeats)))} if repeats else {}
+
     by_day: dict[str, int] = {}
     for e in evs:
         day_key = ensure_utc(e.opened_at).astimezone(KST).strftime("%Y-%m-%d")  # type: ignore[union-attr]
@@ -1165,6 +1173,8 @@ def compute_report_summary(
         "closure_rate_pct": round((closed_cnt / len(evs)) * 100.0, 1) if evs else None,
         "avg_ack_minutes": round(sum(ack_secs) / len(ack_secs) / 60.0, 1) if ack_secs else None,
         "avg_resolve_minutes": round(sum(res_secs) / len(res_secs) / 60.0, 1) if res_secs else None,
+        "recurred_events": len(again),
+        "recurred_zones": [{"zone_id": z, "zone_name": zone_names.get(z, ""), "count": n} for z, n in sorted(repeats.items(), key=lambda x: (-x[1], zone_names.get(x[0], "")))[:10]],
         "open_events": len(open_cases),
         "open_cases": [
             {"id": e.id, "title": e.title, "alert_level": e.alert_level, "action_status": e.action_status, "opened_at": ensure_utc(e.opened_at).isoformat(), "remind_count": e.remind_count}

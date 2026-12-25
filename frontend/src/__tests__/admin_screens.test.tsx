@@ -102,6 +102,17 @@ describe('이슈 12·14·21~23·25·28·29 화면', () => {
     expect(screen.queryByLabelText('막힘 선택')).toBeNull();
   });
 
+  it('조치 뒤 재발한 알림은 앞의 알림으로 갈 수 있다', async () => {
+    const event = { id: 'e2', title: '또 막힘', alert_level: 'CAUTION', action_status: 'ALERT_OPEN', recurrence: { count: 2, last_event_id: 'e1', last_resolved_at: '2026-03-01T15:30:00Z' } };
+    mockApi({ '/events/e2': { event, evidence: {}, deliveries: [], history: [], actions: [] }, '/events': [event] });
+    const page = render(<MemoryRouter initialEntries={['/alerts/e2']}><Routes><Route path="/alerts/:eventId" element={<AlertDetailPage />} /></Routes></MemoryRouter>);
+    expect(await screen.findByText('조치 뒤 재발 2번째')).toBeTruthy();
+    expect(screen.getByText('앞의 알림 보기').getAttribute('href')).toBe('/alerts/e1');
+    page.unmount();
+    render(<MemoryRouter><AlertListPage /></MemoryRouter>);
+    expect(await screen.findByText('재발 2번째')).toBeTruthy();
+  });
+
   it('교육은 날짜와 관련 알림을 함께 저장한다', async () => {
     const { sent } = mockApi({ '/events': [{ id: 'e1', title: '비상구 막힘', opened_at: '2026-03-01T15:30:00Z' }] });
     render(<MemoryRouter><TrainingPage /></MemoryRouter>);
