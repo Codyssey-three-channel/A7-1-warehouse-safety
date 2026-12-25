@@ -6,6 +6,7 @@ GPT가 다시 쓴 질문(scripts/bench/llm_gpt_v1.jsonl)은 평가 자료다. �
 현장의 실제 질문, 이름, 기록은 쓰지 않는다. 같은 --seed면 같은 파일이 나온다.
 
   PYTHONPATH=backend python scripts/training/qwen/build_llm_dataset.py --out data/processed/llm_qwen_v6
+  맡은 주제의 질문을 더하기: --topics giyeop (question_topics.py). 적지 않으면 v6과 글자까지 같은 파일이 나온다
   이미 만든 자료에 새 종류만 더하기: --join <train.jsonl과 val.jsonl이 있는 폴더>. 앞의 질문도 지금 코드의 지시문으로 다시 적는다
 """
 from __future__ import annotations
@@ -22,10 +23,11 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "backend"))
+sys.path[:0] = [str(ROOT / "backend"), str(Path(__file__).resolve().parent)]
 
 from app.services.adapters import QUERY_PLAN_JSON_SCHEMA, _asked_several, _local_filter_keys, local_query_prompt  # noqa: E402
 from app.services.glossary import OBJECT_NAMES  # noqa: E402
+from question_topics import MAKERS, TOPICS  # noqa: E402
 
 BENCH = ROOT / "scripts" / "bench"
 # 새로 쓴 평가 질문(llm_human_v1.jsonl)이 생기면 저절로 함께 거른다
@@ -151,6 +153,13 @@ def check_plan(plan: dict[str, Any], question: str = "") -> list[str]:
 class Maker:
     def __init__(self, seed: int) -> None:
         self.r = random.Random(seed)
+
+    # question_topics.py가 쓰는 이름
+    josa = staticmethod(_josa)
+    plan = staticmethod(_plan)
+
+    def messy(self, text: str) -> str:
+        return self._messy(text)
 
     def _filters(self, table: str) -> dict[str, Any]:
         r, f = self.r, {}
@@ -399,7 +408,7 @@ def build(seed: int, counts: dict[str, int], eval_prompts: list[str], seen: Iter
             tries += 1
             if tries > want * 60:
                 raise RuntimeError(f"{kind}: 서로 다른 질문을 {want}개 만들지 못했다 ({made}개)")
-            question, terms, plan, extra = getattr(maker, kind)()
+            question, terms, plan, extra = MAKERS[kind](maker) if kind in MAKERS else getattr(maker, kind)()
             if errs := check_plan(plan, question):
                 raise ValueError(f"{question}: {errs}")
             key = re.sub(r"\s", "", question)
@@ -494,9 +503,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--scale", type=float, default=1.0, help="개수를 이 비율로 줄인다 (시험용)")
     ap.add_argument("--review", type=int, default=200, help="사람이 볼 표본 수")
     ap.add_argument("--join", type=Path, help="이 폴더의 train.jsonl과 val.jsonl에 새 종류만 더한다")
+    ap.add_argument("--topics", nargs="*", choices=list(TOPICS), default=[], help="더할 주제를 맡은 사람")
     a = ap.parse_args(argv)
     prompts, files = read_eval_prompts()
-    counts = NEW_COUNTS if a.join else COUNTS | NEW_COUNTS
+    counts = (NEW_COUNTS if a.join else COUNTS | NEW_COUNTS) | {kind: n for who in a.topics for kind, (n, _) in TOPICS[who].items()}
     old = [json.loads(line)["question"] for n in ("train", "val") for line in (a.join / f"{n}.jsonl").read_text(encoding="utf-8").splitlines()] if a.join else []
     rows, dropped = build(a.seed, {k: max(1, round(n * a.scale)) for k, n in counts.items()}, prompts, old)
     if a.join:
@@ -508,7 +518,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"서버가 정답과 다르게 처리한 문항: {bad[:10]}", file=sys.stderr)
         return 1
     a.out.mkdir(parents=True, exist_ok=True)
-    info: dict[str, Any] = {"seed": a.seed, "eval_files": files, "dropped": dict(dropped), "files": {}}
+    info: dict[str, Any] = {"seed": a.seed, **({"topics": a.topics} if a.topics else {}), "eval_files": files, "dropped": dict(dropped), "files": {}}
     for name, part in (("train", train), ("val", val)):
         data = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in part).encode()
         (a.out / f"{name}.jsonl").write_bytes(data)
