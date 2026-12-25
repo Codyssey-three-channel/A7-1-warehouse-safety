@@ -15,7 +15,7 @@
 | 자료 | Kaggle | 학습할 곳 |
 |---|---|---|
 | Roboflow 공개 자료 4종 (CC BY 4.0), 우리가 만든 합성 사진 | 가능 | Kaggle 또는 우리 PC |
-| **AI-Hub 사진으로 학습한 모델 파일** | 원문으로는 출처를 적으면 가능하다. **giyeop 작성자가 확정하기 전까지는 올리지 않는다**([이슈 100](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/100)) | 우리 PC |
+| **AI-Hub 사진으로 학습한 모델 파일** | **가능. 비공개로 올리고 출처를 적는다:** AI 허브(aihub.or.kr)의 "물류창고 내 작업 안전 데이터", 한국지능정보사회진흥원의 사업 결과([이슈 100](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/100)) | Kaggle 또는 우리 PC |
 | AI-Hub 510 | **불가** | RTX 4060 8GB PC ([7절](#7-ai-hub-사진은-우리-pc에서-학습한다)) |
 | 현장 사진, 평가용으로 찍은 사진(Q40) | 불가 | 우리 PC. 평가 사진은 학습에 쓰지 않는다 |
 
