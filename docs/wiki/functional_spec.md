@@ -25,7 +25,7 @@
 | F-13 | 학습용 사진 모으기 | giyeop | 됨 | [이슈 14](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/14) |
 | F-14 | 로그인, 권한, 기록 보관 | giyeop | 확인 필요 | [이슈 15](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/15) |
 | F-15 | 전자결재 | giyeop | 됨 | [이슈 16](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/16) |
-| F-16 | 등록한 모습으로 물건 찾기 | giyeop | 됨 | [이슈 89](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/89) |
+| F-16 | 등록한 모습으로 물건 찾기 | giyeop | 확인 필요 | [이슈 89](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/89) |
 | F-17 | 영상 파일로 점검하기 | giyeop | 확인 필요 | [이슈 93](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/93) |
 
 ## F-01 구역과 섹터 관리
