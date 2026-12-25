@@ -5,7 +5,7 @@
 GPT가 다시 쓴 질문(scripts/bench/llm_gpt_v1.jsonl)은 평가 자료다. 학습에 넣지 않고, 그것과 닮은 질문도 버린다.
 현장의 실제 질문, 이름, 기록은 쓰지 않는다. 같은 --seed면 같은 파일이 나온다.
 
-  PYTHONPATH=backend python scripts/training/qwen/build_llm_dataset.py --out data/processed/llm_qwen_v3
+  PYTHONPATH=backend python scripts/training/qwen/build_llm_dataset.py --out data/processed/llm_qwen_v4
 """
 from __future__ import annotations
 
