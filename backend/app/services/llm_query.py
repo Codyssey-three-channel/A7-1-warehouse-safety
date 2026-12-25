@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from collections.abc import Collection
 from typing import Any
 
 from sqlalchemy import DateTime, bindparam, text
@@ -132,6 +133,54 @@ class Aliases:
         return {**plan, "filters": {k: restore_value(v) for k, v in filters.items()}}
 
 
+class OwnObjects:
+    """사업장에서 직접 이름을 정한 물건 (B10)을 묻는 질문. LLM은 정해 둔 물건 이름만 알므로 질문에 없는 아는 물건으로 바꿔 묻고, 돌아온 계획에서 되돌린다.
+
+    직접 정한 이름이 외부 LLM으로 나가지 않는 효과도 있다.
+    """
+
+    def __init__(self, names: dict[str, str], question: str) -> None:
+        """names: 사람이 부르는 이름 -> 저장한 물건 이름"""
+        self.known = frozenset(names.values())
+        self._swap: dict[str, tuple[str, str, str]] = {}  # 저장한 이름 -> (대신 쓰는 종류, 대신 쓰는 말, 사람이 쓴 말)
+        spaced = {r"\s*".join(map(re.escape, "".join(n.split()))): own for n, own in names.items() if n.strip()}
+        self._find = [(re.compile(p, re.IGNORECASE), own) for p, own in sorted(spaced.items(), key=lambda x: -len(x[0]))]
+        rest, said = question, {}
+        for pattern, own in self._find:  # 긴 이름부터. "공구함"이 "파란 공구함"의 일부를 바꾸지 않게 한다
+            if m := pattern.search(rest):
+                said.setdefault(own, m.group(0))
+                rest = pattern.sub(" ", rest)
+        plain = "".join(rest.split()).casefold()
+        free = [(c, n[0]) for c, n in OBJECT_NAMES.items() if c != "person" and not any("".join(x.split()) in plain for x in n)]
+        for (own, word), (cls, name) in zip(said.items(), free):
+            self._swap[own] = (cls, name, word)
+
+    def hide(self, text_: str) -> str:
+        for pattern, own in self._find:
+            if own in self._swap:
+                text_ = pattern.sub(self._swap[own][1], text_)
+        return text_
+
+    def restore(self, plan: dict[str, Any]) -> dict[str, Any]:
+        if not self._swap:
+            return plan
+        plan = dict(plan)
+        for key in ("summary_ko", "reason"):
+            if isinstance(plan.get(key), str):
+                for cls, name, word in self._swap.values():
+                    plan[key] = re.sub(rf"{re.escape(name)}|{cls}", lambda _, w=word: w, plan[key])
+        if isinstance(plan.get("unknown_terms"), list):
+            back = {name: word for _, name, word in self._swap.values()}
+            plan["unknown_terms"] = [back.get(t, t) if isinstance(t, str) else t for t in plan["unknown_terms"]]
+        filters = plan.get("filters")
+        if isinstance(filters, dict) and "object_class" in filters:
+            back = {cls: own for own, (cls, _, _) in self._swap.items()}
+            v = filters["object_class"]
+            swapped = [back.get(x, x) if isinstance(x, str) else x for x in as_list(v)]
+            plan["filters"] = {**filters, "object_class": swapped if isinstance(v, list) else swapped[0]}
+        return plan
+
+
 def _iso_or_none(value: Any) -> str | None:
     if value is None:
         return None
@@ -151,7 +200,7 @@ def _without_date_excuse(summary: str, words: str) -> str:
     return " ".join(p.strip() for p in kept if p.strip())
 
 
-def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict[str, Any], period: Period | None = None) -> dict[str, Any]:
+def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict[str, Any], period: Period | None = None, own_objects: Collection[str] = ()) -> dict[str, Any]:
     low_prompt = prompt.lower()
     if any(kw in low_prompt for kw in FORBIDDEN_KEYWORDS):
         return {
@@ -205,8 +254,10 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
         if any(not isinstance(x, (str, bool)) for x in values):  # DB 오류가 나기 전에 막는다
             return {"valid": False, "error": f"쓸 수 없는 조건 값입니다: {table}.{k}", "applied_plan": None, "rows": []}
         if k == "object_class":  # 한 알림이나 점검에 물건이 여럿일 수 있다
-            if any(not isinstance(x, str) or x not in OBJECT_NAMES for x in values):
+            if any(not isinstance(x, str) or (x not in OBJECT_NAMES and x not in own_objects) for x in values):
                 return {"valid": False, "error": f"모르는 물건 종류입니다: {v}", "applied_plan": None, "rows": []}
+            # 직접 정한 이름의 _가 아무 글자나 뜻하지 않게 한다
+            values = [re.sub(r"([!%_])", r"!\1", x) for x in values]
             column, forms = "object_classes", [f"%,{x},%" for x in values]
             if table == "inspections":
                 # 사진 하나에 물건이 여럿이라 판정과 물건을 짝지어 찾는다. 따로 찾으면 다른 물건의 판정이 섞인다
@@ -215,7 +266,7 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
                 no_names_yet = "object_verdicts IS NULL"
             likes = []
             for i, form in enumerate(forms):
-                likes.append(f"{column} LIKE :f_{k}_{i}")
+                likes.append(f"{column} LIKE :f_{k}_{i} ESCAPE '!'")
                 params[f"f_{k}_{i}"] = form
             where_clauses.append(f"({' OR '.join(likes)})")
             if no_names_yet:

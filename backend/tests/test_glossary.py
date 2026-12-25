@@ -8,7 +8,8 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core import config as cfg_mod
-from app.models import AuditLog, Event, GlossaryTerm, Zone
+from app.core.security import utcnow
+from app.models import AuditLog, Event, GlossaryTerm, Inspection, ObjectProfile, Zone
 from app.services import adapters, glossary
 from app.services.adapters import LocalLLMAdapter
 from tests.conftest import get_demo_user_headers
@@ -263,3 +264,52 @@ def test_zone_hint_is_added_only_to_zone_questions(api, db):  # noqa: F811
         api.ask(question)
         _, found, said = json.loads(api.sent[-1][1])["messages"][0]["content"].partition("\nHint: use table zones; ")
         assert (hint in said) if hint else not found, question
+
+
+# ---- 직접 이름을 정한 물건 (이슈 89) ----
+OWN = "파란_공구함"
+
+
+def _own_object(db, zone, name=OWN, label="파란 공구함 1번"):  # noqa: F811
+    db.add(ObjectProfile(site_id=zone.site_id, zone_id=zone.id, label=label, model_class_name=name))
+    insp = Inspection(site_id=zone.site_id, camera_id=zone.camera_id, idempotency_key=f"own:{name}", captured_at=utcnow(), received_at=utcnow(), source_resolution="t", observation_status="DETECTED", inspection_verdict="NORMAL")
+    db.add(insp)
+    db.flush()
+    for cls in (name, "파란x공구함", "cardboard_box"):
+        db.add(Event(inspection_id=insp.id, site_id=zone.site_id, zone_id=zone.id, title=f"{cls} 알림", summary="", alert_level="NEEDS_REVIEW", inspection_verdict="VIOLATION_CANDIDATE", object_classes=f",{cls},", opened_at=utcnow(), last_seen_at=utcnow()))
+    db.commit()
+
+
+def test_own_object_name_is_asked_as_a_known_object_and_comes_back(api, db):  # noqa: F811
+    _own_object(db, db.scalar(select(Zone).order_by(Zone.id)))
+    api.plan = {**api.plan, "filters": {"object_class": "cardboard_box"}, "summary_ko": "종이 상자 이탈 알림"}
+    for question in ("파란_공구함 이탈 알림 보여줘", "파란공구함1번 이탈 알림 보여줘"):
+        r = api.ask(question).json()
+        assert r["valid"], r["error"]
+        assert [e["title"] for e in r["rows"]] == [f"{OWN} 알림"]  # _가 아무 글자나 뜻하지 않는다
+        assert r["applied_plan"]["filters"] == {"object_class": OWN} and "공구함" in r["applied_plan"]["summary_ko"]
+        sent = json.loads(api.sent[-1][1])["messages"][1]["content"]
+        assert "공구함" not in api.sent[-1][1] and sent == "종이 상자 이탈 알림 보여줘"
+
+
+def test_own_object_next_to_a_known_one_uses_another_stand_in(api, db):  # noqa: F811
+    _own_object(db, db.scalar(select(Zone).order_by(Zone.id)))
+    api.plan = {**api.plan, "filters": {"object_class": ["cardboard_box", "wood_crate"]}}
+    r = api.ask("박스랑 파란_공구함 알림").json()
+    assert json.loads(api.sent[-1][1])["messages"][1]["content"] == "박스랑 나무 상자 알림"
+    assert r["applied_plan"]["filters"] == {"object_class": ["cardboard_box", OWN]}
+    # 직접 정한 이름이 없는 질문은 그대로다
+    api.plan = {**api.plan, "filters": {"object_class": "cardboard_box"}}
+    assert api.ask("상자 알림").json()["applied_plan"]["filters"] == {"object_class": "cardboard_box"}
+
+
+def test_registered_drum_is_not_reported_as_an_unknown_word(api, db):  # noqa: F811
+    _own_object(db, db.scalar(select(Zone).order_by(Zone.id)), "드럼통", "드럼통")
+    api.plan = {**api.plan, "filters": {"object_class": "cardboard_box"}}
+    r = api.ask("드럼통 알림").json()
+    assert r["valid"] and r["unknown_terms"] == [] and r["applied_plan"]["filters"] == {"object_class": "드럼통"}
+
+
+def test_name_that_was_never_registered_is_refused(api):  # noqa: F811
+    api.plan = {**api.plan, "filters": {"object_class": OWN}}
+    assert not api.ask("파란_공구함 알림").json()["valid"]

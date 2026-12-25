@@ -4,7 +4,7 @@
 짝 가운데 한 물건의 이동·회전·확대로 함께 설명되는 것만 RANSAC으로 남기고, 충분히 남으면 그 자리에 있다고 본다.
 
 같은 면이 비슷한 각도로 보일 때만 찾는다. 그래서 찾은 것은 믿되 찾지 못한 것을 "없다"로 읽지 않는다.
-한 모습으로는 사진 한 장에서 하나만 찾는다.
+똑같은 물건이 여러 개면 보이는 만큼 찾는다. 놓친 것이 있을 수 있어 센 수는 "적어도 이만큼"이다.
 """
 # 참고한 원본 (표: docs/code_origins.md)
 # - cheol zonecheck/judge/aligned.py 163~184행 (커밋 dd4f949): 특징점 짝을 RANSAC으로 거르기. 사진 전체가 아니라 등록한 물건 하나를 맞춘다.
@@ -31,6 +31,10 @@ _TOLERANCE_PX = 4.0
 _SCALE = (0.4, 2.5)  # 등록할 때보다 이 범위 밖으로 작거나 크게 보이면 잘못 맞춘 것으로 본다
 _MAX_SQUASH = 2.0  # 가로세로가 이보다 심하게 눌리면 다른 면이다
 _SCENE_FEATURES = 8000
+MAX_COPIES = 20  # 사진 한 장에서 한 모습으로 찾는 최대 개수
+# 여러 개를 찾을 때는 사진의 점마다 닮은 곳을 찾으므로 우연히 맞는 짝이 많다. 더 많이 맞아야 물건으로 본다
+_COPY_MATCHES = 12
+_COPY_SHARE = 0.15
 _EDGE_PX = 3  # 윤곽 바로 안쪽은 배경이 섞인다
 
 
@@ -96,32 +100,63 @@ def feature_count(look: bytes) -> int:
     return len(_look_features(look).points)
 
 
-def _locate(look: _Features, scene: tuple[np.ndarray, np.ndarray | None], size: tuple[int, int]) -> tuple[np.ndarray, int] | None:
-    """(사진 속 물건의 바깥 모양, 맞은 짝의 수)"""
+def _fit(look: _Features, src: np.ndarray, dst: np.ndarray, size: tuple[int, int], need: float) -> tuple[np.ndarray, int, np.ndarray] | None:
+    """짝에서 물건 하나를 찾는다. (사진 속 바깥 모양, 맞은 짝의 수, 쓴 짝)"""
     cv2 = _cv2()
-    points, descriptors = scene
-    if look.descriptors is None or descriptors is None or len(look.points) < MIN_MATCHES or len(points) < MIN_MATCHES:
-        return None
-    pairs = [p for p in cv2.BFMatcher(cv2.NORM_L2).knnMatch(look.descriptors, descriptors, k=2) if len(p) == 2]
-    good = [a for a, b in pairs if a.distance < _RATIO * b.distance]
-    if len(good) < MIN_MATCHES:
+    if len(src) < need:
         return None
     cv2.setRNGSeed(0)  # 같은 사진에는 늘 같은 답을 낸다
-    src, dst = look.points[[m.queryIdx for m in good]], points[[m.trainIdx for m in good]]
     move, kept = cv2.estimateAffine2D(src, dst, method=cv2.RANSAC, ransacReprojThreshold=_TOLERANCE_PX)
     if move is None:
         return None
     # 여러 점이 사진의 한 점에 몰린 짝은 한 번만 센다
-    count = len(np.unique(dst[kept.ravel() > 0].round(), axis=0))
+    used = kept.ravel() > 0
+    count = min(len(np.unique(p[used].round(), axis=0)) for p in (src, dst))
     big, small = np.linalg.svd(move[:, :2], compute_uv=False)
     flipped = np.linalg.det(move[:, :2]) <= 0
-    if count < max(MIN_MATCHES, _MIN_SHARE * len(look.points)) or flipped or small < _SCALE[0] or big > _SCALE[1] or big / small > _MAX_SQUASH:
+    if count < need or flipped or small < _SCALE[0] or big > _SCALE[1] or big / small > _MAX_SQUASH:
         return None
     shape = look.outline @ move[:, :2].T + move[:, 2]
     shown = np.clip(shape, 0, np.array(size, dtype=np.float32))
     if np.ptp(shown, axis=0).prod() < 0.5 * np.ptp(shape, axis=0).prod():
         return None
-    return shown, count
+    return shown, count, used
+
+
+def _pairs(a: np.ndarray, b: np.ndarray) -> tuple[list[int], list[int]]:
+    """a의 점마다 b에서 가장 닮은 점. 둘째로 닮은 점과 비슷하면 뺀다."""
+    cv2 = _cv2()
+    good = [p[0] for p in cv2.BFMatcher(cv2.NORM_L2).knnMatch(a, b, k=2) if len(p) == 2 and p[0].distance < _RATIO * p[1].distance]
+    return [m.queryIdx for m in good], [m.trainIdx for m in good]
+
+
+def _locate(look: _Features, scene: tuple[np.ndarray, np.ndarray | None], size: tuple[int, int]) -> list[tuple[np.ndarray, int]]:
+    """찾은 물건마다 (사진 속 바깥 모양, 맞은 짝의 수)"""
+    points, descriptors = scene
+    if look.descriptors is None or descriptors is None or len(look.points) < MIN_MATCHES or len(points) < MIN_MATCHES:
+        return []
+    found: list[tuple[np.ndarray, int]] = []
+    q, t = _pairs(look.descriptors, descriptors)
+    if one := _fit(look, look.points[q], points[t], size, max(MIN_MATCHES, _MIN_SHARE * len(look.points))):
+        found.append(one[:2])
+    # 똑같은 물건이 둘이면 모습의 점마다 닮은 곳이 둘이라 위에서는 빠진다. 사진의 점에서 거꾸로 찾아 하나씩 떼어 낸다
+    t, q = _pairs(descriptors, look.descriptors)
+    src, dst = look.points[q], points[t]
+    need = max(_COPY_MATCHES, _COPY_SHARE * len(look.points))
+    for shape, _ in found:
+        away = ~_inside(dst, shape)
+        src, dst = src[away], dst[away]
+    while len(found) < MAX_COPIES and (more := _fit(look, src, dst, size, need)):
+        shape, count, used = more
+        found.append((shape, count))
+        away = ~(used | _inside(dst, shape))
+        src, dst = src[away], dst[away]
+    return found
+
+
+def _inside(points: np.ndarray, shape: np.ndarray) -> np.ndarray:
+    """사진 속 물건의 네모 안에 있는 점"""
+    return ((points >= shape.min(axis=0)) & (points <= shape.max(axis=0))).all(axis=1) if len(points) else np.zeros(0, dtype=bool)
 
 
 def _overlap(a: list[float], b: list[float]) -> float:
@@ -142,15 +177,14 @@ def add_registered(found: list[DetectionResult], photo: bytes, looks: list[tuple
     scene, size = _extract(gray, None, _SCENE_FEATURES), (gray.shape[1], gray.shape[0])
     hits = []
     for name, look in looks:
-        if hit := _locate(_look_features(look), scene, size):
-            shape, count = hit
+        for shape, count in _locate(_look_features(look), scene, size):
             box = [float(v) for v in (*shape.min(axis=0), *shape.max(axis=0))]
             hits.append((count, name, box, [[float(x), float(y)] for x, y in shape]))
     out = list(found)
     taken: list[list[float]] = []
     for count, name, box, shape in sorted(hits, key=lambda h: h[0], reverse=True):
         if any(_overlap(box, t) > 0.3 for t in taken):
-            continue  # 같은 물건의 다른 면
+            continue  # 같은 자리의 다른 면
         taken.append(box)
         same_spot = [d for d in out if d["class_name"] != "person" and _overlap(box, d["bbox_xyxy"]) > 0.5]
         if any(str(d["class_name"]).strip().lower() == name for d in same_spot):

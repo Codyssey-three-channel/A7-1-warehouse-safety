@@ -531,6 +531,7 @@
 - 윤곽 안쪽만 저장한다. 사람이 있으면 저장하지 않는다
 - 모델이 찾은 것에 더한다. 같은 물건을 두 번 세지 않는다
 - 보이지 않는다고 없다고 하지 않는다. 배우지 않은 물건의 수량 규칙은 점검 불가가 된다
+- 센 수는 "적어도 이만큼"이다. 최대 수량을 넘으면 알리고, 넘지 않으면 점검 불가다
 - 한 물건에 다른 면을 5개까지 등록한다. 등록, 더하기, 지우기 모두 결재를 받는다
 
 **끝난 기준**
@@ -538,9 +539,9 @@
 - [x] 배우지 않은 물건이 비워 둘 자리에 있으면 그 이름으로 알린다
 - [x] 다른 면이 보이거나 치웠을 때 "없음"으로 알리지 않는다
 - [x] 모습을 새로 등록하면 화면이 그대로여도 다시 찾는다
+- [x] 질문 조회(F-12)에서 직접 정한 이름으로 물을 수 있다
+- [x] 똑같은 물건이 여러 개면 보이는 만큼 세고, 실제보다 많이 세지 않는다
 - [ ] 실제 카메라 사진으로 찾는 비율을 잰다
-
-**아직 안 되는 것:** 질문 조회(F-12)에서 직접 정한 이름으로 묻기, 같은 물건 여러 개 세기
 
 **구현한 곳:** [`registered_look.py`](../../backend/app/services/registered_look.py), [`inspection_service.py`](../../backend/app/services/inspection_service.py), [`registration.py`](../../backend/app/api/registration.py), [`Looks.tsx`](../../frontend/src/components/Looks.tsx), [`SectorPages.tsx`](../../frontend/src/pages/SectorPages.tsx)
 
