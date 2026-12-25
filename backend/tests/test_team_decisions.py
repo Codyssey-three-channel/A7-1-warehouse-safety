@@ -197,3 +197,11 @@ def test_model_is_not_trusted_for_items_it_never_saw(tmp_path, monkeypatch):
     assert [d["class_name"] for d in model.detect(b"", 0.5)] == ["person"]
     weights.write_bytes(b"other")
     assert adapters.model_card(weights) is None
+
+
+def test_weights_name_fits_the_inspection_column():
+    """RF-DETR 가중치처럼 이름이 길어도 PostgreSQL의 32자 열에 들어가고, 서로 다른 파일은 다르게 남는다."""
+    limit = Inspection.__table__.c.model_version.type.length
+    assert adapters.weights_name("models/yolo26s_best_epoch67_run87.pt") == "yolo26s_best_epoch67_run87.pt"
+    a, b = (adapters.weights_name(f"models/rfdetr_small_checkpoint_best_total_{x}.pth") for x in ("run1", "run2"))
+    assert len(a) <= limit and len(b) <= limit and a != b
