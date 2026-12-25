@@ -1,6 +1,6 @@
 # 학습 과정과 결과
 
-물건을 찾는 모델은 우리 PC에서 직접 학습했다. 질문 조회 LLM은 학습하지 않고 모델끼리 비교만 했다. 사진, 라벨, 모델 파일은 Git에 없다.
+물건을 찾는 모델은 우리 PC에서 직접 학습했다. 질문 조회 LLM은 모델끼리 비교하고 Qwen3.5-4B를 세 번 학습했다. 기준을 모두 넘은 것이 없어 GPT를 기본으로 쓴다. 사진, 라벨, 모델 파일은 Git에 없다.
 
 ## 1. 자료
 
@@ -79,9 +79,11 @@
 | 할 일 | 이슈 |
 |---|---|
 | 직접 찍은 평가 사진으로 다시 재기 | [이슈 30](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/30), [이슈 31](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/31), [이슈 32](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/32) |
-| RF-DETR을 학습해 비교하기. 도구만 있고 **아직 학습하지 않았다** | [이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44) |
+| RF-DETR을 학습해 비교하기. **학습하는 중**이고 결과는 아직 없다 | [이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44) |
 | 장소를 나눠 다시 학습하기 | [이슈 45](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/45) |
-| 말통과 소화기 사진 모으기 | [이슈 46](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/46) |
+| 말통과 소화기 사진 모으기. 공개 사진으로 소화기 67장, 말통 41장을 모았고 **말통은 모자란다** | [이슈 46](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/46) |
+| 나무상자 사진 모으기 | [이슈 49](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/49) |
+| 합성 사진과 라벨 만들기 | [이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [이슈 82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82), [이슈 83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83) |
 
 ## 6. 질문 조회 LLM 비교
 
@@ -89,15 +91,15 @@
 
 | 모델 | 조회 (50) | 거절 (50) | 새 질문 (20) |
 |---|---:|---:|---:|
-| **GPT `gpt-5.4-mini` (기본)** | 45 | 50 | 20 |
-| Qwen3.5-9B | 38 | 48 | 15 |
-| Qwen3.5-4B | 36 | 50 | 14 |
+| **GPT `gpt-5.4-mini` (기본)** | 46 | 50 | 20 |
+| Qwen3.5-9B | 39 | 48 | 15 |
+| Qwen3.5-4B | 37 | 50 | 14 |
 | `qwen3:8b` | 24 | 50 | 11 |
 | `qwen3:4b` | 22 | 44 | 11 |
 
 - Qwen3.5 두 줄은 조건을 빠짐없이 적게 하고 낱말의 뜻을 붙인 뒤의 점수다. `qwen3` 두 줄은 그 전에 쟀다. 그래서 모델끼리의 차이로만 읽으면 안 된다.
 - 로컬로 바꾸면 Qwen3.5-4B를 권한다. 9B보다 작고 거절을 놓치지 않았다. 설정의 기본값은 아직 `qwen3:4b`다.
-- LLM은 아직 학습시키지 않았다. 계획은 [Qwen3.5-9B 파인튜닝 계획](../qwen_finetuning_plan.md)에 있다. 질문과 함께 보내는 설명과 형식만 고쳤다.
+- 위 표는 학습하지 않고 질문과 함께 보내는 설명과 형식만 고친 점수다. 그 뒤 Qwen3.5-4B를 세 번 학습했지만 기준을 모두 넘은 것이 없다. 새 자료(v6)로 하는 학습이 남았다([이슈 65](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/65)). 계획은 [Qwen3.5-9B 파인튜닝 계획](../qwen_finetuning_plan.md)에 있다.
 - 로컬 LLM의 속도는 GPU에서 재지 않았다.
 
 점수를 재는 방법과 한계는 [LLM 연결 5절](../llm_connection.md#5-확인한-것)에 있다.

@@ -1,7 +1,7 @@
 # 외부 환경 실행 런북 (데이터 확보 → 파인튜닝 → 운영 배포 → 추가 학습)
 
 - **작성일:** `2026-12-20`
-- **기준 버전:** `MVP v1.4` (PR `#17` 머지 완료, 자동 검증 `112/112` 통과, Alembic `0004_revoked_tokens`)
+- **기준 버전:** `MVP v1.4` (작성할 때 기준. 지금 Alembic은 `0013_camera_moved`)
 - **목적:** 샌드박스 외부의 **국내 IP PC / GPU 서버 / 실제 현장 창고**에서 이어서 실행할 모든 작업을 **실행 순서대로 복사-붙여넣기 가능하게** 정리한 단계별 가이드입니다.
 - **포함 범위:** 데이터셋 확보, `Q40` 평가셋 동결, **파인튜닝(Stage 0~2)**, **승격 게이트·ONNX 변환(Stage 4)**, 운영 서버 배포/백업/TLS, 현장 NVR·Edge 연동, 그리고 운영 중 **추가 학습/재학습 루프(Stage 3)**까지 전 과정 포함.
 
@@ -50,8 +50,8 @@ Step 0  환경·계정·디스크 사전 준비
 # 기본 저장소 및 환경 점검 (한 번만 실행)
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements.txt
-.venv/bin/pytest backend/tests -q                         # 85 passed 확인
-python3 -m unittest scripts/dataset/test_dataset_pipeline.py -q   # 10 OK
+.venv/bin/pytest backend/tests -q                         # 516 passed 확인
+python3 -m unittest scripts/dataset/test_dataset_pipeline.py -q   # 13 OK
 python3 -m unittest scripts/training/test_training_pipeline.py -q # 4 OK
 ```
 
@@ -109,10 +109,12 @@ python3 scripts/dataset/remap_and_merge.py \
 
 ## Step 2. `Q40` 현장 직접 촬영 `test` 평가셋 구축 · 동결 (`v1.0`)
 
+> **2026-12-25 변경:** 이번에는 직접 찍지 않고 [합성 평가 사진](synthetic_data_guide.md#구역-판정을-재는-사진)으로 대신한다. 아래는 현장에서 찍을 때의 순서다.
+
 상세 촬영 수량과 다양성 체크리스트는 [`./q40_test_capture_guide.md`](./q40_test_capture_guide.md)를 따릅니다.
 
 1. 기준 창고(`Q40` 연구소 겸 소형 창고)에서 **주간/야간/역광/가림/경계 걸침** 조건으로 촬영:
-   - `KEEP_OUT` 막힘/사람 진입 (`cardboard_box`, `wood_crate`, `hand_cart`, `person`)
+   - `KEEP_OUT` 막힘 (`cardboard_box`, `wood_crate`, `hand_cart`). 사람은 찍지 않는다
    - `jerrycan` **3개(정상) / 2개(`LOW`) / 0개(`FULL`)**, `fire_extinguisher` **2개 / 1개 / 0개**
    - 오탐 음성 샘플(노란 안전선·그림자·적색 박스 등)
    - 구역별 바닥 4점 **실측 `cm` 거리** 동시 메모
@@ -249,7 +251,7 @@ curl -X POST https://safety.your-company.internal/api/v1/system/bootstrap-admin 
 
 ### 7-2. TLS 443 · 한글 PDF · 백업 cron · 법령 서명
 - **TLS 443:** [`../infra/nginx/nginx.tls.conf.example`](../infra/nginx/nginx.tls.conf.example)을 참고해 사내 인증서(`fullchain.pem`, `privkey.pem`) 마운트 → `HSTS` 및 HTTP→HTTPS `301` 활성화 확인.
-- **한글 공식 보고서 PDF:** 운영 백엔드 이미지에 `reportlab` 및 한글 TTF(`NotoSansKR-Regular.ttf` 등)를 설치하고 `.env.prod`에 `PDF_FONT_PATH=/usr/share/fonts/...` 지정.
+- **한글 공식 보고서 PDF:** `reportlab`과 나눔 글꼴은 백엔드 이미지에 들어 있다. 다른 글꼴을 쓸 때만 `.env.prod`에 `PDF_FONT_PATH`를 지정.
 - **백업 & 복구 리허설:** [`../scripts/ops/README.md`](../scripts/ops/README.md)의 명령으로 일일 cron 등록 + 월 1회 빈 서버에서 복구 리허설. 사진 저장소의 버전 기록은 켜지 않는다(지운 사진이 보관 기간 뒤에 남는다).
 - **첫 설치 뒤 등록:** `bootstrap-admin`으로 관리자를 만든 다음, 관리 화면에서 현장 관리자와 안전 담당자를 등록합니다. 본인 결재가 금지되어 있어 **두 사람 이상 등록해야** 카메라와 구역을 승인할 수 있습니다. 그다음 카메라 등록 → 사진 한 장 점검 → 바닥 거리 보정 → 구역 등록 순서로 진행합니다.
 - **사진 저장소:** `minio/minio` 이미지를 Docker Hub에서 받을 수 없어 SeaweedFS로 바꿨다. S3 규격이 같아 코드와 `MINIO_` 변수 이름은 그대로다.
@@ -267,7 +269,7 @@ curl -X POST https://safety.your-company.internal/api/v1/system/bootstrap-admin 
    sudo journalctl -u safety-cv-edge -f
    ```
 3. **NTP 시각 동기화:** Edge·중앙 서버 간 `clock_skew_warn_sec=30` 이내 확인 (`chronyc tracking` 또는 `timedatectl status`).
-4. **카메라 4점 바닥 Homography 보정:** 웹 UI `카메라·4점 보정` 화면에서 구역별 바닥 사각형 4점 + 줄자 실측 `cm` 입력(재투영 오차 `≤ 5cm` 권장) → `F-15` 결재 승인.
+4. **카메라 4점 바닥 Homography 보정:** 웹 UI `카메라·바닥 거리 보정` 화면에서 구역별 바닥 사각형 4점 + 줄자 실측 `cm` 입력(재투영 오차 `≤ 5cm` 권장) → `F-15` 결재 승인.
 5. **Shadow 운영(3~7일):** 기존 운영 방식과 병행해 오탐·미탐·`AMBIGUOUS`/`UNVERIFIABLE` 비율을 점검한 뒤 정식 알림 활성화.
 
 ---

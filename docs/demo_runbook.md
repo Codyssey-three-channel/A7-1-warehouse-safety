@@ -3,7 +3,7 @@
 > **먼저 읽을 것:** 아래 내용 가운데 보관 기간, 알림 조건, 외부 LLM 사용 등은 2026-12-22에 바뀌었다. 다른 곳은 [통합 명세](team_spec_2026-12-22.md)가 우선한다.
 
 - **작성일:** 2026-12-20
-- **기준 브랜치:** `arena/e8cfbc49-a7-1-kim-giyeop`
+- **기준 브랜치:** `main`
 - **기준 시나리오:** `연구소 겸 소형 창고` (`Q40`) · 보수적 임시 프리셋(`Q35`/`Q36`)
 - **고지:** 본 시스템의 자동 스냅샷 점검은 **법정 안전 점검 및 사람의 현장 확인을 대체하지 않습니다.** 질문 조회는 `LLM_BACKEND=api`일 때만 질문 문장을 외부로 보내며(사진과 조회 결과는 보내지 않음), 실촬영 분리 평가셋(`Q40`) 검증 전 모델 성능 수치를 보장하지 않습니다.
 
@@ -43,7 +43,7 @@ npm run dev -- --host 0.0.0.0 --port 5173
 cp .env.example .env
 docker compose --profile central --profile edge up -d
 ```
-- 로컬 LLM(`Ollama` + `Gemma`) 포함 시 `--profile llm` 추가 (`Tier 1`: `gemma3:4b`, `Tier 2`: `gemma3:1b` 또는 `Mock`).
+- 로컬 LLM(`Ollama` + `Qwen`) 포함 시 `--profile llm` 추가 (`Tier 1`: `qwen3:4b`, `Tier 2`: `qwen3:1.7b`·`qwen2.5:3b` 또는 `Mock`).
 
 ---
 
@@ -86,9 +86,9 @@ docker compose --profile central --profile edge up -d
    - 알림 상세(`SCR-07`)에서 **[우선 확인 종결 결재 상신 (F-15)]** → `safety@local`(1차) → `manager@local`(최종) 승인 후에만 `RESOLVED` 전환 + SHA-256 스냅샷 생성
 4. **`UC-04` 소화기 부재 (`FULL_ABSENCE`, 우선 안전/법정 참고 구역)**
    - **[UC-04 소화기 부재]** 클릭 → `CAM-02 소화기존-03` (`is_priority_safety=True`) 부재 감지 및 **`PRIORITY` (`우선 확인`)** 경고 생성 확인 (일반 비우선 필수품은 `NEEDS_REVIEW`)
-5. **`UC-05` 말통 수량 감소 (`3 → 2 → 0`) & `CLEAR-CAM2` 자동 종결**
-   - **[UC-05 말통 2/3]** → `LOW_QUANTITY` / `주의`(보충 필요)
-   - **[CAM-02 정상 복구]** → `CAUTION` 자동 `RESOLVED` 전환 (`allow_auto_resolve=true`)
+5. **`UC-05` 말통 수량 감소 (`3 → 2 → 0`) & `CLEAR-CAM2` 정상 복구**
+   - **[UC-05 말통 2/3]** → `LOW_QUANTITY` / `확인 필요`(말통은 위험물이라 `주의`보다 한 단계 높다)
+   - **[CAM-02 정상 복구]** → `사후처리 대기`(`POST_ACTION_PENDING`)로 전환. 자동 종결은 `주의` 등급만 된다
    - **[UC-05 말통 0/3]** → `FULL_ABSENCE` / `우선 확인` (결재 종결 필수)
 6. **`UC-06` 경계 걸침 (`BOUNDARY`)**
    - **[UC-06 경계 걸침]** → `주의` 표시 + **`걸침(위반 제외)`** 태그, 보고서(`SCR-08`) 위반 건수 제외 확인
@@ -126,6 +126,6 @@ DATABASE_URL="sqlite:///./data/demo.db" .venv/bin/alembic -c backend/alembic.ini
 
 ## 5. 향후 진행 예정 항목 (외부 환경 필요)
 
-- **AI-Hub (`dataSetSn=510`) 다운로드·리매핑·검증** (승인 및 국내 IP 환경 필요): `bash scripts/dataset/run_aihub_510_pipeline.sh list` → `run "<KEY1>,<KEY2>" "UA-02,UA-04,UC-18,UC-19,UC-20" 5000` (`UC-04` 미존재 → `UA-02/04` 반영, `UC-18` 빈 라벨 보존, `SO-22` 수동 선별 jsonl)
+- **AI-Hub (`dataSetSn=510`) 다운로드·리매핑·검증**: 2026-12-23에 [학습](training_results_2026-12-23.md)까지 마쳤다. 다시 받을 때 (승인 및 국내 IP 환경 필요): `bash scripts/dataset/run_aihub_510_pipeline.sh list` → `run "<KEY1>,<KEY2>" "UA-02,UA-04,UC-18,UC-19,UC-20" 5000` (`UC-04` 미존재 → `UA-02/04` 반영, `UC-18` 빈 라벨 보존, `SO-22` 수동 선별 jsonl)
 - **Roboflow 공개 데이터셋 4종 최신 `version`/라이선스 재확인**: `fireextinguisher-z5atr`, `fire-extinguisher-detection`, `cart-detection` (`--version`)
-- **열린 팀 안건 (`docs/decisions_2026-12-20.md` §5):** 12/22 회의, 전용 서버 실기/Ollama 벤치마크, `Q40` 직접 촬영 `test` 평가셋 구축, 법정 `cm` 기준표, 실제 NVR/배포
+- **열린 팀 안건 (`docs/decisions_2026-12-20.md` §5):** 전용 서버 실기/Ollama 벤치마크, `Q40` 직접 촬영 `test` 평가셋 구축(이번에는 합성 평가 사진으로 대신함), 법정 `cm` 기준표, 실제 NVR/배포

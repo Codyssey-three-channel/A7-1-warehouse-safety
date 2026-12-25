@@ -30,7 +30,7 @@
 [Zone E: 데이터 폐쇄망]         [Zone F: 내부 AI 망]      [허용 Egress (선택)]
   PostgreSQL (5432)              local-llm (11434)         Slack / SMTP
   Redis (6379)                   * 외부 Egress 전면 DENY   (P1 · 알림 전용 화이트리스트)
-  MinIO (9000)
+  SeaweedFS (8333)
   * 외부 인바운드·인터넷 전면 DENY
 ```
 
@@ -43,11 +43,11 @@
 | 사용자 브라우저 | `proxy` | `HTTPS / 443` | Inbound | TLS 1.2/1.3 + JWT/Cookie | 유일한 사용자 접점 |
 | `edge-agent` | `proxy` | `HTTPS / 443` | Outbound | TLS + mTLS(운영) 또는 Rotating Edge Token | `/api/v1/edge/ingest` 전용 (`AMBIGUOUS` 시 원본 동봉, `Q29`) |
 | `edge-agent` | IP CCTV / NVR | `RTSP / 554`, NVR API | Outbound | 읽기 전용 계정 (내부 VLAN) | 인터넷 미노출 |
-| `worker-cv` | `minio` | `HTTP(S) / 9000` | 내부 | Access/Secret Key | 선업로드된 원본 재확인 조회 (`Q29`) |
+| `worker-cv` | `object-storage` | `HTTP(S) / 8333` | 내부 | Access/Secret Key | 선업로드된 원본 재확인 조회 (`Q29`) |
 | `proxy` | `web` / `api` | `HTTP / 8080, 8000` | 내부 | Docker internal network | 외부 직접 노출 금지 |
 | `api` / `worker-*` | `postgres` | `TCP / 5432` | 내부 | 역할별 계정(`app_rw` / `llm_ro`) | LLM 조회는 `llm_ro`만 |
 | `api` / `worker-*` / `beat` | `redis` | `TCP / 6379` | 내부 | 비밀번호(`requirepass`) | 내부망 전용 |
-| `api` / `worker-*` | `minio` | `HTTP(S) / 9000` | 내부 | Access/Secret Key (IAM 정책) | **외부 노출 금지 · FastAPI 스트리밍 프록시(`Q30`)** |
+| `api` / `worker-*` | `object-storage` | `HTTP(S) / 8333` | 내부 | Access/Secret Key (IAM 정책) | **외부 노출 금지 · FastAPI 스트리밍 프록시(`Q30`)** |
 | `api` | `local-llm` | `HTTP / 11434` | 내부 | 내부망 격리 + 토큰(옵션) | 외부 Egress `DENY` |
 | `worker-default` | **`Slack` / `SMTP` (P1, `Q39`)** | `HTTPS / 443`, `SMTPS / 465` | Outbound | 환경변수 토큰/TLS | 화이트리스트 도메인만 |
 | 전체 노드 | NTP 서버 (사내/지정) | `UDP / 123` | Outbound | 사내 Stratum 권장 | `captured_at` 정합성 필수 |
@@ -70,7 +70,8 @@
   - `server_tokens off;`, `X-Request-ID` 생성/전파, `/healthz` · `/readyz` 프록시(개발 환경 `vite.config.ts`도 동일하게 `/api`·`/healthz`·`/readyz` 프록시)
   - `/api/v1/auth/login` 속도 제한(`limit_req_zone login_rl:10m rate=10r/m`, `burst=5 nodelay`, 초과 시 `429`) — DB 5회 실패 잠금과 이중 방어
   - SSE `/api/v1/events/stream` 무버퍼링(`proxy_buffering off`, `X-Accel-Buffering: no`, `proxy_read_timeout 3600s`)
-- **Docker 운영 분리 (`docker-compose.yml` + `docker-compose.prod.yml`):** `minio:RELEASE.2025-09-07T16-13-09Z`, `ollama:0.40.24`, `mediamtx:1.22.1` 고정 태그 사용 *(MinIO 저장소 2026-04-25 아카이브 주의: 보안 패치 `RELEASE.2025-10-15T17-29-55Z` 직접 빌드 또는 Garage/SeaweedFS 검토)*, `migrator` 원샷(`alembic upgrade head`) 완료 후 `api`/`worker-*` 기동.
+  - 영상 점검 `/api/v1/inspections/video`는 `proxy_read_timeout 900s`, 요청 버퍼링 끔. 본문 상한은 `client_max_body_size 210M`
+- **Docker 운영 분리 (`docker-compose.yml` + `docker-compose.prod.yml`):** `chrislusf/seaweedfs:4.59`, `ollama:0.40.24`, `mediamtx:1.22.1` 고정 태그 사용, `migrator` 원샷(`alembic upgrade head`)과 `db-hardening`(계정별 권한) 완료 후 `api`/`worker-*` 기동.
 
 ---
 

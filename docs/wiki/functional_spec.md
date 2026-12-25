@@ -14,12 +14,12 @@
 | F-02 | 카메라와 사진 입력 | giyeop | 확인 필요 | [이슈 3](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/3) |
 | F-03 | 구역 규칙과 바닥 거리 보정 | giyeop | 됨 | [이슈 4](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/4) |
 | F-04 | 물체 등록과 윤곽 찾기 | giyeop | 됨 | [이슈 5](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/5) |
-| F-05 | 물건 찾기와 구역 판정 | cheol | 확인 필요 | [이슈 6](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/6) |
+| F-05 | 물건 찾기와 구역 판정 | cho | 확인 필요 | [이슈 6](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/6) |
 | F-06 | 애매한 사진을 원본으로 다시 보기 | giyeop | 됨 | [이슈 7](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/7) |
 | F-07 | 알림의 상태와 종결 | giyeop | 됨 | [이슈 8](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/8) |
 | F-08 | 이탈, 사용 중, 수량 | giyeop | 확인 필요 | [이슈 9](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/9) |
-| F-09 | 안전 알림, 재알림, 상급자 알림 | cheol | 확인 필요 | [이슈 10](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/10) |
-| F-10 | 보고서 | cho | 확인 필요 | [이슈 11](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/11) |
+| F-09 | 안전 알림, 재알림, 상급자 알림 | giyeop | 확인 필요 | [이슈 10](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/10) |
+| F-10 | 보고서 | cho | 됨 | [이슈 11](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/11) |
 | F-11 | 교육과 개선 기록 | giyeop | 됨 | [이슈 12](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/12) |
 | F-12 | 질문 조회와 용어 사전 | cho | 확인 필요 | [이슈 13](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/13) |
 | F-13 | 학습용 사진 모으기 | giyeop | 됨 | [이슈 14](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/14) |
@@ -158,7 +158,7 @@
 
 ## F-05 물건 찾기와 구역 판정
 
-**담당:** cheol 작성자 · **상태:** 확인 필요 (코드와 자동 시험은 있지만 실제 장비, 서비스, 사진으로 확인하지 못했다) · **통합 명세:** A2, A3, A10, A15, C4
+**담당:** cho 작성자 · **상태:** 확인 필요 (코드와 자동 시험은 있지만 실제 장비, 서비스, 사진으로 확인하지 못했다) · **통합 명세:** A2, A3, A10, A15, C4
 
 사진 한 장에서 물건을 한 번만 찾고, 그 카메라의 모든 구역에 대해 정상, 걸침, 이탈, 없음, 볼 수 없음을 판정한다.
 
@@ -178,7 +178,7 @@
 
 **남은 것**
 
-- 모델과 신뢰도, 걸침 기준은 평가 사진이 있어야 정한다
+- 모델과 신뢰도, 걸침 기준은 다섯 물건을 다시 학습한 모델을 평가 사진으로 재고 정한다 ([이슈 32](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/32), [이슈 47](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/47))
 
 **구현한 곳:** [`zone_inspector.py`](../../backend/app/services/zone_inspector.py), [`geometry.py`](../../backend/app/services/geometry.py), [`adapters.py`](../../backend/app/services/adapters.py), [`model_cards.json`](../../backend/app/model_cards.json)
 
@@ -290,7 +290,7 @@
 
 ## F-09 안전 알림, 재알림, 상급자 알림
 
-**담당:** cheol 작성자 · **상태:** 확인 필요 (코드와 자동 시험은 있지만 실제 장비, 서비스, 사진으로 확인하지 못했다) · **통합 명세:** A1, A4, A6, A7, B4, B9
+**담당:** giyeop 작성자 · **상태:** 확인 필요 (코드와 자동 시험은 있지만 실제 장비, 서비스, 사진으로 확인하지 못했다) · **통합 명세:** A1, A4, A6, A7, B4, B9
 
 주의, 확인 필요, 우선 확인의 세 단계로 알리고, 처리되지 않으면 다시 알린다.
 
@@ -329,7 +329,7 @@
 
 ## F-10 보고서
 
-**담당:** cho 작성자 · **상태:** 확인 필요 (코드와 자동 시험은 있지만 실제 장비, 서비스, 사진으로 확인하지 못했다) · **통합 명세:** A8, B2
+**담당:** cho 작성자 · **상태:** 됨 (코드와 자동 시험이 있다) · **통합 명세:** A8, B2
 
 일, 주, 월, 년 단위로 점검과 조치를 모으고 공식본은 결재를 거쳐 PDF로 남긴다.
 
@@ -407,11 +407,11 @@
 **끝난 기준**
 
 - [x] 다른 사업장의 자료를 묻는 질문과 바꾸라는 요청을 모두 막는다
-- [ ] **현장에서 쓰는 질문 20개 이상**으로 잰 점수가 있다
+- [x] **현장에서 쓰는 질문 20개 이상**으로 잰 점수가 있다
 
 **남은 것**
 
-- 현장 질문과 용어 확인은 [할 일] C1 이슈에서 한다
+- 로컬 LLM을 학습하고 쓸지 정한다 ([이슈 60](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/60), [이슈 65](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/65), [이슈 66](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/66))
 
 **구현한 곳:** [`llm_query.py`](../../backend/app/services/llm_query.py), [`date_range.py`](../../backend/app/services/date_range.py), [`glossary.py`](../../backend/app/services/glossary.py), [`adapters.py`](../../backend/app/services/adapters.py)
 
@@ -475,6 +475,7 @@
 **남은 것**
 
 - 자동 삭제가 되는지 얼마나 자주 확인할지 사업장이 정한다 ([법령 참고표](../legal_reference_table.md#3-보관-기간의-근거-b3))
+- 사진을 지운 기록의 법령 해석을 안전 담당자나 멘토가 확인한다 ([이슈 75](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/75))
 
 **구현한 곳:** [`deps.py`](../../backend/app/api/deps.py), [`security.py`](../../backend/app/core/security.py), [`record_retention.py`](../../backend/app/services/record_retention.py), [`sites.py`](../../backend/app/services/sites.py)
 

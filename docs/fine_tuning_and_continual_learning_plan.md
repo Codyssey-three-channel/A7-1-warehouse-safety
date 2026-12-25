@@ -13,13 +13,13 @@
 | 구분 | 현재 코드/스크립트 상태 | 구현 여부 | 비고 |
 |---|---|---|---|
 | 표준 클래스 정의 (`Q37`) | `scripts/dataset/manifest.json` v1.2 (`6클래스`: `person` + 파인튜닝 5종) | ✅ 완료 | 수량 PoC: `jerrycan: 3`, `fire_extinguisher: 2` |
-| AI-Hub `510`·Roboflow 파이프라인 | `download_datasets.py`, `remap_and_merge.py`, `validate_splits.py`, `run_aihub_510_pipeline.sh` | ✅ 완료 (다운로드 대기) | `UA-02/04`·`UC-18/19/20`, `UC-18` 빈 라벨 보존, `SO-22` 수동 선별 jsonl, `10/10` 단위 테스트 |
+| AI-Hub `510`·Roboflow 파이프라인 | `download_datasets.py`, `remap_and_merge.py`, `validate_splits.py`, `run_aihub_510_pipeline.sh` | ✅ 완료 (2026-12-23에 받아서 학습) | `UA-02/04`·`UC-18/19/20`, `UC-18` 빈 라벨 보존, `SO-22` 수동 선별 jsonl, `13/13` 단위 테스트 |
 | `Q7` 합성/`test` 혼입 하드 차단 | DB `CHECK (NOT (is_synthetic AND split='test'))`, API `422`, `remap_and_merge.py`, `validate_splits.py` | ✅ 완료 | 4중 가드 |
 | 가중치 무결성·추적 | `inspections`에 `model_id`, `model_version`, `weights_sha256`, `conf_threshold` 기록 | ✅ 완료 | `adapters.py` SHA-256 계산 및 fail-closed 로더 |
 | `custom-datasets` API (`F-13`) | `GET/POST /custom-datasets`, `POST /samples`(`asset_id` 연동), `GET /export`, `POST /from-false-positives` (`auth_hierarchy.py`) | ✅ 완료 | `Q7` 검증 내장, `FALSE_POSITIVE` 승인 건 `retrain_pool` 추출 완료 |
 | `custom-datasets` UI (`SCR-05`) | `DatasetUpload.tsx`에서 사진 여러 장 올리기 | 🟡 부분 구현 | 박스 검수·버전 비교 UI는 P2 현장 연동 시 확장 |
 | 추론 벤치마크 CLI | `scripts/bench/benchmark_inference.py` | ✅ 완료 | 실서버 GPU/Ollama 실행 대기 |
-| **학습·평가·ONNX 변환 스크립트** | `scripts/training/{train_yolo,eval_on_q40,export_onnx,build_retrain_pool}.py` + `configs/train/baseline_6class.yaml` | ✅ 골격·검증 완료 | `4/4` 단위 테스트 통과 (실학습만 외부 GPU+데이터 확보 시 실행) |
+| **학습·평가·ONNX 변환 스크립트** | `scripts/training/{train_yolo,eval_on_q40,export_onnx,build_retrain_pool}.py` + `configs/train/baseline_6class.yaml` | ✅ 골격·검증 완료 | `4/4` 단위 테스트 통과 ([첫 학습](training_results_2026-12-23.md)은 2026-12-23에 마침) |
 
 ---
 
@@ -31,7 +31,7 @@
 |---:|---|---|---:|---|
 | `0` | `person` | 사전학습 활용 + 도메인 보정 | — | AI-Hub `510` (`WO-01`/`WO-02`) |
 | `1` | `cardboard_box` | 파인튜닝 | — | AI-Hub `510` (`SO-03`) + 현장 `train` 보강 |
-| `2` | `wood_crate` | 파인튜닝 | — | AI-Hub `510` / Roboflow `wooden crate` 검색군(CC BY 4.0. 팔레트는 다른 물건이라 쓰지 않는다) |
+| `2` | `wood_crate` | 파인튜닝 | — | AI-Hub `510` 선별본에는 없음. 공개 사진 78장, 합성 사진, Roboflow `wooden crate` 검색군(CC BY 4.0. 팔레트는 다른 물건이라 쓰지 않는다) |
 | `3` | `fire_extinguisher` | 파인튜닝 (소형 객체 주의) | **`2`** | AI-Hub `510` (`SO-12`, `UC-18` 빈 라벨) + Roboflow `z5atr`(3,262장) + `projet-3a` v3(580장) |
 | `4` | `jerrycan` | **집중 보강** (공개셋 희소) | **`3`** | Roboflow `jerrycans` v2(원본 36/증강 86장) + **합성(`train` 전용)** + 현장 `train` 촬영 + `SO-22` 수동 선별 |
 | `5` | `hand_cart` | **집중 보강** (공개셋 희소) | — | AI-Hub `510` 대차/파렛트트럭 + Roboflow `cart-detection`(102장) + 현장 `train` 촬영 |
@@ -57,7 +57,7 @@
 ## 3. 단계별 파인튜닝 · 추가 학습 로드맵 (Stage 0 → 4)
 
 ### Stage 0. 사전학습 베이스라인 측정 (`Q1` 비교용)
-- **목적:** 파인튜닝 전 사전학습 모델의 실제 한계 파악 및 `YOLOv8n`(현 기본) vs `YOLO26s` 어댑터 비교 근거 확보.
+- **목적:** 파인튜닝 전 사전학습 모델의 실제 한계 파악 및 `YOLOv8n` vs `YOLO26s`(지금 임시로 쓰는 것) 어댑터 비교 근거 확보.
 - **실행:** 동일 `Q40` `test` 세트에 대해 `mAP50`, `mAP50-95`, 클래스별 `Precision`/`Recall`, `AMBIGUOUS` 구간 비율(`0.20~0.60`), 추론 지연(`ms/frame`, Tier 1 GPU / Tier 2 CPU) 기록.
 - **산출물:** `reports/eval_stage0_baseline_<model>.json` (`weights_sha256` 포함).
 
@@ -124,7 +124,7 @@
 
 | 실행 환경 | 권장 용도 | 데이터 보안 규칙 |
 |---|---|---|
-| **Tier 1 현장 전용 서버 (`RTX 3060 12GB` / `4060 8GB+`, `32GB RAM`)** | Stage 1~3 파인튜닝 + 운영 추론 + `gemma3:4b` | 모든 현장 사진이 온프레미스 폐쇄망 내부에 유지 (**권장**) |
+| **Tier 1 현장 전용 서버 (`RTX 3060 12GB` / `4060 8GB+`, `32GB RAM`)** | Stage 1~3 파인튜닝 + 운영 추론 + `qwen3:4b`(로컬 LLM을 쓸 때) | 모든 현장 사진이 온프레미스 폐쇄망 내부에 유지 (**권장**) |
 | **Tier 2 CPU 전용 서버 (`16GB RAM`)** | 운영 추론 전용 (`ONNX` + `MobileSAM` lazy unload) | 학습은 별도 GPU PC에서 수행 후 `weights` + `sha256` 반입 |
 | **외부 GPU (Kaggle, Colab 등 해외 서비스)** | **`Roboflow` + 합성 데이터 Stage 1~2 실험 전용** ([Kaggle 안내](kaggle_training_guide.md)) | **고객/현장 실촬영 사진 외부 반출 금지** (별도 비식별·서면 승인 없는 한 금지; AI-Hub 데이터는 국외 반출 제한이 있어 금지) |
 
@@ -138,7 +138,7 @@
 - **기각:** Kubeflow, 분산 멀티-GPU 오케스트레이터, 실시간 자동 재학습/자동 배포(CD for ML), 대규모 MLflow 클러스터.
 - **적합 대안 (1~3개 사업장 규모):**
   - 실험 설정: Git 관리 YAML (`configs/train/*.yaml`)
-  - 가중치/평가 보관: 버전 폴더 + `weights_sha256` JSON + `MinIO`(`assets-persistent` 또는 별도 `models` 버킷)
+  - 가중치/평가 보관: 버전 폴더 + `weights_sha256` JSON + SeaweedFS(`assets-persistent` 또는 별도 `models` 버킷)
   - 데이터 버전: `manifest_records.jsonl` + `remap_report.json` + `custom_datasets.version`
 
 ---
@@ -147,9 +147,9 @@
 
 | 우선순위 | 작업 항목 | 예상 산출물 |
 |---|---|---|
-| **P1** | 학습·평가·ONNX 변환 CLI 구축 | `scripts/training/{train_yolo.py,eval_on_q40.py,export_onnx.py}` (`weights_sha256`·JSON 리포트 자동 출력) |
+| **P1** | ✅ 학습·평가·ONNX 변환 CLI 구축 | `scripts/training/{train_yolo.py,eval_on_q40.py,export_onnx.py}` (`weights_sha256`·JSON 리포트 자동 출력) |
 | **P1** | `custom-datasets` 이미지 업로드(`asset_id`) & YOLO Export API | `backend/app/api/auth_hierarchy.py` 확장 + `T-DS-03` 테스트 |
-| **P1** | `FALSE_POSITIVE` 승인 건 → `retrain_pool` 후보 추출 CLI | `scripts/training/build_retrain_pool.py` (Replay Buffer 20~30% 혼합 + `validate_splits.py` 호출) |
+| **P1** | ✅ `FALSE_POSITIVE` 승인 건 → `retrain_pool` 후보 추출 CLI | `scripts/training/build_retrain_pool.py` (Replay Buffer 20~30% 혼합 + `validate_splits.py` 호출) |
 | **P2** | `SCR-05` 다각도 촬영·라벨 검수·버전 비교 UI 보강 | `frontend/src/pages/` 확장 |
 | **P2** | `2단계 재확인` 경량 점수 모델 실험 (`quality_features_json`) | `AMBIGUOUS` 성공/실패 사례 축적 후 착수 (`mvp_spec_v1.md` P2) |
 

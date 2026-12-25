@@ -27,7 +27,7 @@
 
 ```text
 [640px 프레임 (Edge)]
-  │ 0) 변화 감지(통합 명세 A15): 마지막으로 탐지한 사진과 같으면 그 결과를 다시 쓴다. 중요 구역 카메라는 늘 탐지
+  │ 0) 변화 감지(통합 명세 A15, 중앙 서버에서 한다): 마지막으로 탐지한 사진과 같으면 그 결과를 다시 쓴다. 중요 구역 카메라는 늘 탐지
   │ 1) DetectorAdapter.detect() — 카메라 프레임당 **1회 추론** (기본 YOLOv8n conf 0.40, Q38)
   │ 2) 스냅샷 기반(Q16: 트래킹 미사용) 3상태 분류:
   │      - DETECTED / NOT_DETECTED / AMBIGUOUS
@@ -112,7 +112,7 @@
 
 | 대상 클래스 (`Q37`) | 데이터셋 후보 · 출처 | 규모 · 라벨 | 라이선스 · 주의 |
 |---|---|---|---|
-| 창고 전반·대차·통로 사람·적재 불량 | **AI-Hub 「물류창고 내 작업 안전」** (`dataSetSn=510`) | 576,908장(14개+ 창고), `bbox`+`polygon` JSON | **승인 완료 · 국내 IP 다운로드 대기** (`UA-02/04`·`UC-18/19/20`, `UC-18` 빈 라벨 보존, `SO-22` 수동 선별; `UC-04` 미존재) |
+| 창고 전반·대차·통로 사람·적재 불량 | **AI-Hub 「물류창고 내 작업 안전」** (`dataSetSn=510`) | 576,908장(14개+ 창고), `bbox`+`polygon` JSON | **받아서 골라 학습했다** ([학습 과정](../wiki/training.md)) (`UA-02/04`·`UC-18/19/20`, `UC-18` 빈 라벨 보존, `SO-22` 수동 선별; `UC-04` 미존재) |
 | `fire_extinguisher` | Roboflow `FireExtinguisher` (`fireextinguisher-z5atr`) | 3,262장, 8클래스(`Fire_Exit` 등) | **CC BY 4.0 확인 (2026-12-20)** · Export UI 버전 확인 필요 |
 | `fire_extinguisher` | Roboflow `Projet 3A` (`fire-extinguisher-detection`) | 580장 | **CC BY 4.0 확인 (2026-12-20)** · `version=3` |
 | `jerrycan` | Roboflow `Jerrycans` (`ansfer/jerrycans-uaog4`) | 원본 36장 / 증강 86장 (소량) | **CC BY 4.0 확인 (2026-12-20)** · `version=2` · **합성 보강(`train` 전용) + 직접 촬영 필수** |
@@ -132,7 +132,7 @@
   │           └─ FastAPI SSE(/events/stream) → 브라우저 실시간 갱신
   ├─ 비동기(P1): Celery `notify.dispatch`
   │     └─ notification_policies 조회 → NotifierAdapter (**`Slack` 웹훅 / `SMTP` 이메일**, Q39)
-  │           └─ notification_deliveries 기록 (실패 시 3회 백오프 재시도)
+  │           └─ notification_deliveries 기록 (실패하면 `FAILED`로 적는다. 다시 보내지 않고 다음 재알림 때 새로 보낸다)
   └─ 주기(Beat):
         ├─ 미확인 이벤트: remind_interval_sec 도달 시 재알림
         ├─ 장기 미확인: escalate_after_sec 도달 시 BACKUP→SAFETY→FIELD 승격
@@ -146,7 +146,7 @@
 ```text
 [자연어 입력]
   │ 1) 스키마 메타데이터 + 사용자 역할/site_id 컨텍스트 구성 (이미지/원본행 미포함)
-  │ 2) **`Ollama` + `Gemma` 소형 모델** 호출 (`gemma3:4b` GPU / `gemma3:1b` CPU, `num_ctx=4096`, `KEEP_ALIVE=2m`, 외부 Egress 차단, Q39·Q41 · Mock 병행)
+  │ 2) **`Ollama` 소형 모델** 호출 (기본값 `qwen3:4b`, `num_ctx=4096`, `KEEP_ALIVE=2m`, 외부 Egress 차단, Q39·Q41 · Mock 병행)
   │ 3) JSON Schema 엄격 검증 (실패 시 오류 피드백 포함 최대 2회 재시도)
   ├─ [F-12a 조회 (P1)]
   │     4) allowlist 검증 (허용 테이블·컬럼·연산자·집계만)
