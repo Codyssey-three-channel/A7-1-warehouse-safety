@@ -10,6 +10,8 @@
   python scripts/bench/eval_zone_judgment.py photos --manifest q40.jsonl --report-out runs/yolov8n.json
   # 탐지기 대신 정답 네모로 판정 계산만 재기, 걸침으로 보는 폭(cm)을 바꿔 가며 재기
   python scripts/bench/eval_zone_judgment.py photos --manifest q40.jsonl --true-boxes boxes.jsonl --tolerance 0 5 10 15 20
+  # 신뢰도를 바꿔 가며 재기. 신뢰도를 고르는 사진은 평가 사진과 달라야 한다
+  python scripts/bench/eval_zone_judgment.py photos --manifest train.jsonl --confidence 0.05 0.1 0.2 0.3 0.4
   # 모델마다 만든 결과를 나란히 본다
   python scripts/bench/eval_zone_judgment.py compare runs/*.json
 
@@ -304,6 +306,25 @@ def judge_photos(seen: list[tuple[dict, list | None]], cannot_find=lambda spec: 
     return out
 
 
+def sweep_confidence(seen: list[tuple[dict, list | None]], cannot_find, levels: list[float]) -> dict[str, dict]:
+    """신뢰도를 바꿔 가며 잰다. 배우지 않은 물건의 구역은 신뢰도와 상관없이 볼 수 없으므로 뺀다."""
+    from app.services.zone_inspector import ZoneSpec
+
+    rows = [({**row, "zones": [z for z in row["zones"] if not cannot_find(ZoneSpec(z["rule_type"], [], z["target_classes"]))]}, dets) for row, dets in seen]
+    out = {}
+    for level in levels:
+        kept = [(row, None if dets is None else [d for d in dets if d["confidence"] >= level]) for row, dets in rows]
+        judged = judge_photos(kept)
+        s = summarize([r[:3] for r in judged])
+        total = {k: sum(v[k] for v in s.values()) for k in ("missed", "should_alarm", "false_alarm", "should_not_alarm")}
+        # 놓침과 헛경보의 비율을 같은 무게로 더한다. 작을수록 좋다
+        total["error"] = round(sum(total[k] / total[n] if total[n] else 0 for k, n in (("missed", "should_alarm"), ("false_alarm", "should_not_alarm"))), 4)
+        # 비워 둘 곳에 놓인 물건을 놓친 수. 어떤 물건을 못 보는지 여기서 드러난다
+        left = {item: summarize([r[:3] for r in judged if r[0] == "KEEP_OUT" and r[3] == item]).get("KEEP_OUT") for item in sorted({r[3] for r in judged})}
+        out[f"{level:g}"] = {**total, "rules": s, "keep_out_missed": {item: [v["missed"], v["should_alarm"]] for item, v in left.items() if v}}
+    return out
+
+
 def print_comparison(reports: list[dict]) -> None:
     for rule in sorted({r for rep in reports for r in rep["rules"]}):
         print(f"\n[{rule}]")
@@ -335,6 +356,7 @@ def main(argv: list[str] | None = None) -> int:
     ph.add_argument("--manifest", type=Path, required=True)
     ph.add_argument("--true-boxes", type=Path, help="탐지기 대신 쓸 정답 네모(합성 사진의 boxes.jsonl)")
     ph.add_argument("--tolerance", type=float, nargs="+", help="걸침으로 보는 폭(cm)을 이 값들로 바꿔 가며 정해진 자리의 판정을 센다")
+    ph.add_argument("--confidence", type=float, nargs="+", help="신뢰도를 이 값들로 바꿔 가며 잰다. 배운 물건의 구역만 센다")
     vi = sub.add_parser("videos")
     vi.add_argument("folder", type=Path)
     vi.add_argument("--noise", action="store_true", help="센서 잡음과 천천히 바뀌는 밝기를 더한다")
@@ -349,6 +371,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if a.cmd == "photos":
+        if a.confidence:
+            if a.true_boxes or os.environ.get("ZONE_INSPECTOR", "").lower() == "reference":
+                ap.error("--confidence는 탐지 모델만 쓸 때 잰다")
+            os.environ["DETECTOR_CONF_THRESHOLD"] = str(min(a.confidence))  # 가장 낮은 값으로 한 번만 찾고 거른다
         if a.true_boxes:
             model, seen, cannot_find = "정답 네모 (탐지기 없음)", true_boxes(a.manifest, a.true_boxes), lambda spec: set()
         else:
@@ -358,6 +384,12 @@ def main(argv: list[str] | None = None) -> int:
         report = {"model": model, "rules": summarize([r[:3] for r in rows]), "items": items}
         print(model)
         print_summary(report["rules"])
+        if a.confidence:
+            report["confidence"] = sweep_confidence(seen, cannot_find, a.confidence)
+            print("\n신뢰도를 바꿨을 때 (배운 물건의 구역만)")
+            for level, t in report["confidence"].items():
+                print(f"  {level:>5}: 놓침 {ratio(t['missed'], t['should_alarm'])}, 헛경보 {ratio(t['false_alarm'], t['should_not_alarm'])}, 합 {t['error']:.3f}")
+                print("         비워 둘 곳에서 놓침: " + ", ".join(f"{item} {k}/{n}" for item, (k, n) in t["keep_out_missed"].items()))
         if a.tolerance:
             report["tolerance_cm"] = {}
             print("\n정해진 자리(KEEP_IN)에서 걸침으로 보는 폭을 바꿨을 때")
