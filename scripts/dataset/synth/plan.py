@@ -166,6 +166,11 @@ JUDGE_CASES = {"inside": 1, "two": 2, "line": 1, "near": 1, "far": 1}  # 제자�
 JUDGE_LAYOUTS = len(JUDGE_ITEMS) * len(JUDGE_CASES)
 
 
+def reference_name(place: str, light: str, camera: int) -> str:
+    """빈 바닥 기준 사진의 이름."""
+    return f"empty_{place}_{light}_{camera}.jpg"
+
+
 def judge_shapes(label: str) -> list[str]:
     return ["ph:cardboard_box_01"] if label == "cardboard_box" else SHAPES[label]["synthetic_eval"]
 

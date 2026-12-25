@@ -130,6 +130,15 @@ class EvalTests(unittest.TestCase):
             seen = ev.true_boxes(m, b)
         self.assertEqual([ev.judge_photos(seen, tolerance_cm=cm)[0] for cm in (None, 0)], [("KEEP_IN", "BOUNDARY", v, "jerrycan") for v in ("NORMAL", "BOUNDARY")])
 
+    def test_confidence_sweep_leaves_out_unlearned_items(self):
+        """신뢰도 0.3짜리 네모는 0.2에서만 보인다. 모델이 배우지 않은 물건의 구역은 세지 않는다."""
+        zone = {"rule_type": "KEEP_OUT", "polygon": [[100, 100], [300, 100], [300, 300], [100, 300]], "safety_margin_cm": 0, "boundary_tolerance_cm": 10, "expected_verdict": "VIOLATION_CANDIDATE"}
+        row = {"image": "a.jpg", "zones": [{**zone, "target_classes": ["cardboard_box"]}, {**zone, "target_classes": ["jerrycan"]}]}
+        box = {"class_name": "cardboard_box", "confidence": 0.3, "bbox_xyxy": [150, 150, 210, 210], "mask_polygon": None}
+        got = ev.sweep_confidence([(row, [box])], lambda spec: set(spec.target_classes) & {"jerrycan"}, [0.2, 0.4])
+        self.assertEqual({k: (v["missed"], v["should_alarm"], v["error"]) for k, v in got.items()}, {"0.2": (0, 1, 0.0), "0.4": (1, 1, 1.0)})
+        self.assertEqual(got["0.4"]["keep_out_missed"], {"cardboard_box": [1, 1]})
+
     def test_photos_refuses_mock_detector(self):
         from app.core.config import get_settings
 

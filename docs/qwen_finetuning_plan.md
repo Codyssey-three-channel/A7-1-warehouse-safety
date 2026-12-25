@@ -61,6 +61,27 @@ v4부터 새 질문 100개와 닮은 문장을 뺐고, 자키를 대차의 다�
 PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py --join <train.jsonl과 val.jsonl이 있는 폴더> --out data/processed/llm_qwen_joined
 ```
 
+**다음 자료(v7)에 더할 주제별 질문.** 세 사람이 주제를 하나씩 맡는다. 틀은 `scripts/training/qwen/question_topics.py`에 쓰고, 만들 때 `--topics`로 고른다. 적지 않으면 v6과 글자까지 같은 파일이 나온다.
+
+| 주제 | 맡은 사람 | 상태 |
+|---|---|---|
+| 구역과 물건 | giyeop ([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81)) | 틀 4종류, 400개. 사람 확인 전 |
+| 알림과 점검 기록 | cheol ([이슈 82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82)) | 아직 없음 |
+| 거절할 질문과 현장 용어 | cho ([이슈 83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)) | 아직 없음 |
+
+| 구역과 물건의 종류 | 개수 | 예 | 답 |
+|---|---:|---|---|
+| 물건의 상태(`object_state`) | 180 | 구역3에 소화기가 하나도 없던 적 있어? | 물건과 상태를 둘 다 조건으로 적는다 |
+| 비슷한 물건(`similar_object`) | 80 | 자키 알림만 뽑아줘 / 파레트 말고 나무 상자 알림 보여줘 | 팔레트, 자키, 드럼통만 말하면 되묻는다. 우리가 찾는 물건을 함께 말하면 그 물건으로 조회한다 |
+| 구역 목록(`zone_list`) | 80 | 중요 구역 중에 꺼 놓은 데 있어? | 구역 표의 켜짐과 우선 안전 |
+| 구역의 소식(`zone_news`) | 60 | 구역7에 어제 무슨 일 있었어? | 구역만 조건으로 적는다. 등급이나 상태를 짐작해 넣지 않는다 |
+
+```bash
+PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py --topics giyeop --out data/processed/llm_qwen_v7
+```
+
+**v6으로 하는 학습은 그대로 진행한다.** 세 주제가 모이면 함께 v7로 만들고, 그때 개수와 SHA-256을 여기에 적는다.
+
 **GPT가 말을 바꿔 쓴 515개는 평가 자료다.** `scripts/bench/llm_gpt_v1.jsonl`에 있다.
 
 - 프로그램의 질문 400개를 800개로 다시 쓰게 했고 516개를 남겼다. 그 가운데 하나(`gpt-0282`)는 사람이 쓴 새 질문과 닮아 나중에 지웠다. GPT에게 다시 물어 답이 정답과 다른 192개, 고치지 않고 그대로 돌려준 69개, 거절할 부탁을 "하지 마"로 뒤집은 19개 따위를 버렸다. GPT에는 지어낸 질문만 보냈다.

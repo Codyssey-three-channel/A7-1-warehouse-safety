@@ -122,6 +122,35 @@ class JudgeTest(unittest.TestCase):
         self.assertFalse([t for t in line if t[:2] == ("ABSENCE_WATCH", "jerrycan")])  # 걸친 것은 있는지 묻지 않는다
         self.assertIn(("ABSENCE_WATCH", "jerrycan", "OVER_QUANTITY"), self.truth([("jerrycan", square(-40, 0)), ("jerrycan", square(40, 0))], [0, 1]))
 
+    def test_any_item_counts_things_without_a_label(self) -> None:
+        def ask(items, seen):
+            floor = {"zone_px": [], "items": [{"item": n, "label": label, "points_cm": p} for n, (label, p) in enumerate(items)]}
+            return [z["expected_verdict"] for z in eval_manifest.any_item_zone(floor, set(seen))]
+
+        far = plan.ZONE[0] * 100 + 90
+        self.assertEqual(ask([(None, square(0, 0))], []), ["VIOLATION_CANDIDATE"])
+        self.assertEqual(ask([("jerrycan", square(0, 0))], [0]), ["VIOLATION_CANDIDATE"])
+        self.assertEqual(ask([("jerrycan", square(0, 0))], []), [])  # 안 보이는 물건뿐이면 묻지 않는다
+        self.assertEqual(ask([("jerrycan", square(far, 0))], [0]), ["NORMAL"])
+
+    def test_empty_floor_photo_is_attached(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, empty = Path(tmp), Path(tmp, "reference")
+            empty.mkdir()
+            for light in plan.LIGHTS:
+                (empty / plan.reference_name("e1", light, 2)).write_bytes(b"x")
+            name = "syn_judg_e1_00_2.jpg"
+            corners = [[100, 100], [300, 100], [320, 300], [80, 300]]
+            (folder / "photos.csv").write_text(f"image,light\n{name},night\n", encoding="utf-8")
+            (folder / "photos.jsonl").write_text('{"split": "synthetic_eval"}\n', encoding="utf-8")
+            (folder / "boxes.jsonl").write_text(json.dumps({"image": name, "item": 0}) + "\n" + json.dumps({"image": "old.jpg"}) + "\n", encoding="utf-8")
+            (folder / "floor.jsonl").write_text(json.dumps({"image": name, "place": "e1", "layout": "0", "labels": ["judge"], "zone_px": corners, "items": [{"item": 0, "label": "jerrycan", "points_cm": square(0, 0)}]}) + "\n", encoding="utf-8")
+            day, same = (eval_manifest.build(folder, folder, empty, light)[0]["reference"] for light in ("day", "same"))
+            self.assertEqual((day, same), ("reference/empty_e1_day_2.jpg", "reference/empty_e1_night_2.jpg"))
+            rows = eval_manifest.build(folder, folder, empty, "day", eval_manifest.any_item_zone)
+            self.assertEqual([(Path(r["image"]).name, r["zones"][0]["expected_verdict"]) for r in rows],
+                             [(name, "VIOLATION_CANDIDATE"), ("empty_e1_night_2.jpg", "NORMAL"), ("empty_e1_backlight_2.jpg", "NORMAL")])
+
     def test_hidden_item_is_not_asked(self) -> None:
         hidden = self.truth([("jerrycan", square(0, 0))], [])
         self.assertFalse([t for t in hidden if t[1] == "jerrycan"])

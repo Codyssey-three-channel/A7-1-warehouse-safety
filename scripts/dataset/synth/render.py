@@ -4,6 +4,7 @@
   .venv-render/bin/python scripts/dataset/synth/render.py --assets <3D 자료 폴더> --out <새 폴더> \\
       --labels jerrycan fire_extinguisher --split train --maker giyeop [--places t1 --layouts 0-4]
   구역 판정을 재는 사진: ... render.py --assets <3D 자료 폴더> --out <새 폴더> --judge --maker giyeop
+  그 장소의 빈 바닥(기준 사진): ... render.py --assets <3D 자료 폴더> --out <위의 폴더> --empty --maker giyeop
 
 3D 자료는 scripts/demo/render3d/fetch_assets.py가 받는다. 끊기면 같은 명령으로 이어서 한다. 다 만들면 plan.py check로 센다.
 라벨은 3D 위치에서 카메라까지 선을 쏘아 보이는 부분만 잰다. 사람이 훑어보는 일은 따로 한다.
@@ -267,6 +268,35 @@ def build(place, split, labels, index, assets):
     raise SystemExit(f"{place.key} 배치 {index}: 조건에 맞게 놓지 못했습니다 ({why})")
 
 
+def shoot(room, place, n: int, frame_png: Path, out: Path, seed: int, samples: int, threads: int) -> None:
+    """n번째 카메라로 한 장 그려 센서 잡음을 더해 저장한다."""
+    room.setup_render(str(place.cameras[n][0]), WIDTH, HEIGHT, threads)
+    sc = room.scene
+    sc.cycles.samples = samples
+    sc.view_settings.exposure = {"day": 0.3, "night": 0.7, "backlight": 0.4}[room.layout.light]
+    sc.render.filepath = str(frame_png)
+    bpy.ops.render.render(write_still=True)
+    frame = cv2.imread(sc.render.filepath).astype(np.float32)
+    noise = np.random.default_rng(seed).normal(0, 2.2 if room.layout.light == "day" else 3.6, frame.shape)
+    cv2.imwrite(str(out), np.clip(frame + noise, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 88])
+
+
+def empty_floors(a) -> None:
+    """물건을 하나도 놓지 않은 사진. 카메라마다 조명 세 가지. 기준 사진 비교(ZONE_INSPECTOR=reference)를 잴 때 쓴다."""
+    folder, work = a.out / "reference", a.out / "work"
+    folder.mkdir(parents=True, exist_ok=True)
+    work.mkdir(parents=True, exist_ok=True)
+    for place in plan.PLACES["synthetic_eval"]:
+        if a.places and place.key not in a.places:
+            continue
+        for light in plan.LIGHTS:
+            todo = [n for n in range(len(place.cameras)) if not (folder / plan.reference_name(place.key, light, n)).exists()]
+            room = Room(plan.Layout(place, 0, light, ["empty"]), a.assets) if todo else None
+            for n in todo:
+                shoot(room, place, n, work / "empty.png", folder / plan.reference_name(place.key, light, n), 900_000 + plan.LIGHTS.index(light) * 10 + n, a.samples, a.threads)
+            print(f"{place.key} 빈 바닥 ({light})", flush=True)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--assets", type=Path, required=True)
@@ -274,16 +304,20 @@ def main() -> int:
     ap.add_argument("--labels", nargs="+", choices=list(plan.SHAPES))
     ap.add_argument("--split", choices=list(plan.PLACES))
     ap.add_argument("--judge", action="store_true", help="구역 판정을 재는 평가용 사진. --labels와 --split 없이 쓴다")
+    ap.add_argument("--empty", action="store_true", help="평가용 장소의 빈 바닥 사진만 만든다. --labels와 --split 없이 쓴다")
     ap.add_argument("--maker", required=True, help="만든 사람. 역할 이름으로 적는다 (giyeop, cho, cheol)")
     ap.add_argument("--places", nargs="*", help="비우면 모두")
     ap.add_argument("--layouts", help="예: 0-4. 비우면 기준의 수만큼")
     ap.add_argument("--samples", type=int, default=20)
     ap.add_argument("--threads", type=int, default=0)
     a = ap.parse_args()
+    if a.empty:
+        empty_floors(a)
+        return 0
     if a.judge:
         a.labels, a.split = ["judge"], "synthetic_eval"
     elif not a.labels or not a.split:
-        ap.error("--labels와 --split을 적거나 --judge를 쓰세요.")
+        ap.error("--labels와 --split을 적거나 --judge나 --empty를 쓰세요.")
     first, last = (int(x) for x in a.layouts.split("-")) if a.layouts else (0, (plan.JUDGE_LAYOUTS if a.judge else plan.NEED[a.split]["layouts"]) - 1)
     images, labels, done = a.out / a.split / "images", a.out / a.split / "labels", a.out / "work"
     for p in (images, labels, done):
@@ -298,17 +332,10 @@ def main() -> int:
                 continue
             began = time.time()
             room, found = build_judge(place, index, a.assets) if a.judge else build(place, a.split, a.labels, index, a.assets)
-            sc, record, floor = room.scene, [], room.footprints()
+            record, floor = [], room.footprints()
             for n, (az, _, height, fov) in enumerate(place.cameras):
                 name = f"syn_{'-'.join(x[:4] for x in a.labels)}_{place.key}_{index:02d}_{n}"
-                room.setup_render(str(az), WIDTH, HEIGHT, a.threads)
-                sc.cycles.samples = a.samples
-                sc.view_settings.exposure = {"day": 0.3, "night": 0.7, "backlight": 0.4}[room.layout.light]
-                sc.render.filepath = str(done / "frame.png")
-                bpy.ops.render.render(write_still=True)
-                frame = cv2.imread(sc.render.filepath).astype(np.float32)
-                noise = np.random.default_rng(index * 4 + n).normal(0, 2.2 if room.layout.light == "day" else 3.6, frame.shape)
-                cv2.imwrite(str(images / f"{name}.jpg"), np.clip(frame + noise, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 88])
+                shoot(room, place, n, done / "frame.png", images / f"{name}.jpg", index * 4 + n, a.samples, a.threads)
                 boxes = found[az]
                 (labels / f"{name}.txt").write_text("".join(f"{plan.NAMES.index(b['label'])} {(b['x_px'] + b['w_px'] / 2) / WIDTH:.6f} {(b['y_px'] + b['h_px'] / 2) / HEIGHT:.6f} {b['w_px'] / WIDTH:.6f} {b['h_px'] / HEIGHT:.6f}\n" for b in boxes), encoding="utf-8")
                 key = str(index)

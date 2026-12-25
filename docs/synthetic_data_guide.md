@@ -132,7 +132,17 @@
 .venv/bin/python scripts/dataset/synth/eval_manifest.py data/synthetic/judge --out data/synthetic/judge/q40.jsonl
 ```
 
-모델마다 `eval_zone_judgment.py photos`로 재고 `compare`로 나란히 본다([방법](change_gate_and_zone_accuracy.md#5-다시-재기)). **신뢰도는 이 사진으로 맞추지 않는다.** 학습용 합성 사진으로 맞춘다.
+기준 사진 비교(`ZONE_INSPECTOR=reference`)를 재려면 같은 장소의 **빈 바닥 사진**이 필요하다. 카메라 12대를 조명 세 가지로 그려 36장이다. `--reference-light day`는 현장처럼 카메라마다 낮 사진 한 장만 쓰고, `same`은 사진과 조명을 맞춘다. 이 방식은 물건의 종류를 모르므로 `--any-item`으로 "무엇이든 두면 안 되는 구역"의 정답표도 만들어 잰다.
+
+```bash
+.venv-render/bin/python scripts/dataset/synth/render.py --assets data/raw/render_assets --out data/synthetic/judge --empty --maker giyeop
+```
+
+```bash
+.venv/bin/python scripts/dataset/synth/eval_manifest.py data/synthetic/judge --reference data/synthetic/judge/reference --any-item --out data/synthetic/judge/any_day.jsonl
+```
+
+모델마다 `eval_zone_judgment.py photos`로 재고 `compare`로 나란히 본다([방법](change_gate_and_zone_accuracy.md#5-다시-재기)). **신뢰도는 이 사진으로 맞추지 않는다.** 학습용 합성 사진으로 맞춘다. 같은 `eval_manifest.py`로 정답표를 만들고 `photos --confidence 0.05 0.1 0.25`로 잰다.
 
 ## 10. 만드는 도구
 

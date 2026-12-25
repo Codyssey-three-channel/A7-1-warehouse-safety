@@ -84,12 +84,12 @@ def grab(url: str, output: Path, timeout_sec: float = 25) -> tuple[bool, str]:
     try:
         done = subprocess.run([sys.executable, "-c", GRAB, str(output)], env={**os.environ, "RTSP_URL": url}, capture_output=True, text=True, timeout=timeout_sec)
     except subprocess.TimeoutExpired:
-        return False, "응답이 없습니다. 같은 와이파이인지, 앱이 켜져 있는지 보세요."
+        return False, "응답이 없습니다. 핸드폰과 컴퓨터가 같은 네트워크(와이파이, 핫스팟, USB 테더링)인지, 앱이 켜져 있는지 보세요."
     if done.returncode:
         for sign, words in (("401", "계정이나 비밀번호가 다릅니다."), ("404", "주소의 뒷부분(경로)이 다릅니다."), ("refused", "앱이 꺼져 있거나 포트가 다릅니다."), ("No module named", "cv2가 없습니다. pip install opencv-python-headless")):
             if sign in done.stderr:
                 return False, words
-        return False, "영상을 읽지 못했습니다. 주소와 와이파이를 확인하세요."
+        return False, "영상을 읽지 못했습니다. 주소와 네트워크를 확인하세요."
     width, height, light = (int(v) for v in done.stdout.split())
     notes = [f"{width}x{height}"]
     if height > width:

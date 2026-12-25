@@ -16,9 +16,11 @@ import evaluate_qwen  # noqa: E402
 import export_qwen_gguf as export  # noqa: E402
 import gpt_questions  # noqa: E402
 import human_questions  # noqa: E402
+import question_topics  # noqa: E402
 import run_qwen  # noqa: E402
 import train_qwen_lora as train  # noqa: E402
 
+from app.services.glossary import split_other_objects  # noqa: E402
 from app.services.llm_query import FORBIDDEN_KEYWORDS  # noqa: E402
 
 COUNTS = {"query": 180, "blank": 40, "unknown": 40, "glossary": 40, "reject": 40, "zone": 40, "several": 60, "count": 40}
@@ -74,6 +76,26 @@ class DatasetTests(unittest.TestCase):
         for question, plan in by_kind["count"]:
             asks_photos = "점검" in question or "카메라" in question or plan["filters"].get("inspection_verdict") == "NORMAL"
             self.assertEqual(plan["table"], "inspections" if asks_photos else "events", question)
+
+    def test_topics_are_added_after_the_same_first_rows(self) -> None:
+        extra = {kind: 40 for kind in question_topics.MAKERS}
+        rows, _ = data.build(7, COUNTS | extra, EVALS)
+        self.assertEqual(rows[: len(self.rows)], self.rows)  # 앞의 자료는 글자까지 그대로다
+        self.assertFalse(set(question_topics.MAKERS) & set(data.COUNTS | data.NEW_COUNTS))
+        new = rows[len(self.rows) :]
+        self.assertEqual(data.server_check(new), [])
+        for row in new:
+            plan = json.loads(row["answer"])
+            asked, words = {k: v for k, v in plan["filters"].items() if v is not None}, "".join(row["question"].split())
+            self.assertEqual("구역" in asked.get("zone_id", ""), any(f"구역{n}" in words for n in range(1, 13)), row["question"])
+            if row["kind"] == "zone_news":
+                self.assertEqual(set(asked), {"zone_id"}, row["question"])
+            if row["kind"] == "similar_object":  # 되묻거나 물건으로 조회하거나 둘 중 하나다
+                self.assertNotEqual("object_class" in asked, bool(plan["unknown_terms"]), row["question"])
+                kept = json.loads(row["answer"])
+                kept["filters"] = dict(asked)
+                split_other_objects(kept, row["question"])
+                self.assertEqual((kept["filters"], kept["unknown_terms"]), (asked, plan["unknown_terms"]))  # 서버의 규칙과 같은 답
 
     def test_list_answer_is_refused_when_the_screen_takes_one_value(self) -> None:
         plan = data._plan("events", {"zone_id": ["구역1", "구역2"]}, "알림")
