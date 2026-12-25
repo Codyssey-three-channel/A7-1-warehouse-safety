@@ -76,7 +76,7 @@ CREATABLE_TARGETS = {"ZONE", "OBJECT_PROFILE", "CAMERA"}  # target_id 없이 새
 
 # 결재로 바꿀 수 있는 값. 변경 전 값을 보여 줄 때와 반영할 때 같은 목록을 쓴다
 RULE_FIELDS = ("name", "target_classes_json", "safety_margin_cm", "boundary_tolerance_cm", "check_interval_sec", "violation_alert_sec", "sustained_alert_sec", "cooldown_sec", "allow_auto_resolve", "check_other_items", "is_legal_reference", "is_active")
-OBJECT_FIELDS = ("label", "model_class_name", "importance", "expected_qty", "max_qty", "is_hazardous", "safety_margin_cm", "allowed_absence_sec", "check_interval_sec", "geometry_json", "seg_mask_json", "registration_mode", "is_active")
+OBJECT_FIELDS = ("label", "model_class_name", "importance", "expected_qty", "max_qty", "is_hazardous", "safety_margin_cm", "allowed_absence_sec", "check_interval_sec", "geometry_json", "seg_mask_json", "looks_json", "registration_mode", "is_active")
 ZONE_FIELDS = ("name", "description", "polygon_json", "is_priority_safety", "is_active")
 CAMERA_FIELDS = ("name", "input_type", "channel", "heartbeat_timeout_sec", "ref_asset_id", "is_active")
 POLICY_FIELDS = ("channels_json", "remind_interval_sec", "escalate_after_sec", "escalation_target_role", "is_enabled")
@@ -352,6 +352,18 @@ def check_quantity(db: Session, zone_id: str, values: dict[str, Any], *, object_
     for o in db.scalars(select(ObjectProfile).where(ObjectProfile.zone_id == zone_id, ObjectProfile.is_active.is_(True), ObjectProfile.model_class_name == values["model_class_name"])):
         if o.id != object_id and is_counted_payload(_values(o, OBJECT_FIELDS)):
             raise HTTPException(status_code=422, detail=f"이 구역에는 같은 종류의 수량이 이미 있습니다({o.label}). 그 물건의 수량을 고쳐 주세요.")
+
+
+def _use_looks(db: Session, site_id: str, new: list[str] | None, old: list[str] | None) -> None:
+    """승인된 모습은 계속 두고, 빠진 모습은 보관 기간 뒤에 지운다."""
+    for asset_id in new or []:
+        asset = db.scalar(select(EvidenceAsset).where(EvidenceAsset.id == asset_id, EvidenceAsset.site_id == site_id, EvidenceAsset.kind == "OBJECT_LOOK"))
+        if asset is None or asset.deleted_at:
+            raise HTTPException(status_code=409, detail="등록한 모습의 사진이 없습니다. 다시 골라 올려 주세요.")
+        asset.is_pinned, asset.expires_at = True, None
+    for asset_id in set(old or []) - set(new or []):
+        if asset := db.get(EvidenceAsset, asset_id):
+            asset.is_pinned, asset.expires_at = False, utcnow() + dt.timedelta(days=get_settings().evidence_retention_days)
 
 
 def _sync_quantity_rule(db: Session, obj: ObjectProfile) -> None:
@@ -754,6 +766,8 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
             if req.target_version is not None and obj.version != req.target_version:
                 raise HTTPException(status_code=409, detail="대상 객체 버전이 변경되었습니다(낙관적 락 충돌).")
             check_quantity(db, obj.zone_id, {**_values(obj, OBJECT_FIELDS), **payload}, object_id=obj.id)
+            looks = payload.get("looks_json", obj.looks_json)
+            _use_looks(db, req.site_id, looks if payload.get("is_active", obj.is_active) else None, obj.looks_json)
             for field in OBJECT_FIELDS:
                 if field in payload:
                     setattr(obj, field, payload[field])
@@ -765,6 +779,7 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
                 raise HTTPException(status_code=404, detail="대상 구역을 찾을 수 없습니다.")
             payload.setdefault("model_class_name", "cardboard_box")
             check_quantity(db, payload["zone_id"], payload)
+            _use_looks(db, req.site_id, payload.get("looks_json"), None)
             obj = ObjectProfile(
                 site_id=req.site_id,
                 zone_id=payload["zone_id"],
@@ -779,6 +794,7 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
                 check_interval_sec=payload.get("check_interval_sec"),
                 geometry_json=payload.get("geometry_json", {}),
                 seg_mask_json=payload.get("seg_mask_json"),
+                looks_json=payload.get("looks_json"),
                 registration_mode=payload.get("registration_mode", "MANUAL"),
             )
             db.add(obj)

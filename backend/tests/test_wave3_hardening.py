@@ -123,7 +123,7 @@ def test_pdf_builder_ttf_discovery_and_fallback(tmp_path: Path) -> None:
     assert pdf.startswith(b"%PDF-1.4") and b"%%EOF" in pdf
 
 
-def test_edge_rtsp_fail_closed_and_systemd_unit(tmp_path: Path) -> None:
+def test_edge_rtsp_fail_closed_and_systemd_unit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     spec = importlib.util.spec_from_file_location("edge_agent", ROOT / "edge" / "edge_agent.py")
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
@@ -131,6 +131,7 @@ def test_edge_rtsp_fail_closed_and_systemd_unit(tmp_path: Path) -> None:
     ob = mod.EdgeOutbox(tmp_path / "edge.db")
     with pytest.raises(ValueError, match="RTSP_URL"):
         mod.capture_rtsp_loop(rtsp_url="", camera_id="CAM-01", outbox=ob, ingest_url="http://x", edge_token="t")
+    monkeypatch.setitem(sys.modules, "cv2", None)  # 엣지 장비에 opencv가 없을 때
     with pytest.raises(RuntimeError, match="opencv"):
         mod.capture_rtsp_loop(rtsp_url="rtsp://127.0.0.1:8554/cam", camera_id="CAM-01", outbox=ob, ingest_url="http://x", edge_token="t")
 

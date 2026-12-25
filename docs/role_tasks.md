@@ -61,6 +61,7 @@
 | B6 | 바닥 4점과 실제 길이로 cm 환산 | `backend/app/services/geometry.py`, `frontend/src/pages/ZoneEditors.tsx` |
 | C2 | 전자결재, 본인 승인 금지 | `backend/app/services/approval_service.py` |
 | B8 | 사진에서 물건을 누르면 윤곽을 찾고, 점을 끌어 고쳐 결재에 올린다 | `backend/app/services/adapters.py`, `frontend/src/components/PointPicker.tsx` |
+| B10 | 이름을 정해 등록한 물건을 등록한 모습으로 찾는다 | `backend/app/services/registered_look.py`, `frontend/src/components/Looks.tsx` |
 | C3 | 로그인, 역할별 권한, 교육 관리, 사업장 추가 | `backend/app/api/deps.py`, `backend/app/api/reports_admin.py` |
 
 **B1(사람 진입)**은 확장안이라 만들지 않는다. 하기로 하면 giyeop이 맡는다.

@@ -9,7 +9,7 @@ import hashlib
 import io
 import logging
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -63,6 +63,7 @@ from app.services.faces import BLUR_SCORE, FaceModelMissing, find_faces
 from app.services.pubsub import broker
 from app.services.record_retention import log_disposal
 from app.services.recurrence import find_recurrences
+from app.services.registered_look import FOUND_BY, LookUnavailable, add_registered
 from app.services.zone_inspector import CannotInspect, ZoneResult, ZoneSpec, get_zone_inspector, judge
 from app.services.scene_renderer import render_overlay
 
@@ -177,7 +178,7 @@ def save_asset(
     digest = hashlib.sha256(data).hexdigest()
     target_bucket = (
         "assets-persistent"
-        if is_pinned or kind.upper() in ("REF", "CUSTOM_SAMPLE", "REPORT_PDF")
+        if is_pinned or kind.upper() in ("REF", "CUSTOM_SAMPLE", "REPORT_PDF", "OBJECT_LOOK")
         else "evidence"
     )
     key = f"{kind.lower()}/{site_id}/{now.strftime('%Y/%m/%d')}/{digest[:16]}-{new_uuid()[:8]}.{ext}"  # 같은 사진이 두 번 저장돼도 한쪽을 지울 때 다른 쪽이 남게 한다
@@ -185,7 +186,7 @@ def save_asset(
     expires_at = None
     if kind.upper() in ("RAW", "OVERLAY", "RECHECK") and not is_pinned:
         expires_at = now + dt.timedelta(minutes=settings.routine_photo_retention_min)
-    if kind.upper() in ("REPORT_PHOTO", "ACTION") and not is_pinned:  # 보고서 사진은 승인되면 고정된다
+    if kind.upper() in ("REPORT_PHOTO", "ACTION", "OBJECT_LOOK") and not is_pinned:  # 보고서 사진과 등록한 모습은 승인되면 고정된다
         expires_at = now + dt.timedelta(days=settings.evidence_retention_days)
     if kind.upper() == "REPORT_PDF":
         expires_at = now + dt.timedelta(days=settings.report_pdf_retention_days)
@@ -366,6 +367,7 @@ def _check_change_gate(
     image_bytes: bytes,
     captured_at: dt.datetime,
     weights_sha256: str | None,
+    looks_key: str,
 ) -> tuple[GateDecision, Inspection | None]:
     """마지막으로 탐지기가 실제로 돈 점검과 비교한다. 조건이 하나라도 어긋나면 탐지를 요구한다."""
     settings = get_settings()
@@ -391,6 +393,8 @@ def _check_change_gate(
         or ref.model_id.startswith("mock") != (settings.detector_backend.lower() == "mock")
     ):
         return GateDecision(False, None, "MODEL_CHANGED"), None
+    if ref.looks_key != looks_key:
+        return GateDecision(False, None, "LOOKS_CHANGED"), None
     asset = db.get(EvidenceAsset, ref.raw_asset_id) if ref.raw_asset_id else None
     data = get_storage_adapter().read_bytes(asset.storage_key, bucket=asset.bucket) if asset and asset.deleted_at is None else None
     if not data:
@@ -413,6 +417,22 @@ def _same_detections(a: list[DetectionResult], b: list[DetectionResult]) -> bool
             return False
         left.remove(match)
     return not left
+
+
+def _registered_looks(db: Session, objects: Iterable[ObjectProfile]) -> tuple[list[tuple[str, bytes]], str]:
+    """(물건 이름, 등록한 모습)의 목록과, 목록이 바뀌었는지 알아볼 짧은 값 (B10)."""
+    wanted = sorted({(o.model_class_name.strip().lower(), asset_id) for o in objects for asset_id in o.looks_json or []})
+    if not wanted:
+        return [], ""
+    looks = []
+    for name, asset_id in wanted:
+        asset = db.get(EvidenceAsset, asset_id)
+        data = get_storage_adapter().read_bytes(asset.storage_key, bucket=asset.bucket) if asset and asset.deleted_at is None else None
+        if data:
+            looks.append((name, data))
+        else:
+            log.warning("등록한 모습의 사진을 읽지 못했습니다: %s", asset_id)
+    return looks, hashlib.sha256(repr(wanted).encode()).hexdigest()[:16]
 
 
 def _reference_photo(db: Session, camera: Camera) -> bytes | None:
@@ -486,14 +506,17 @@ def ingest_frame_and_evaluate(
     interval_sec = camera_interval_sec(db, camera)
     contexts: list[RuleContext] = []
     registered: dict[str, set[str]] = {}  # 구역마다 그 자리에 있어도 되는 물건
+    camera_objects: list[ObjectProfile] = []
     for zone in zones:
         objects = list(
             db.scalars(select(ObjectProfile).where(ObjectProfile.zone_id == zone.id, ObjectProfile.is_active.is_(True)).order_by(ObjectProfile.created_at)).all()
         )
+        camera_objects += objects
         registered[zone.id] = {o.model_class_name.strip().lower() for o in objects}
         for rule in db.scalars(select(ZoneRule).where(ZoneRule.zone_id == zone.id, ZoneRule.is_active.is_(True))).all():
             contexts.append(RuleContext.build(zone, rule, objects, interval_sec))
 
+    looks, looks_key = _registered_looks(db, camera_objects)
     planned = planned_now(db, site_id, cap_utc)
 
     def may_alert(ctx: RuleContext, absence: bool = False) -> bool:
@@ -506,7 +529,7 @@ def ingest_frame_and_evaluate(
     gate, gate_ref = GateDecision(False, None, "OFF"), None
     if settings.change_gate_mode != "off" and allow_detection_reuse and not simulated:
         gate, gate_ref = _check_change_gate(
-            db, camera=camera, zones=zones, image_bytes=image_bytes, captured_at=cap_utc, weights_sha256=weights_sha256
+            db, camera=camera, zones=zones, image_bytes=image_bytes, captured_at=cap_utc, weights_sha256=weights_sha256, looks_key=looks_key
         )
         if gate.unchanged and any(may_alert(c) and needs_real_detection(db, c) for c in contexts):
             gate = GateDecision(False, gate.score, "PENDING_ALERT")
@@ -524,6 +547,11 @@ def ingest_frame_and_evaluate(
             dets = inspector.look(image_bytes, hints=hint_detections)
         except CannotInspect as exc:
             dets, cannot_inspect = [], exc.code
+        if looks and not cannot_inspect and hint_detections is None:
+            try:
+                dets = add_registered(dets, image_bytes, looks)
+            except LookUnavailable as exc:  # 점검은 모델만으로 계속한다
+                log.warning("%s", exc)
         model_id, model_version = inspector.model_id, inspector.model_version
         if gate.unchanged:
             detection_source = "SHADOW_MATCH" if _same_detections(gate_ref.raw_detections_json, dets) else "SHADOW_MISMATCH"
@@ -581,6 +609,7 @@ def ingest_frame_and_evaluate(
         calibration_missing=calibration_missing,
         model_id=model_id,
         model_version=model_version,
+        looks_key=looks_key,
         weights_sha256=weights_sha256,
         conf_threshold=settings.detector_confidence,
         raw_asset_id=raw_asset.id,
@@ -610,7 +639,7 @@ def ingest_frame_and_evaluate(
             zone_verdicts[zone_id] = verdict
 
     homes = [
-        (c.zone, [(float(p[0]), float(p[1])) for p in c.zone.polygon_json], frozenset(t.strip().lower() for t in c.rule.target_classes_json or []))
+        (c.zone, [(float(p[0]), float(p[1])) for p in c.zone.polygon_json], frozenset(t.strip().lower() for t in (*(c.rule.target_classes_json or []), *c.look_classes)))
         for c in contexts
         if c.rule.rule_type in ("KEEP_IN", "ABSENCE_WATCH")
     ]
@@ -632,7 +661,7 @@ def ingest_frame_and_evaluate(
             spec = ZoneSpec(
                 rule_type=rule.rule_type,
                 polygon=[(float(p[0]), float(p[1])) for p in zone.polygon_json],
-                target_classes=ctx.target_classes,
+                target_classes=[*ctx.target_classes, *ctx.look_classes],
                 homography=h_matrix,
                 safety_margin_cm=rule.safety_margin_cm,
                 boundary_tolerance_cm=rule.boundary_tolerance_cm,
@@ -660,11 +689,15 @@ def ingest_frame_and_evaluate(
                         margin_distance_cm=md["margin_distance_cm"],
                         outside_ratio=md.get("outside_ratio"),
                         is_rechecked=recheck_attempted,
-                        quality_features_json={"source": source_resolution, "recheck": recheck_attempted},
+                        quality_features_json={"source": source_resolution, "recheck": recheck_attempted, **{k: md[k] for k in ("found_by", "matches") if k in md}},
                     )
                 )
 
-            if not simulated and res.verdict in ("NORMAL", "ABSENCE_CANDIDATE") and inspector.cannot_find(spec):
+            unknown = set() if simulated else inspector.cannot_find(replace(spec, target_classes=ctx.target_classes))
+            if res.verdict == "NORMAL" and rule.rule_type != "KEEP_OUT" and spec.max_qty is None:
+                # 배우지 않은 물건이라도 등록한 모습으로 제자리에서 찾았으면 정상이다 (B10)
+                unknown -= {str(d["class_name"]).strip().lower() for d in res.items if d.get("found_by") == FOUND_BY}
+            if unknown and res.verdict in ("NORMAL", "ABSENCE_CANDIDATE"):
                 # 모델이 배우지 않은 물건은 안 보여도 없다고 할 수 없다. 정상으로도, 빈자리로도 기록하지 않는다
                 insp.error_code = MODEL_CLASS_UNKNOWN
                 note_zone(zone.id, "UNVERIFIABLE")

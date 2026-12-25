@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { apiFetch, ROLE_LABELS } from '../lib/api';
 import { CHANNELS, className, DAYS, ROLES, RULE_TYPES, STEP_TYPES } from '../lib/labels';
 import { AuthImage } from './Common';
+import Looks from './Looks';
 import PointPicker from './PointPicker';
 
 const LABELS: Record<string, string> = {
@@ -15,7 +16,7 @@ const LABELS: Record<string, string> = {
   channels_json: '알림 채널', remind_interval_sec: '다시 알리는 간격', escalate_after_sec: '상급자에게 알리기까지', escalation_target_role: '상급자', steps: '결재 순서',
   world_width_cm: '바닥 가로(cm)', world_height_cm: '바닥 세로(cm)', image_points_json: '바닥 네 모서리', reprojection_error_cm: '보정 오차(cm)',
 };
-const HIDDEN = ['geometry_json', 'seg_mask_json', 'registration_mode'];
+const HIDDEN = ['looks_json', 'geometry_json', 'seg_mask_json', 'registration_mode'];
 
 /** 결재할 사람이 무엇이 바뀌는지 알아볼 수 있게 보여 준다. */
 export default function ApprovalDiff({ req }: { req: any }) {
@@ -69,6 +70,13 @@ export default function ApprovalDiff({ req }: { req: any }) {
         <div className="grid grid-cols-2 gap-2">
           <div>변경 전{diff.ref_asset_id.before ? <AuthImage assetId={diff.ref_asset_id.before} alt="지금 기준 사진" /> : <p>없음</p>}</div>
           <div>변경 후<AuthImage assetId={diff.ref_asset_id.after} alt="새 기준 사진" /></div>
+        </div>
+      )}
+      {diff.looks_json?.after && (
+        <div>
+          <p>등록한 모습 (이 면이 보이면 모델이 배우지 않은 물건도 찾습니다)</p>
+          <Looks ids={diff.looks_json.after} label={(id) => (diff.looks_json.before?.includes(id) ? '지금 쓰는 모습' : '새로 더하는 모습')} />
+          {(diff.looks_json.before || []).some((id: string) => !diff.looks_json.after.includes(id)) && <><p>지우는 모습</p><Looks ids={diff.looks_json.before.filter((id: string) => !diff.looks_json.after.includes(id))} label={() => '지우는 모습'} /></>}
         </div>
       )}
       {shape && photo && <PointPicker assetId={photo} alt="새로 정한 위치" points={shape} />}

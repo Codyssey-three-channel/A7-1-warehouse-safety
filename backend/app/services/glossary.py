@@ -72,6 +72,11 @@ def _ngram(text: str) -> list[float]:
 _CLASS_OF = {norm(name): cls for cls, names in OBJECT_NAMES.items() for name in names}
 
 
+def class_of(name: str) -> str | None:
+    """사람이 부르는 이름이 모델이 배운 종류면 그 종류."""
+    return _CLASS_OF.get(norm(name))
+
+
 def use_object_names(plan: dict) -> None:
     """이미 아는 물건 이름을 LLM이 모르는 말로 돌려주면 물건 조건으로 바꾼다. 조건을 잃은 채 조회하지 않게 한다."""
     reported, filters = plan.get("unknown_terms"), plan.get("filters")

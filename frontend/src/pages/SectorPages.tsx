@@ -174,7 +174,7 @@ export function SectorDetailPage() {
                 objects.map((o: any) => (
                   <div key={o.id} className="border-t border-slate-100 pt-2 mt-2 first:border-0 first:pt-0 first:mt-0 text-xs space-y-1">
                     <div className="flex items-center justify-between"><span className="font-bold">{o.label}{o.importance === 'HIGH' && <span className="ml-1 rounded bg-red-100 px-1.5 text-red-800">중요</span>}</span>{canEdit && toggle(o.id)}</div>
-                    <div className="text-slate-600">{className(o.model_class_name)} · 최소 {o.expected_qty ?? '-'} · 최대 {o.max_qty ?? '-'}{o.safety_margin_cm !== null ? ` · 안전 거리 ${o.safety_margin_cm}cm` : ''}{o.is_hazardous ? ' · 위험물' : ''}</div>
+                    <div className="text-slate-600">{className(o.model_class_name)} · 최소 {o.expected_qty ?? '-'} · 최대 {o.max_qty ?? '-'}{o.safety_margin_cm !== null ? ` · 안전 거리 ${o.safety_margin_cm}cm` : ''}{o.is_hazardous ? ' · 위험물' : ''}{o.looks_json?.length ? ` · 등록한 모습 ${o.looks_json.length}개` : ''}</div>
                     {editing === o.id && <ObjectEditor object={o} onDone={onDone} />}
                     <div className="flex gap-1.5">
                       <input
@@ -390,6 +390,8 @@ export function CalibrationPage() {
   );
 }
 
+const NEW_KIND = '__new__'; // 모델이 배우지 않은 물건
+
 export function RegisterObjectPage() {
   const { zoneId } = useParams();
   const [zone, setZone] = useState<any | null>(null);
@@ -397,6 +399,7 @@ export function RegisterObjectPage() {
   const [segPoly, setSegPoly] = useState<number[][] | null>(null);
   const [label, setLabel] = useState('');
   const [clsName, setClsName] = useState('cardboard_box');
+  const [target, setTarget] = useState(''); // 비우면 새 물체, 아니면 이미 등록한 물체에 다른 면을 더한다
   const { values, fields } = useObjectFields();
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -406,6 +409,9 @@ export function RegisterObjectPage() {
       if (tid) apiFetch(`/zones/${tid}`).then(setZone);
     });
   }, [zoneId]);
+
+  const registered = (zone?.objects || []).filter((o: any) => o.is_active);
+  const adding = mode === 'segment' && registered.some((o: any) => o.id === target);
 
   async function onClickSegment([x, y]: Point) {
     if (mode !== 'segment' || !zone?.latest_raw_asset_id) return;
@@ -427,18 +433,22 @@ export function RegisterObjectPage() {
     e.preventDefault();
     if (!zone) return;
     try {
-      await apiFetch(`/zones/${zone.zone.id}/objects`, {
-        method: 'POST',
-        body: JSON.stringify({
-          label,
-          model_class_name: clsName,
-          ...values,
-          seg_mask_json: segPoly,
-          registration_mode: segPoly ? 'SEGMENTED' : 'MANUAL',
-          reason: '물체 등록',
-        }),
-      });
-      setMsg('물체 등록 결재를 올렸습니다. 승인되면 반영됩니다.');
+      const look = segPoly ? { photo_asset_id: zone.latest_raw_asset_id } : {};
+      const r = adding
+        ? await apiFetch(`/objects/${target}`, { method: 'PATCH', body: JSON.stringify({ ...look, look_polygon: segPoly, reason: '다른 면의 모습 더하기' }) })
+        : await apiFetch(`/zones/${zone.zone.id}/objects`, {
+          method: 'POST',
+          body: JSON.stringify({
+            label,
+            model_class_name: clsName === NEW_KIND ? label : clsName,
+            ...values,
+            seg_mask_json: segPoly,
+            ...look,
+            registration_mode: segPoly ? 'SEGMENTED' : 'MANUAL',
+            reason: '물체 등록',
+          }),
+        });
+      setMsg(`${adding ? '모습을 더하는' : '물체 등록'} 결재를 올렸습니다. 승인되면 반영됩니다.${r?.look_note ? ` ${r.look_note}` : ''}`);
       setLabel('');
       setSegPoly(null);
     } catch (err: any) {
@@ -471,21 +481,34 @@ export function RegisterObjectPage() {
           {mode !== 'dataset' ? (
             <form onSubmit={submitObject} className="space-y-3 text-xs">
               <h2 className="text-sm font-bold text-slate-800">물체 정보 (결재 승인 후 운영 반영)</h2>
+              {mode === 'segment' && registered.length > 0 && (
+                <label className="block">등록할 것
+                  <select className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={target} onChange={(e) => setTarget(e.target.value)}>
+                    <option value="">새 물체</option>
+                    {registered.map((o: any) => <option key={o.id} value={o.id}>{o.label}의 다른 면</option>)}
+                  </select>
+                </label>
+              )}
+              {!adding && <>
               <label className="block">물체명<input required className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="예: 비상 소화기 A" /></label>
               <label className="block">종류
                 <select className="w-full rounded border border-slate-300 px-2.5 py-1.5 mt-0.5" value={clsName} onChange={(e) => setClsName(e.target.value)}>
                   {OBJECT_CLASSES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  <option value={NEW_KIND}>목록에 없음 (적은 이름을 그대로 씀)</option>
                 </select>
               </label>
+              {clsName === NEW_KIND && <p className="font-semibold text-amber-800">모델이 배우지 않은 물건입니다. 사진에서 윤곽을 골라야 등록할 수 있고, 등록한 면이 보일 때만 찾습니다. 안 보인다고 '없음'으로 알리지는 않습니다.</p>}
               {fields}
               <p className="text-slate-500">수량을 넣으면 수량 규칙을 함께 만듭니다. 쌓이거나 가려져 보이지 않는 물건은 세지 못합니다.</p>
+              </>}
               {segPoly && (
                 <div className="rounded bg-emerald-50 border border-emerald-200 p-2 text-emerald-800">
                   파란 윤곽이 물건과 맞는지 보세요. 흰 점을 끌어 고치거나 다른 곳을 다시 찍을 수 있습니다. ·{' '}
                   <button type="button" onClick={() => setSegPoly(null)} className="underline">윤곽 지우기</button>
                 </div>
               )}
-              <button className="w-full rounded-lg bg-sky-600 py-2 font-semibold text-white hover:bg-sky-700">등록 결재 올리기</button>
+              {mode === 'segment' && <p className="text-slate-500">윤곽 안쪽의 모습을 저장해 두고 점검 사진에서 같은 면을 찾습니다. 상표나 글자, 무늬가 잘 보이는 면을 고르고, 윤곽을 바닥에 닿는 곳까지 넣어야 위치를 맞게 잽니다. 틈으로 비치는 바닥은 빼세요. 민무늬이거나 멀리 작게 보이면 찾지 못할 수 있습니다.</p>}
+              <button disabled={!segPoly && (adding || clsName === NEW_KIND)} className="w-full rounded-lg bg-sky-600 py-2 font-semibold text-white hover:bg-sky-700 disabled:opacity-50">{adding ? '모습 더하기 결재 올리기' : '등록 결재 올리기'}</button>
             </form>
           ) : (
             <DatasetUpload />
