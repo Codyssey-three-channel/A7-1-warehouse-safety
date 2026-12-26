@@ -523,6 +523,7 @@ def list_cameras(ctx: AuthContext = Depends(get_current_user), db: Session = Dep
                 "input_type": c.input_type,
                 "channel": c.channel,
                 "ref_asset_id": c.ref_asset_id,
+                "ref_extra_ids": c.ref_extra_ids_json or [],
                 "photo_asset_id": latest_photo.get(c.id) or c.ref_asset_id,
                 "moved_since": ensure_utc(c.moved_since).isoformat() if c.moved_notified_at else None,
                 "is_active": c.is_active,

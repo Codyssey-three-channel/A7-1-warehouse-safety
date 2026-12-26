@@ -11,9 +11,9 @@ from PIL import Image, ImageDraw
 from app.core.config import Settings
 from app.models import Inspection
 from app.services import adapters
-from app.services.change_gate import changed_boxes
+from app.services.change_gate import changed_boxes, closest_light
 from app.services.geometry import UNKNOWN_OBJECT
-from app.services.inspection_service import save_asset
+from app.services.inspection_service import reference_photo, save_asset
 from app.services.zone_inspector import CannotInspect, DetectorInspector, ReferenceInspector, ZoneSpec, judge
 from tests.test_alert_confirm import Rig, db  # noqa: F401
 
@@ -119,3 +119,32 @@ def test_dark_and_missing_reference_are_recorded_as_unseen(db, monkeypatch):  # 
     assert shoot(photo(BOX, seed=3), 3) == ("VIOLATION_CANDIDATE", None)
     assert shoot(photo(BOX, seed=3, dark=True), 4) == ("UNVERIFIABLE", "LOW_QUALITY")
     adapters.reset_adapters()
+
+
+def lit(data: bytes, scale: float) -> bytes:
+    a = np.asarray(Image.open(io.BytesIO(data)), dtype=np.float32) * scale
+    buf = io.BytesIO()
+    Image.fromarray(a.clip(0, 255).astype("uint8")).save(buf, "JPEG", quality=90)
+    return buf.getvalue()
+
+
+def test_closest_light_picks_the_reference_taken_in_similar_light():
+    day, night, small, black = photo(seed=1), lit(photo(seed=1), 0.4), photo(seed=1, size=(640, 360)), photo(seed=1, dark=True)
+    refs = [day, night, small, black]
+    assert closest_light(refs, photo(BOX, seed=2)) is day
+    assert closest_light(refs, lit(photo(BOX, seed=2), 0.45)) is night
+    assert closest_light([small, day], photo(seed=2)) is day  # 크기가 다른 사진은 견줄 수 없다
+    assert closest_light([], day) is None and closest_light([night], day) is night
+    assert closest_light([day, b"x"], photo(seed=2)) is day and closest_light([day, night], b"x") is day
+
+
+def test_camera_uses_the_reference_photo_of_similar_light(db):  # noqa: F811
+    rig = Rig(db, rule_type="KEEP_OUT", priority=True)
+    day, night = photo(seed=1), lit(photo(seed=1), 0.4)
+    ids = [save_asset(db, site_id=rig.cam.site_id, kind="REF", data=d, is_pinned=True).id for d in (day, night)]
+    assert reference_photo(db, rig.cam, night) is None
+    rig.cam.ref_asset_id = ids[0]
+    assert reference_photo(db, rig.cam, night) == day
+    rig.cam.ref_extra_ids_json = ids[1:]
+    assert reference_photo(db, rig.cam, lit(photo(BOX, seed=3), 0.4)) == night
+    assert reference_photo(db, rig.cam, photo(BOX, seed=3)) == day

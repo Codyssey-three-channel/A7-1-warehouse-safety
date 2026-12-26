@@ -132,7 +132,7 @@
 .venv/bin/python scripts/dataset/synth/eval_manifest.py data/synthetic/judge --out data/synthetic/judge/q40.jsonl
 ```
 
-기준 사진 비교(`ZONE_INSPECTOR=reference`)를 재려면 같은 장소의 **빈 바닥 사진**이 필요하다. 카메라 12대를 조명 세 가지로 그려 36장이다. `--reference-light day`는 현장처럼 카메라마다 낮 사진 한 장만 쓰고, `same`은 사진과 조명을 맞춘다. 이 방식은 물건의 종류를 모르므로 `--any-item`으로 "무엇이든 두면 안 되는 구역"의 정답표도 만들어 잰다.
+기준 사진 비교(`ZONE_INSPECTOR=reference`)를 재려면 같은 장소의 **빈 바닥 사진**이 필요하다. 카메라 12대를 조명 세 가지로 그려 36장이다. `--reference-light day`는 카메라마다 낮 사진 한 장만 쓰고, `day night`처럼 여러 개를 적으면 서버와 똑같이 밝기가 가장 비슷한 것을 고른다. `same`은 사진과 조명을 맞춘다. 이 방식은 물건의 종류를 모르므로 `--any-item`으로 "무엇이든 두면 안 되는 구역"의 정답표도 만들어 잰다.
 
 ```bash
 .venv-render/bin/python scripts/dataset/synth/render.py --assets data/raw/render_assets --out data/synthetic/judge --empty --maker giyeop

@@ -78,7 +78,7 @@ CREATABLE_TARGETS = {"ZONE", "OBJECT_PROFILE", "CAMERA"}  # target_id 없이 새
 RULE_FIELDS = ("name", "target_classes_json", "safety_margin_cm", "boundary_tolerance_cm", "check_interval_sec", "violation_alert_sec", "sustained_alert_sec", "cooldown_sec", "allow_auto_resolve", "check_other_items", "is_legal_reference", "is_active")
 OBJECT_FIELDS = ("label", "model_class_name", "importance", "expected_qty", "max_qty", "is_hazardous", "safety_margin_cm", "allowed_absence_sec", "check_interval_sec", "geometry_json", "seg_mask_json", "looks_json", "registration_mode", "is_active")
 ZONE_FIELDS = ("name", "description", "polygon_json", "is_priority_safety", "is_active")
-CAMERA_FIELDS = ("name", "input_type", "channel", "heartbeat_timeout_sec", "ref_asset_id", "is_active")
+CAMERA_FIELDS = ("name", "input_type", "channel", "heartbeat_timeout_sec", "ref_asset_id", "ref_extra_ids_json", "is_active")
 POLICY_FIELDS = ("channels_json", "remind_interval_sec", "escalate_after_sec", "escalation_target_role", "is_enabled")
 
 CONFIG_DOC_TYPES = {
@@ -354,16 +354,20 @@ def check_quantity(db: Session, zone_id: str, values: dict[str, Any], *, object_
             raise HTTPException(status_code=422, detail=f"이 구역에는 같은 종류의 수량이 이미 있습니다({o.label}). 그 물건의 수량을 고쳐 주세요.")
 
 
-def _use_looks(db: Session, site_id: str, new: list[str] | None, old: list[str] | None) -> None:
-    """승인된 모습은 계속 두고, 빠진 모습은 보관 기간 뒤에 지운다."""
+def _use_photos(db: Session, site_id: str, new: list[str] | None, old: list[str] | None, kind: str, missing: str) -> None:
+    """승인된 사진은 계속 두고, 빠진 사진은 보관 기간 뒤에 지운다."""
     for asset_id in new or []:
-        asset = db.scalar(select(EvidenceAsset).where(EvidenceAsset.id == asset_id, EvidenceAsset.site_id == site_id, EvidenceAsset.kind == "OBJECT_LOOK"))
+        asset = db.scalar(select(EvidenceAsset).where(EvidenceAsset.id == asset_id, EvidenceAsset.site_id == site_id, EvidenceAsset.kind == kind))
         if asset is None or asset.deleted_at:
-            raise HTTPException(status_code=409, detail="등록한 모습의 사진이 없습니다. 다시 골라 올려 주세요.")
+            raise HTTPException(status_code=409, detail=missing)
         asset.is_pinned, asset.expires_at = True, None
     for asset_id in set(old or []) - set(new or []):
         if asset := db.get(EvidenceAsset, asset_id):
             asset.is_pinned, asset.expires_at = False, utcnow() + dt.timedelta(days=get_settings().evidence_retention_days)
+
+
+def _use_looks(db: Session, site_id: str, new: list[str] | None, old: list[str] | None) -> None:
+    _use_photos(db, site_id, new, old, "OBJECT_LOOK", "등록한 모습의 사진이 없습니다. 다시 골라 올려 주세요.")
 
 
 def _sync_quantity_rule(db: Session, obj: ObjectProfile) -> None:
@@ -873,14 +877,11 @@ def _apply_approved_domain_change(db: Session, req: ApprovalRequest, actor_id: s
             raise HTTPException(status_code=404, detail="대상 카메라를 찾을 수 없습니다.")
         if req.target_version is not None and cam.version != req.target_version:
             raise HTTPException(status_code=409, detail="카메라 버전이 변경되었습니다.")
+        if "ref_asset_id" in payload or "ref_extra_ids_json" in payload:
+            main, extra = payload.get("ref_asset_id", cam.ref_asset_id), payload.get("ref_extra_ids_json", cam.ref_extra_ids_json) or []
+            old = [i for i in (cam.ref_asset_id, *(cam.ref_extra_ids_json or [])) if i]
+            _use_photos(db, req.site_id, [main, *extra], old, "REF", "기준 사진의 보관 기간이 지났습니다. 다시 올려 주세요.")
         if "ref_asset_id" in payload:
-            new = db.scalar(select(EvidenceAsset).where(EvidenceAsset.id == payload["ref_asset_id"], EvidenceAsset.site_id == req.site_id, EvidenceAsset.kind == "REF"))
-            if new is None or new.deleted_at:
-                raise HTTPException(status_code=409, detail="기준 사진의 보관 기간이 지났습니다. 다시 올려 주세요.")
-            old = db.get(EvidenceAsset, cam.ref_asset_id) if cam.ref_asset_id else None
-            if old and old.id != new.id:
-                old.is_pinned, old.expires_at = False, utcnow() + dt.timedelta(days=get_settings().evidence_retention_days)
-            new.is_pinned, new.expires_at = True, None
             cam.moved_since = cam.moved_notified_at = None  # 새 기준 사진과 처음부터 다시 견준다 (A15)
         for field in CAMERA_FIELDS:
             if field in payload:

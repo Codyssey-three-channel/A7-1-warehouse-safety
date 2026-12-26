@@ -16,6 +16,7 @@ const LABELS: Record<string, string> = {
   channels_json: '알림 채널', remind_interval_sec: '다시 알리는 간격', escalate_after_sec: '상급자에게 알리기까지', escalation_target_role: '상급자', steps: '결재 순서',
   world_width_cm: '바닥 가로(cm)', world_height_cm: '바닥 세로(cm)', image_points_json: '바닥 네 모서리', reprojection_error_cm: '보정 오차(cm)',
 };
+const PHOTOS = ['ref_asset_id', 'ref_extra_ids_json']; // 표 아래에 사진으로 보여 준다
 const HIDDEN = ['looks_json', 'geometry_json', 'seg_mask_json', 'registration_mode'];
 
 /** 결재할 사람이 무엇이 바뀌는지 알아볼 수 있게 보여 준다. */
@@ -61,7 +62,7 @@ export default function ApprovalDiff({ req }: { req: any }) {
       <table className="w-full text-left">
         <thead className="bg-slate-50"><tr><th className="px-2 py-1">항목</th><th className="px-2 py-1">변경 전</th><th className="px-2 py-1">변경 후</th></tr></thead>
         <tbody className="divide-y divide-slate-100">
-          {Object.entries(diff).filter(([k, d]) => !HIDDEN.includes(k) && k !== 'ref_asset_id' && !(d.before === null && d.after === null)).map(([k, d]) => (
+          {Object.entries(diff).filter(([k, d]) => !HIDDEN.includes(k) && !PHOTOS.includes(k) && !(d.before === null && d.after === null)).map(([k, d]) => (
             <tr key={k} className="align-top"><td className="px-2 py-1 font-medium">{LABELS[k] || k}</td><td className="px-2 py-1 break-all text-slate-600">{show(k, d.before)}</td><td className="px-2 py-1 break-all font-semibold">{show(k, d.after)}</td></tr>
           ))}
         </tbody>
@@ -70,6 +71,14 @@ export default function ApprovalDiff({ req }: { req: any }) {
         <div className="grid grid-cols-2 gap-2">
           <div>변경 전{diff.ref_asset_id.before ? <AuthImage assetId={diff.ref_asset_id.before} alt="지금 기준 사진" /> : <p>없음</p>}</div>
           <div>변경 후<AuthImage assetId={diff.ref_asset_id.after} alt="새 기준 사진" /></div>
+        </div>
+      )}
+      {diff.ref_extra_ids_json && (
+        <div>
+          <p>빛이 다를 때의 기준 사진</p>
+          {diff.ref_extra_ids_json.after?.length > 0
+            ? <Looks ids={diff.ref_extra_ids_json.after} label={(id) => (diff.ref_extra_ids_json.before?.includes(id) ? '지금 쓰는 사진' : '새로 더하는 사진')} />
+            : <p>모두 뺍니다.</p>}
         </div>
       )}
       {diff.looks_json?.after && (

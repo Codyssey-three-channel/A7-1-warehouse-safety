@@ -150,6 +150,9 @@ class JudgeTest(unittest.TestCase):
             rows = eval_manifest.build(folder, folder, empty, "day", eval_manifest.any_item_zone)
             self.assertEqual([(Path(r["image"]).name, r["zones"][0]["expected_verdict"]) for r in rows],
                              [(name, "VIOLATION_CANDIDATE"), ("empty_e1_night_2.jpg", "NORMAL"), ("empty_e1_backlight_2.jpg", "NORMAL")])
+            rows = eval_manifest.build(folder, folder, empty, ["day", "night"], eval_manifest.any_item_zone)
+            both = ["reference/empty_e1_day_2.jpg", "reference/empty_e1_night_2.jpg"]
+            self.assertEqual([(Path(r["image"]).name, r["reference"]) for r in rows], [(name, both), ("empty_e1_backlight_2.jpg", both)])
 
     def test_hidden_item_is_not_asked(self) -> None:
         hidden = self.truth([("jerrycan", square(0, 0))], [])

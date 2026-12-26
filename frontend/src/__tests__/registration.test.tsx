@@ -64,6 +64,14 @@ describe('등록과 변경', () => {
     expect(calls[0].body).toMatchObject({ polygon_json: [[20, 20], [200, 20], [200, 200], [20, 200]], target_classes: ['cardboard_box'], safety_margin_cm: 50, assignee_user_id: 'u1' });
   });
 
+  it('빛이 다른 기준 사진을 더하는 결재는 번호가 아니라 사진으로 보여 준다', async () => {
+    mockApi();
+    render(<ApprovalDiff req={{ id: 'r', target_id: 'c', draft_payload_json: {}, diff: { ref_extra_ids_json: { before: ['a1'], after: ['a1', 'a2'] } } }} />);
+    expect(await screen.findByText('새로 더하는 사진')).toBeTruthy();
+    expect(screen.getByText('지금 쓰는 사진')).toBeTruthy();
+    expect(screen.queryByText(/a2/)).toBeNull();
+  });
+
   it('결재 화면은 바뀌는 값을 말로 보여 준다', async () => {
     mockApi();
     render(<ApprovalDiff req={{ id: 'r', target_id: 'z', draft_payload_json: {}, diff: { assignments: { before: [], after: [{ user_id: 'u1', role: 'PRIMARY' }] }, max_qty: { before: null, after: 5 } } }} />);

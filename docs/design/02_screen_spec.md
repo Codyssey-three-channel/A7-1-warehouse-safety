@@ -108,8 +108,9 @@
 - **구성:** 카메라 목록·입력 유형(`UPLOAD`/`VIDEO`/`MOCK_RTSP`/`NVR`)·환경변수 키명(값 마스킹)·헬스 타임라인, **4점 보정 캔버스**(기준 이미지 위 바닥 사각 4점 클릭 + 실제 가로/세로 `cm` 입력 + 변환 격자 미리보기 + `재투영 오차` 표시).
 - **특수 UX:** 미보정 시 저장 가능하나 경고 배너 유지; 기존 보정 수정 시 `[보정 변경 결재 상신]`(`RULE_CALIB_CHANGE`).
 - **수동 테스트 입력(P0):** 이미지 파일 업로드. 동영상(`F-17`)은 파일, 간격(초), 찍기 시작한 시각을 받고, 끝나면 사진마다 시각과 판정 단추, 고른 사진의 판정 그림, 알림 링크를 보인다. 모의 RTSP는 화면 대신 `scripts/demo/virtual_nvr.py`로 한다.
+- **기준 사진:** 최근 점검 사진으로 바꾸거나, 밤이나 역광 때의 사진을 4장까지 더하는 결재를 올린다. 바꾸면 더한 사진은 모두 빠진다.
 - **카메라 이동 안내:** 움직인 것으로 보면 언제부터인지와 할 일을 위에 보인다.
-- **API:** `GET/POST /cameras`, `POST /cameras/{id}/reference-photo`, `GET /cameras/{id}/health`, `PUT /cameras/{id}/calibration`(초안 상신), `POST /inspections/upload`, `POST /inspections/video`.
+- **API:** `GET/POST /cameras`, `POST /cameras/{id}/reference-photo`(`?other_light=true`면 더하기), `GET /cameras/{id}/health`, `PUT /cameras/{id}/calibration`(초안 상신), `POST /inspections/upload`, `POST /inspections/video`.
 
 ### SCR-05. 구역 다각형 · 물체 등록 / 세그멘테이션 / 다각도 촬영 (`/zones/:zoneId/register`)
 - **3개 모드 탭:**

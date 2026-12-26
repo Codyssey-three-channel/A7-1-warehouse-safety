@@ -36,7 +36,7 @@ cp .env.prod.example .env.prod && vi .env.prod
 .venv/bin/python scripts/ops/preflight_check.py \
   --env-file .env.prod --check-compose docker-compose.yml
 
-# 2) 기동 (migrator 원샷 Alembic 0001~0013, 권한 설정 후 api/worker 시작)
+# 2) 기동 (migrator 원샷 Alembic 0001~0014, 권한 설정 후 api/worker 시작)
 docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod \
   --profile central --profile llm up -d --build
 

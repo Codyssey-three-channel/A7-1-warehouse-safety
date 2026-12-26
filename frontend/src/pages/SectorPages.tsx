@@ -7,6 +7,7 @@ import { useLiveReload } from '../lib/live';
 import { className, DAYS, OBJECT_CLASSES, PLANNED, ROLES, RULE_TYPES, VERDICTS } from '../lib/labels';
 import { AuthImage } from '../components/Common';
 import DatasetUpload from '../components/DatasetUpload';
+import Looks from '../components/Looks';
 import VideoCheck from '../components/VideoCheck';
 import PointPicker, { addPoint, Point } from '../components/PointPicker';
 import { AssignmentEditor, CameraCreateForm, ObjectEditor, RuleEditor, ScheduleEditor, useObjectFields, ZoneEditor } from './ZoneEditors';
@@ -285,9 +286,9 @@ export function CalibrationPage() {
     load();
   }, [cameraId]);
 
-  async function requestReference() {
+  async function requestReference(otherLight = false) {
     try {
-      await apiFetch(`/cameras/${selected.id}/reference-photo`, { method: 'POST' });
+      await apiFetch(`/cameras/${selected.id}/reference-photo${otherLight ? '?other_light=true' : ''}`, { method: 'POST' });
       setMsg('기준 사진 결재를 올렸습니다. 승인되면 반영됩니다.');
     } catch (e: any) {
       setMsg(`오류: ${e.message}`);
@@ -388,7 +389,15 @@ export function CalibrationPage() {
               <h2 className="text-sm font-bold text-slate-800">기준 사진</h2>
               {selected.ref_asset_id ? <AuthImage assetId={selected.ref_asset_id} alt="지금 쓰는 기준 사진" /> : <p className="text-slate-600">아직 없습니다.</p>}
               <p className="text-slate-600">사람과 치워야 할 물건이 없을 때 찍은 사진을 씁니다. 카메라를 옮기거나 조명, 바닥이 바뀌면 다시 정하세요.</p>
-              <button onClick={requestReference} className="w-full rounded bg-sky-600 py-1.5 font-semibold text-white">최근 점검 사진으로 바꾸는 결재 올리기</button>
+              <button onClick={() => requestReference()} className="w-full rounded bg-sky-600 py-1.5 font-semibold text-white">최근 점검 사진으로 바꾸는 결재 올리기</button>
+              {selected.ref_asset_id && (
+                <>
+                  <h3 className="pt-1 font-bold text-slate-800">빛이 다를 때의 기준 사진</h3>
+                  {selected.ref_extra_ids.length > 0 && <Looks ids={selected.ref_extra_ids} label={(_, i) => `더한 사진 ${i + 1}`} />}
+                  <p className="text-slate-600">밤이나 역광일 때의 빈 바닥 사진을 더해 두면 점검 사진과 밝기가 가장 비슷한 것과 비교합니다. 위의 기준 사진을 바꾸면 여기 사진은 모두 빠집니다.</p>
+                  <button onClick={() => requestReference(true)} className="w-full rounded border border-sky-600 py-1.5 font-semibold text-sky-700">최근 점검 사진을 더하는 결재 올리기</button>
+                </>
+              )}
             </div>
           </div>
         </div>

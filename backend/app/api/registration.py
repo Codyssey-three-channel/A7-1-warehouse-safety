@@ -20,6 +20,7 @@ from app.core.security import hash_password
 from app.models import ApprovalTemplate, Camera, EvidenceAsset, Inspection, NotificationPolicy, ObjectProfile, Site, User, UserRole, Zone, ZoneRule
 from app.services.adapters import get_storage_adapter
 from app.services.approval_service import create_and_submit_request, write_audit
+from app.services.change_gate import is_usable_photo
 from app.services.geometry import UNKNOWN_OBJECT
 from app.services.glossary import OBJECT_NAMES, class_of
 from app.services.inspection_service import LEVEL_LABELS, save_asset
@@ -178,10 +179,23 @@ def request_camera(body: CameraCreateBody, ctx: AuthContext = Depends(managers),
     return _submit(db, ctx, "CAMERA_CHANGE", "CAMERA", None, f"카메라 등록: {body.name}", body.model_dump(exclude={"reason"}), body.reason)
 
 
+MAX_OTHER_LIGHTS = 4  # 첫 기준 사진 말고 더 둘 수 있는 수
+
+
 @router.post("/cameras/{camera_id}/reference-photo", status_code=201)
-def request_reference_photo(camera_id: str, ctx: AuthContext = Depends(managers), db: Session = Depends(get_db)) -> dict[str, Any]:
-    """최근 점검 사진을 기준 사진으로 올린다. 오래 남는 사진이라 사람이 찍힌 것은 쓰지 않는다."""
+def request_reference_photo(
+    camera_id: str, other_light: bool = False, ctx: AuthContext = Depends(managers), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """최근 점검 사진을 기준 사진으로 올린다. 오래 남는 사진이라 사람이 찍힌 것은 쓰지 않는다.
+
+    other_light면 지금 기준 사진을 그대로 두고, 밤이나 역광처럼 빛이 다를 때의 사진으로 더한다. 기준 사진을 바꾸면 더한 사진은 모두 뺀다.
+    """
     cam = _get(db, ctx, Camera, camera_id, "카메라")
+    extra = cam.ref_extra_ids_json or []
+    if other_light and not cam.ref_asset_id:
+        raise HTTPException(status_code=409, detail="기준 사진을 먼저 정하세요.")
+    if other_light and len(extra) >= MAX_OTHER_LIGHTS:
+        raise HTTPException(status_code=409, detail=f"빛이 다른 기준 사진은 {MAX_OTHER_LIGHTS}장까지 둘 수 있습니다. 기준 사진을 바꾸면 모두 빠집니다.")
     raw = db.scalar(
         select(EvidenceAsset)
         .join(Inspection, Inspection.raw_asset_id == EvidenceAsset.id)
@@ -194,8 +208,12 @@ def request_reference_photo(camera_id: str, ctx: AuthContext = Depends(managers)
         raise HTTPException(status_code=409, detail="최근 점검 사진이 없습니다. 먼저 이 카메라의 사진을 점검하세요.")
     if problem := person_problem(data):
         raise HTTPException(status_code=409, detail=f"최근 점검 사진을 쓸 수 없습니다. {problem}")
+    if other_light and not is_usable_photo(data):
+        raise HTTPException(status_code=409, detail="최근 점검 사진이 너무 어둡거나 하얗게 날아가 기준 사진으로 쓸 수 없습니다.")
     ref = save_asset(db, site_id=ctx.site_id, kind="REF", data=data, mime_type=raw.mime_type)
-    return {**_submit(db, ctx, "CAMERA_CHANGE", "CAMERA", cam.id, f"{cam.name} 기준 사진 변경", {"ref_asset_id": ref.id}, "기준 사진 변경"), "asset_id": ref.id}
+    what = "빛이 다른 기준 사진 추가" if other_light else "기준 사진 변경"
+    changes = {"ref_extra_ids_json": [*extra, ref.id]} if other_light else {"ref_asset_id": ref.id, **({"ref_extra_ids_json": []} if extra else {})}
+    return {**_submit(db, ctx, "CAMERA_CHANGE", "CAMERA", cam.id, f"{cam.name} {what}", changes, what), "asset_id": ref.id}
 
 
 Points = list[tuple[float, float]]
