@@ -522,7 +522,7 @@
 
 ## F-16 등록한 모습으로 물건 찾기
 
-**담당:** giyeop 작성자 · **상태:** 확인 필요 (합성 사진으로만 쟀다) · **통합 명세:** B10, [5.11절](../team_spec_2026-12-22.md#511-등록한-모습으로-찾기-b10)
+**담당:** giyeop 작성자 · **상태:** 됨 (창고 카메라로는 재지 않았다) · **통합 명세:** B10, [5.11절](../team_spec_2026-12-22.md#511-등록한-모습으로-찾기-b10)
 
 사진에서 물건을 눌러 이름을 정해 등록하면, 모델이 배우지 않은 물건도 같은 면이 보일 때 찾는다.
 
@@ -532,6 +532,7 @@
 - 윤곽 안쪽만 저장한다. 사람이 있으면 저장하지 않는다
 - 모델이 찾은 것에 더한다. 같은 물건을 두 번 세지 않는다
 - 보이지 않는다고 없다고 하지 않는다. 배우지 않은 물건의 수량 규칙은 점검 불가가 된다
+- 센 수는 "적어도 이만큼"이다. 최대 수량을 넘으면 알리고, 넘지 않으면 점검 불가다
 - 한 물건에 다른 면을 5개까지 등록한다. 등록, 더하기, 지우기 모두 결재를 받는다
 
 **끝난 기준**
@@ -539,13 +540,13 @@
 - [x] 배우지 않은 물건이 비워 둘 자리에 있으면 그 이름으로 알린다
 - [x] 다른 면이 보이거나 치웠을 때 "없음"으로 알리지 않는다
 - [x] 모습을 새로 등록하면 화면이 그대로여도 다시 찾는다
-- [ ] 실제 카메라 사진으로 찾는 비율을 잰다
-
-**아직 안 되는 것:** 질문 조회(F-12)에서 직접 정한 이름으로 묻기, 같은 물건 여러 개 세기
+- [x] 질문 조회(F-12)에서 직접 정한 이름으로 물을 수 있다
+- [x] 똑같은 물건이 여러 개면 보이는 만큼 세고, 실제보다 많이 세지 않는다
+- [x] 실제 사진으로 찾는 비율을 잰다. 글자와 그림이 있는 물건은 빛만 다르면 219/266, 다른 장소에서 같은 면이면 37/60이다. 무늬 없는 공구는 찾지 못한다
 
 **구현한 곳:** [`registered_look.py`](../../backend/app/services/registered_look.py), [`inspection_service.py`](../../backend/app/services/inspection_service.py), [`registration.py`](../../backend/app/api/registration.py), [`Looks.tsx`](../../frontend/src/components/Looks.tsx), [`SectorPages.tsx`](../../frontend/src/pages/SectorPages.tsx)
 
-**시험:** [`test_registered_look.py`](../../backend/tests/test_registered_look.py), [`registration.test.tsx`](../../frontend/src/__tests__/registration.test.tsx)
+**시험:** [`test_registered_look.py`](../../backend/tests/test_registered_look.py), [`test_eval_registered_look_real.py`](../../scripts/dataset/test_eval_registered_look_real.py), [`registration.test.tsx`](../../frontend/src/__tests__/registration.test.tsx)
 
 **원본에서 참고한 곳**
 

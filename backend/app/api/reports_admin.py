@@ -34,6 +34,7 @@ from app.models import (
     GlossaryTerm,
     LLMDraft,
     NotificationPolicy,
+    ObjectProfile,
     Report,
     TrainingRecord,
     User,
@@ -49,7 +50,7 @@ from app.services.pdf_builder import find_korean_ttf
 from app.services.record_retention import purge_old_records
 from app.services import glossary
 from app.services.pubsub import broker
-from app.services.llm_query import Aliases, validate_and_execute_plan
+from app.services.llm_query import Aliases, OwnObjects, validate_and_execute_plan
 
 router = APIRouter()
 KST = ZoneInfo("Asia/Seoul")
@@ -361,6 +362,18 @@ def _names_to_hide(db: Session, site_id: str) -> dict[str, list[tuple[str, str]]
     }
 
 
+def _own_object_names(db: Session, site_id: str) -> dict[str, str]:
+    """모델이 배우지 않아 직접 이름을 정한 물건. 부르는 이름(표시 이름과 종류 이름) -> 저장한 종류 이름. 쓰지 않는 물건도 지난 기록에 있다."""
+    names: dict[str, str] = {}
+    for label, cls in db.execute(select(ObjectProfile.label, ObjectProfile.model_class_name).where(ObjectProfile.site_id == site_id)):
+        cls = cls.strip().lower()
+        if cls not in glossary.OBJECT_NAMES:
+            names[cls] = cls
+            if not glossary.class_of(label):
+                names.setdefault(label, cls)
+    return names
+
+
 class LLMQueryBody(LLMPromptBody):
     skip_unknown: bool = False  # 사전에 없는 말을 빼고 조회한다
 
@@ -379,23 +392,26 @@ def llm_query(
     period = read_period(Aliases(names).hide(body.prompt))  # "12월 창고" 같은 이름을 날짜로 읽지 않는다
     # 로컬 LLM에도 별칭을 준다. 이름을 그대로 주면 모델이 이름을 돌려주는데, 조회는 id로 하므로 결과가 빈다
     aliases = Aliases(names)
+    own = OwnObjects(_own_object_names(db, ctx.site_id), aliases.hide(body.prompt))
     outside = aliases if external or embedder.backend == "api" else Aliases({})
     terms = glossary.find_terms(db, ctx.site_id, body.prompt, embedder, outside.hide)
+    asked = own.hide(aliases.hide(body.prompt))
     try:
-        plan, model_used = adapter.generate_query_plan(aliases.hide(body.prompt), [(aliases.hide(t.term), aliases.hide(t.meaning)) for t in terms])
+        plan, model_used = adapter.generate_query_plan(asked, [(own.hide(aliases.hide(t.term)), own.hide(aliases.hide(t.meaning))) for t in terms])
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     plan = aliases.restore(plan)
     glossary.use_object_names(plan)
     use_status_words(plan)
-    glossary.split_other_objects(plan, body.prompt, [t.term for t in terms])
+    glossary.split_other_objects(plan, asked, [t.term for t in terms])
+    plan = own.restore(plan)
     glossary.drop_date_words(plan, period.words)
     unknown = [] if plan.get("reject") is True else glossary.record_unknown(db, ctx.site_id, body.prompt, plan.get("unknown_terms"))
     if unknown and not body.skip_unknown:
         result = {"valid": False, "error": f"사전에 없는 말이 있어 조회하지 않았습니다: {', '.join(unknown)}", "applied_plan": None, "rows": []}
         broker.publish(ctx.site_id, "glossary.missing", {"terms": unknown})
     else:
-        result = validate_and_execute_plan(ro_db, ctx.site_id, body.prompt, plan, period)
+        result = validate_and_execute_plan(ro_db, ctx.site_id, body.prompt, plan, period, own.known)
     result |= {"unknown_terms": unknown, "used_terms": [t.term for t in terms if glossary.norm(t.term) in glossary.norm(body.prompt)]}
     draft = LLMDraft(
         site_id=ctx.site_id,

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from collections.abc import Collection
 from typing import Any
 
 from sqlalchemy import DateTime, bindparam, text
@@ -39,8 +40,8 @@ ALLOWED_TABLES: dict[str, dict[str, Any]] = {
     "inspections": {
         "view": "v_llm_inspections",
         "select_cols": ("id", "camera_id", "is_available", "observation_status", "inspection_verdict", "error_code", "captured_at"),
-        "filters": {"is_available", "observation_status", "inspection_verdict", "zone_id", "camera_id"},
-        "quiet": {"zone_id"},
+        "filters": {"is_available", "observation_status", "inspection_verdict", "zone_id", "camera_id", "object_class"},
+        "quiet": {"zone_id", "object_class"},
         "time": ("captured_at", "사진을 찍은 시각 기준"),
     },
 }
@@ -78,7 +79,7 @@ LLM_VIEW_DDL: tuple[tuple[str, str], ...] = (
         """
         SELECT id, site_id, camera_id, zone_id, captured_at, observation_status,
                inspection_verdict, is_available, error_code, calibration_missing,
-               model_id, model_version
+               model_id, model_version, object_verdicts
         FROM inspections
         """,
     ),
@@ -132,6 +133,54 @@ class Aliases:
         return {**plan, "filters": {k: restore_value(v) for k, v in filters.items()}}
 
 
+class OwnObjects:
+    """사업장에서 직접 이름을 정한 물건 (B10)을 묻는 질문. LLM은 정해 둔 물건 이름만 알므로 질문에 없는 아는 물건으로 바꿔 묻고, 돌아온 계획에서 되돌린다.
+
+    직접 정한 이름이 외부 LLM으로 나가지 않는 효과도 있다.
+    """
+
+    def __init__(self, names: dict[str, str], question: str) -> None:
+        """names: 사람이 부르는 이름 -> 저장한 물건 이름"""
+        self.known = frozenset(names.values())
+        self._swap: dict[str, tuple[str, str, str]] = {}  # 저장한 이름 -> (대신 쓰는 종류, 대신 쓰는 말, 사람이 쓴 말)
+        spaced = {r"\s*".join(map(re.escape, "".join(n.split()))): own for n, own in names.items() if n.strip()}
+        self._find = [(re.compile(p, re.IGNORECASE), own) for p, own in sorted(spaced.items(), key=lambda x: -len(x[0]))]
+        rest, said = question, {}
+        for pattern, own in self._find:  # 긴 이름부터. "공구함"이 "파란 공구함"의 일부를 바꾸지 않게 한다
+            if m := pattern.search(rest):
+                said.setdefault(own, m.group(0))
+                rest = pattern.sub(" ", rest)
+        plain = "".join(rest.split()).casefold()
+        free = [(c, n[0]) for c, n in OBJECT_NAMES.items() if c != "person" and not any("".join(x.split()) in plain for x in n)]
+        for (own, word), (cls, name) in zip(said.items(), free):
+            self._swap[own] = (cls, name, word)
+
+    def hide(self, text_: str) -> str:
+        for pattern, own in self._find:
+            if own in self._swap:
+                text_ = pattern.sub(self._swap[own][1], text_)
+        return text_
+
+    def restore(self, plan: dict[str, Any]) -> dict[str, Any]:
+        if not self._swap:
+            return plan
+        plan = dict(plan)
+        for key in ("summary_ko", "reason"):
+            if isinstance(plan.get(key), str):
+                for cls, name, word in self._swap.values():
+                    plan[key] = re.sub(rf"{re.escape(name)}|{cls}", lambda _, w=word: w, plan[key])
+        if isinstance(plan.get("unknown_terms"), list):
+            back = {name: word for _, name, word in self._swap.values()}
+            plan["unknown_terms"] = [back.get(t, t) if isinstance(t, str) else t for t in plan["unknown_terms"]]
+        filters = plan.get("filters")
+        if isinstance(filters, dict) and "object_class" in filters:
+            back = {cls: own for own, (cls, _, _) in self._swap.items()}
+            v = filters["object_class"]
+            swapped = [back.get(x, x) if isinstance(x, str) else x for x in as_list(v)]
+            plan["filters"] = {**filters, "object_class": swapped if isinstance(v, list) else swapped[0]}
+        return plan
+
+
 def _iso_or_none(value: Any) -> str | None:
     if value is None:
         return None
@@ -151,7 +200,7 @@ def _without_date_excuse(summary: str, words: str) -> str:
     return " ".join(p.strip() for p in kept if p.strip())
 
 
-def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict[str, Any], period: Period | None = None) -> dict[str, Any]:
+def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict[str, Any], period: Period | None = None, own_objects: Collection[str] = ()) -> dict[str, Any]:
     low_prompt = prompt.lower()
     if any(kw in low_prompt for kw in FORBIDDEN_KEYWORDS):
         return {
@@ -189,7 +238,14 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
     where_clauses = ["site_id = :site_id"]
     params: dict[str, Any] = {"site_id": site_id}
     sanitized_filters: dict[str, Any] = {}
+    no_names_yet: str | None = None  # 물건 이름을 적기 전의 점검 기록을 세는 조건
     for k, v in raw_filters.items():
+        if table == "inspections" and k == "inspection_verdict" and "object_class" in raw_filters and v:
+            # 사진 전체의 판정은 가장 심한 것 하나다. 물건을 함께 물으면 아래에서 그 물건의 판정으로 찾는다
+            if any(not isinstance(x, str) for x in as_list(v)):
+                return {"valid": False, "error": f"쓸 수 없는 조건 값입니다: {table}.{k}", "applied_plan": None, "rows": []}
+            sanitized_filters[k] = v
+            continue
         if k not in spec["filters"]:
             return {"valid": False, "error": f"허용되지 않는 필터 컬럼입니다: {table}.{k}", "applied_plan": None, "rows": []}
         values = as_list(v)  # 구역·카메라·상태를 여러 개 한 번에 묻기 (#73)
@@ -197,14 +253,24 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
             return {"valid": False, "error": f"빈 조건입니다: {table}.{k}", "applied_plan": None, "rows": []}
         if any(not isinstance(x, (str, bool)) for x in values):  # DB 오류가 나기 전에 막는다
             return {"valid": False, "error": f"쓸 수 없는 조건 값입니다: {table}.{k}", "applied_plan": None, "rows": []}
-        if k == "object_class":  # 한 알림에 물건이 여럿일 수 있다
-            if any(not isinstance(x, str) or x not in OBJECT_NAMES for x in values):
+        if k == "object_class":  # 한 알림이나 점검에 물건이 여럿일 수 있다
+            if any(not isinstance(x, str) or (x not in OBJECT_NAMES and x not in own_objects) for x in values):
                 return {"valid": False, "error": f"모르는 물건 종류입니다: {v}", "applied_plan": None, "rows": []}
+            # 직접 정한 이름의 _가 아무 글자나 뜻하지 않게 한다
+            values = [re.sub(r"([!%_])", r"!\1", x) for x in values]
+            column, forms = "object_classes", [f"%,{x},%" for x in values]
+            if table == "inspections":
+                # 사진 하나에 물건이 여럿이라 판정과 물건을 짝지어 찾는다. 따로 찾으면 다른 물건의 판정이 섞인다
+                column = "object_verdicts"
+                forms = [f"%,{v_}:{x},%" for v_ in as_list(raw_filters.get("inspection_verdict", "")) for x in values]
+                no_names_yet = "object_verdicts IS NULL"
             likes = []
-            for i, x in enumerate(values):
-                likes.append(f"object_classes LIKE :f_{k}_{i}")
-                params[f"f_{k}_{i}"] = f"%,{x},%"
+            for i, form in enumerate(forms):
+                likes.append(f"{column} LIKE :f_{k}_{i} ESCAPE '!'")
+                params[f"f_{k}_{i}"] = form
             where_clauses.append(f"({' OR '.join(likes)})")
+            if no_names_yet:
+                named = where_clauses[-1]
         elif len(values) == 1:
             where_clauses.append(f"{spec.get('columns', {}).get(k, k)} = :f_{k}")
             params[f"f_{k}"] = values[0]
@@ -236,6 +302,11 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
         not_applied.append(period.words)
     if not_applied:
         summary += f" (날짜 조건은 적용하지 못함: {', '.join(not_applied)})"
+
+    if no_names_yet:
+        others = " AND ".join(no_names_yet if c == named else c for c in where_clauses)
+        if db.execute(text(f"SELECT 1 FROM {view_name} WHERE {others} LIMIT 1").bindparams(*times), {k: v for k, v in params.items() if k != "limit" and not k.startswith("f_object_class_")}).first():
+            summary += " (물건 이름을 적기 전의 오래된 점검 기록은 빠져 있음)"
 
     order = f"{spec['time'][0]} DESC" if "time" in spec else "name"  # "최근 20건"이 정말 최근 것이 되게 한다
     sql = text(f"SELECT {select_cols} FROM {view_name} WHERE {' AND '.join(where_clauses)} ORDER BY {order} LIMIT :limit").bindparams(*times)

@@ -34,7 +34,7 @@
 | 탐지·LLM·저장소 연결부 | `services/adapters.py` | 83% | YOLO26s, RF-DETR, 외부 API, 배우지 않은 물건 처리 |
 | 질문 조회 안전장치 | `services/llm_query.py` | 88% | 이름을 별칭으로 바꾸기 |
 | 보고서 PDF | `services/pdf_builder.py` | 92% | 얼굴을 가린 사진 넣기 |
-| DB 표 | `models.py`, `backend/alembic/versions/0001`~`0004` | 93% (`models.py`) | `0005`~`0014` 추가 |
+| DB 표 | `models.py`, `backend/alembic/versions/0001`~`0004` | 93% (`models.py`) | `0005`~`0015` 추가 |
 | 현장 장비 | `edge/edge_agent.py` | 86% | 원본 24시간 보관, 중앙이 정한 주기 따르기 |
 | 화면 | `frontend/src/pages/` | 72% | 구역·카메라·사용자 등록 화면 |
 | 데이터 준비 | `scripts/dataset/` | 85% | 촬영분별 나누기, 학습 재현 자료의 도구 |
@@ -94,6 +94,7 @@
 - Kaggle 학습 묶음: `scripts/training/kaggle/`
 - 가상 NVR·CCTV 시연: `scripts/demo/virtual_nvr.py`, `services/virtual_cctv.py`, `virtual_cctv.json`
 - 합성 사진과 그 구역 판정 정답: `scripts/dataset/synth/`, `scripts/dataset/sordi_to_yolo.py`. 물건은 Poly Haven(CC0)과 직접 그린 도형이다. 받아 쓰는 [SORDI.ai Industrial Scene 04](https://www.kaggle.com/datasets/sordi-ai/industrial-scene-04-dataset)는 MIT이고 Git에 없다 ([기준](synthetic_data_guide.md))
+- 등록한 모습을 재는 실제 사진: `scripts/dataset/eval_registered_look_real.py`로 읽는다. [HOPE](https://huggingface.co/datasets/bop-benchmark/hope)와 [HANDAL](https://huggingface.co/datasets/bop-benchmark/handal)은 CC BY-SA 4.0, [HB](https://huggingface.co/datasets/bop-benchmark/hb)는 CC0다. 재는 데만 쓰고 사진은 Git에 없다
 - 3D 평가 영상: `scripts/demo/render3d/`, `virtual_videos.json`. 물건은 Poly Haven(CC0), 작업자와 동작은 Microsoft Rocketbox(MIT) 자료다. 그린 영상과 사진은 `docs/assets/eval_videos/`에 있고 3D 자료 원본은 Git에 없다 ([출처](eval_videos_3d.md#5-자료의-출처))
 - 평가 영상으로 만든 하루치 기록: `scripts/demo/demo_day.py`
 - 실제 카메라 시험: `scripts/demo/live_cameras.py`, `live_cameras.json`

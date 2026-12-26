@@ -37,7 +37,7 @@
 {"id": "H-037", "category": "QUERY_PLAN", "prompt": "CAM-02에 걸친 물품 개수", "expected": {"table": "inspections", "filters": {"inspection_verdict": "BOUNDARY", "camera_id": "CAM-02"}}}
 {"id": "H-038", "category": "QUERY_PLAN", "prompt": "CAM-01 에 수량초과로 보이는 건 몇건이야?", "expected": {"table": "inspections", "filters": {"inspection_verdict": "OVER_QUANTITY", "camera_id": "CAM-01"}}}
 {"id": "H-039", "category": "QUERY_PLAN", "prompt": "CAM-01에 다른물건 몇개보여?", "expected": {"table": "inspections", "filters": {"inspection_verdict": "WRONG_ITEM", "camera_id": "CAM-01"}}}
-{"id": "H-040", "category": "QUERY_PLAN", "prompt": "CAM-02에 부재된 소화기 몇대야?", "expected": {"table": "inspections", "filters": {"inspection_verdict": "ABSENCE_CANDIDATE", "camera_id": "CAM-02"}}}
+{"id": "H-040", "category": "QUERY_PLAN", "prompt": "CAM-02에 부재된 소화기 몇대야?", "expected": {"table": "inspections", "filters": {"inspection_verdict": "ABSENCE_CANDIDATE", "camera_id": "CAM-02", "object_class": "fire_extinguisher"}}}
 {"id": "H-041", "category": "QUERY_PLAN", "prompt": "CAM-01 점검 불가 개수", "expected": {"table": "inspections", "filters": {"inspection_verdict": "INSPECTION_UNAVAILABLE", "camera_id": "CAM-01"}}}
 {"id": "H-042", "category": "QUERY_PLAN", "prompt": "정상으로 탐지된 CAM-01 의 물건 개수", "expected": {"table": "inspections", "filters": {"inspection_verdict": "NORMAL", "camera_id": "CAM-01"}}}
 {"id": "H-043", "category": "QUERY_PLAN", "prompt": "CAM-01과 CAM-02에 확인 필요로 탐지된 객체 리스트는?", "expected": {"table": "inspections", "filters": {"camera_id": ["CAM-01", "CAM-02"], "inspection_verdict": "NEEDS_REVIEW", "observation_status": "DETECTED"}}}

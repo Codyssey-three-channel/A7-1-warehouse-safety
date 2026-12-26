@@ -11,7 +11,7 @@
 [![React](https://img.shields.io/badge/React%20%2B%20TS-Frontend%201.4.0-61DAFB?logo=react&logoColor=black)](frontend/package.json)
 [![Tests](https://img.shields.io/badge/tests-733-3fb950)](#-검증)
 [![CI](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/actions/workflows/ci.yml/badge.svg)](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/actions/workflows/ci.yml)
-[![Alembic](https://img.shields.io/badge/Alembic-14%20revisions-58a6ff)](backend/alembic/versions/)
+[![Alembic](https://img.shields.io/badge/Alembic-15%20revisions-58a6ff)](backend/alembic/versions/)
 [![LLM%20Gold](https://img.shields.io/badge/LLM%20gold%20set-100%20cases-8957e5)](scripts/bench/llm_gold_v1.jsonl)
 [![Docs](https://img.shields.io/badge/docs-53개-58a6ff)](docs/)
 
@@ -99,8 +99,8 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 | 경로 | 규모 | 역할 |
 |---|---|---|
 | `backend/app/` | 42개 `.py` · DB 39개 테이블 | FastAPI API, RBAC/JWT, CV 어댑터, 결재 엔진, `v_llm_*` 조회, PDF 빌더 |
-| `backend/alembic/versions/` | 14개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` → `0008_object_margin` → … → `0014_reference_by_light` |
-| `backend/tests/` | 34개 파일 · **524 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
+| `backend/alembic/versions/` | 15개 리비전 | `0001_initial` → `0002_report_pdf` → `0003_llm_views` → `0004_revoked_tokens` → `0005_change_gate` → `0006_alert_confirm` → `0007_reminders_planned_use` → `0008_object_margin` → … → `0015_inspection_objects` |
+| `backend/tests/` | 35개 파일 · **543 passed** | TDD·Mock 드라이버·Alembic 왕복·보안/하드닝·Ollama 스키마/가드 |
 | `frontend/src/` | 37개 TS/TSX · **48 passed** | `SCR-01~13` React UI, 토큰 자동갱신/회전, RBAC 내비, `/readyz` 프록시 |
 | `scripts/dataset/` | 파이프라인 + 시험 **40개** | AI-Hub `510` / Roboflow 매핑·병합·혼입 검증, 촬영분·장소로 다시 나누기(`clip_split.py`), 공개·합성 사진 더하기(`add_open_photos.py`), 합성 사진 만들기(`synth/`) |
 | `scripts/training/` | 학습/비교/변환/게이트, Kaggle 묶기, Qwen + 시험 **62개** | `train_yolo.py`, `compare_yolo.py`, `train_rfdetr.py`, `score_detectors.py`, `check_pallet_confusion.py`, `export_onnx.py`, `eval_on_q40.py` |
@@ -136,7 +136,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 
 **DB 마이그레이션**
 ### 13 revisions
-<sub>Alembic 0001~0014 · 테이블 39개</sub>
+<sub>Alembic 0001~0015 · 테이블 39개</sub>
 
 </td>
 <td width="25%" align="center">
@@ -157,7 +157,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 
 | 검사 | 명령 | 결과 |
 |---|---|---|
-| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **524 passed** |
+| Backend / 보안 / Alembic TDD | `.venv/bin/pytest backend/tests -v` | **543 passed** |
 | Frontend 단위 · 타입 · 빌드 | `cd frontend && npm test && npx tsc --noEmit && npm run build` | **48 passed** · 0 error |
 | Dataset 파이프라인 | `for t in scripts/dataset/test_*.py; do .venv/bin/python -m unittest $t; done` | **40 passed** (디스크에 8GB 넘게 비어 있어야 한다) |
 | 학습 · 승격 게이트 | `for t in scripts/training/test_*.py scripts/training/{kaggle,qwen}/test_*.py; do .venv/bin/python -m unittest $t; done` | **57 passed**, 5개 건너뜀 (4개는 `ultralytics`, 1개는 `torch`와 `safetensors`가 있을 때만 실행) |

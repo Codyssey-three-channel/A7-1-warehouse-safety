@@ -4,6 +4,7 @@
 - 같은 면: 그 사진을 옮기고 돌리고 밝기를 바꾼 사진에서 제자리에 찾는가
 - 다른 자리: 같은 물건이 다른 자리와 각도로 놓인 사진에서 찾는가
 - 헛것: 그 물건이 없는 사진에서 찾았다고 하는가
+- 개수: 그 물건이 없는 사진에 같은 면을 2, 3, 5개 붙이면 몇 개를 찾는가. 더 많이 찾으면 따로 센다
 
     python scripts/dataset/eval_registered_look.py 사진폴더 --part 0/3 --out part0.json   # 나눠서 함께 돌린다
     python scripts/dataset/eval_registered_look.py --sum part*.json
@@ -19,7 +20,9 @@ import random
 import sys
 import zlib
 from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -60,14 +63,38 @@ def summarize(results: list[dict]) -> list[str]:
     return lines
 
 
-def measure(folder: Path, per_label: int, part: int, parts: int) -> list[dict]:
+def count_copies(image: Any, look: bytes, noise: Any, note: Callable[[str, bool], None]) -> None:
+    """같은 면을 겹치지 않게 붙이고 센다. 조금씩 다르게 돌리고 크기를 바꾼다."""
+    import numpy as np
+    from app.services.registered_look import add_registered
+    from PIL import Image
+
+    face = Image.open(io.BytesIO(look)).convert("RGBA")
+    h, w = image.shape[:2]
+    for n in (2, 3, 5):
+        photo, cell = Image.fromarray(image).convert("RGBA"), w // n
+        size = min(1.0, 0.85 * cell / max(face.size), 0.85 * h / max(face.size))
+        for i in range(n):
+            scale = size * float(noise.uniform(0.85, 1.0))
+            turned = face.resize([max(8, round(v * scale)) for v in face.size], Image.BICUBIC).rotate(float(noise.uniform(-8, 8)), Image.BICUBIC, expand=True)
+            photo.alpha_composite(turned, (max(0, cell * i + (cell - turned.width) // 2), max(0, int(noise.uniform(0.2, 0.9) * (h - turned.height)))))
+        a = np.asarray(photo.convert("RGB"), dtype=np.float32) + noise.normal(0, 4, image.shape)
+        buf = io.BytesIO()
+        Image.fromarray(a.clip(0, 255).astype("uint8")).save(buf, "JPEG", quality=90)
+        got = len(add_registered([], buf.getvalue(), [("x", look)]))
+        for i in range(n):
+            note(f"똑같은 {n}개에서 찾은 개수", i < got)
+        note(f"똑같은 {n}개인데 더 많이 셈", got > n)
+
+
+def measure(folder: Path, per_label: int, part: int, parts: int, half: str = "report") -> list[dict]:
     import cv2
     import numpy as np
     from app.services.registered_look import _overlap, add_registered, cut_out, feature_count
     from PIL import Image
 
     cv2.setNumThreads(1)
-    rows = split([json.loads(line) for line in open(folder / "boxes.jsonl", encoding="utf-8")], "report")
+    rows = split([json.loads(line) for line in open(folder / "boxes.jsonl", encoding="utf-8")], half)
     by_image, by_label = defaultdict(list), defaultdict(list)
     for r in rows:
         by_image[r["image"]].append(r)
@@ -112,6 +139,8 @@ def measure(folder: Path, per_label: int, part: int, parts: int) -> list[dict]:
         for m in placed:
             hit = add_registered([], (where / m).read_bytes(), [("x", look)])
             note(b, "다른 자리와 각도", hit and any(_overlap(hit[0]["bbox_xyxy"], box(c)) > 0.3 for c in by_image[m] if c["shape"] == b["shape"]), features)
+        if absent:
+            count_copies(np.asarray(Image.open(io.BytesIO((where / absent[0]).read_bytes())).convert("RGB")), look, noise, lambda case, ok: note(b, case, ok, features))
         for m in absent:
             note(b, "헛것 (같은 장소)" if m in here else "헛것 (다른 장소)", add_registered([], (where / m).read_bytes(), [("x", look)]), features)
     return out
@@ -121,6 +150,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("folder", type=Path, nargs="?")
     p.add_argument("--per-label", type=int, default=20)
+    p.add_argument("--half", choices=("tune", "report"), default="report", help="값을 고를 때는 tune, 결과를 낼 때는 report")
     p.add_argument("--part", default="0/1", help="나눠 돌릴 때 몇 번째인지. 예: 0/3")
     p.add_argument("--out", type=Path)
     p.add_argument("--sum", type=Path, nargs="+", help="나눠 돌린 결과를 합친다")
@@ -129,7 +159,7 @@ def main() -> None:
         results = [r for f in a.sum for r in json.loads(f.read_text(encoding="utf-8"))]
     elif a.folder:
         part, parts = (int(v) for v in a.part.split("/"))
-        results = measure(a.folder, a.per_label, part, parts)
+        results = measure(a.folder, a.per_label, part, parts, a.half)
     else:
         p.error("사진 폴더나 --sum이 필요합니다.")
     if a.out:
