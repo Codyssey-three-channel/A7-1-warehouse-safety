@@ -16,7 +16,7 @@ from app.core.config import Settings
 from app.core.security import utcnow
 from app.models import Camera, Event, Inspection, ObjectProfile, Zone
 from app.services import adapters
-from app.services.change_gate import compare_frames, is_usable_photo, parse_ignore_rects
+from app.services.change_gate import _blur, compare_frames, is_usable_photo, parse_ignore_rects
 from app.services.inspection_service import ingest_frame_and_evaluate
 from app.services.demo_scenes import demo_frame
 from tests.conftest import get_demo_user_headers
@@ -59,6 +59,28 @@ def test_covered_lens_is_not_usable_even_with_soft_shading_and_timestamp():
     Image.fromarray(a.clip(0, 255).astype("uint8")).save(buf, "JPEG", quality=88)
     assert not is_usable_photo(buf.getvalue())
     assert is_usable_photo(frame(seed=1)) and is_usable_photo(frame(seed=1, gain=0.4))
+
+
+def test_partly_covered_blurry_lens_is_not_usable():
+    """온통 흐린데 한쪽에서 빛이 새면 평균 무늬는 기준을 넘는다. 보이는 칸이 거의 없으면 볼 수 없는 사진이다 (이슈 105)."""
+    def haze(a):
+        h, w = a.shape[:2]
+        shade = 110 + 30 * np.linspace(0, 1, w)[None, :, None]
+        leak = np.clip((np.linspace(0, 1, w) - 0.8) * 20, 0, 1)[None, :, None] * 90 * (np.arange(h) // 12 % 2)[:, None, None]
+        a[:] = shade + leak
+
+    photo = frame(seed=1, edit=haze)
+    gray = np.asarray(Image.open(io.BytesIO(photo)).convert("RGB").resize((320, 180), Image.Resampling.BOX), dtype=np.float32).mean(axis=2)
+    assert np.abs(gray - _blur(gray, 6))[14:165].mean() >= 1.0  # 예전 기준으로는 멀쩡한 사진이었다
+    assert not is_usable_photo(photo)
+
+
+@pytest.mark.parametrize(("share", "usable"), [(0.3, True), (0.5, True), (0.9, False)])
+def test_share_of_the_view_blocked_by_a_close_object(share, usable):
+    def hand(a):
+        a[:, : int(a.shape[1] * share)] = (150, 105, 85)
+
+    assert is_usable_photo(frame(seed=1, edit=hand)) is usable
 
 
 def test_uncertain_frames_require_detection():

@@ -36,7 +36,8 @@ def unseen_reason(db: Session, camera: Camera, now: dt.datetime) -> str | None:
         return "INSPECTION_UNAVAILABLE"
     # 모델이 모르는 물건 때문에 판정하지 못한 사진은 화면이 가려진 것이 아니다
     last_good = edge(func.max, or_(Inspection.inspection_verdict.not_in(UNSEEN_VERDICTS), Inspection.error_code == MODEL_CLASS_UNKNOWN))
-    since = edge(func.min, *([Inspection.captured_at > last_good] if last_good else []))
+    # 끊긴 시간은 세지 않는다. 오래 끊겼다가 가려진 사진 한 장이 들어왔다고 바로 알리지 않는다
+    since = edge(func.min, Inspection.is_available.is_(True), *([Inspection.captured_at > last_good] if last_good else []))
     if since and (now - since).total_seconds() >= get_settings().obscured_alert_sec:
         return "UNVERIFIABLE"
     return None
