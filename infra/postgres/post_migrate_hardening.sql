@@ -15,7 +15,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_pending_approval_new_draft
     WHERE status = 'PENDING' AND target_id IS NULL AND draft_name_norm IS NOT NULL;
 
 -- 3) 로컬 LLM 읽기 전용 최소 노출 뷰 (F-12a, 비밀정보/사용자 PII 제외)
---    주의: backend/alembic/versions/0010_meeting_decisions.py(이벤트), 0003(나머지) 및
+--    주의: backend/alembic/versions/0010_meeting_decisions.py(이벤트), 0015(점검), 0003(구역) 및
 --          backend/app/services/llm_query.py 와 컬럼 계약을 항상 일치시킵니다.
 CREATE OR REPLACE VIEW v_llm_events AS
 SELECT id, site_id, zone_id, alert_level, action_status, human_reason,
@@ -30,7 +30,7 @@ FROM zones;
 CREATE OR REPLACE VIEW v_llm_inspections AS
 SELECT id, site_id, camera_id, zone_id, captured_at, observation_status,
        inspection_verdict, is_available, error_code, calibration_missing,
-       model_id, model_version
+       model_id, model_version, object_verdicts
 FROM inspections;
 
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM llm_ro;

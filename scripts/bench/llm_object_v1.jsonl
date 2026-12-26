@@ -1,0 +1,14 @@
+{"id": "O-001", "category": "QUERY_PLAN", "prompt": "카메라 CAM-01 소화기 점검 기록 보여줘", "expected": {"table": "inspections", "filters": {"camera_id": "CAM-01", "object_class": "fire_extinguisher"}}}
+{"id": "O-002", "category": "QUERY_PLAN", "prompt": "말통이 정상으로 나온 점검 기록", "expected": {"table": "inspections", "filters": {"object_class": "jerrycan", "inspection_verdict": "NORMAL"}}}
+{"id": "O-003", "category": "QUERY_PLAN", "prompt": "CAM-02에서 대차가 이탈로 판정된 거 찾아줘", "expected": {"table": "inspections", "filters": {"camera_id": "CAM-02", "object_class": "hand_cart", "inspection_verdict": "VIOLATION_CANDIDATE"}}}
+{"id": "O-004", "category": "QUERY_PLAN", "prompt": "박스가 선에 걸침으로 나온 점검 20건", "expected": {"table": "inspections", "filters": {"object_class": "cardboard_box", "inspection_verdict": "BOUNDARY"}}}
+{"id": "O-005", "category": "QUERY_PLAN", "prompt": "소화기 없다고 나온 점검 기록", "expected": {"table": "inspections", "filters": {"object_class": "fire_extinguisher", "inspection_verdict": "ABSENCE_CANDIDATE"}}}
+{"id": "O-006", "category": "QUERY_PLAN", "prompt": "나무 상자 점검한 기록 좀", "expected": {"table": "inspections", "filters": {"object_class": "wood_crate"}}}
+{"id": "O-007", "category": "QUERY_PLAN", "prompt": "CAM-01 제리캔 수량 초과였던 점검", "expected": {"table": "inspections", "filters": {"camera_id": "CAM-01", "object_class": "jerrycan", "inspection_verdict": "OVER_QUANTITY"}}}
+{"id": "O-008", "category": "QUERY_PLAN", "prompt": "구루마 재확인 불가로 남은 점검 기록", "expected": {"table": "inspections", "filters": {"object_class": "hand_cart", "inspection_verdict": "UNVERIFIABLE"}}}
+{"id": "O-009", "category": "QUERY_PLAN", "prompt": "CAM-02 작업자 찍힌 기록", "expected": {"table": "inspections", "filters": {"camera_id": "CAM-02", "object_class": "person"}}}
+{"id": "O-010", "category": "QUERY_PLAN", "prompt": "CAM-01하고 CAM-02에서 소화기 부재된 기록", "expected": {"table": "inspections", "filters": {"camera_id": ["CAM-01", "CAM-02"], "object_class": "fire_extinguisher", "inspection_verdict": "ABSENCE_CANDIDATE"}}}
+{"id": "O-011", "category": "QUERY_PLAN", "prompt": "말통 이탈이나 걸침으로 나온 점검 기록", "expected": {"table": "inspections", "filters": {"object_class": "jerrycan", "inspection_verdict": ["VIOLATION_CANDIDATE", "BOUNDARY"]}}}
+{"id": "O-012", "category": "QUERY_PLAN", "prompt": "CAM-02 소화기 점검 불가였던 기록", "expected": {"table": "inspections", "filters": {"camera_id": "CAM-02", "object_class": "fire_extinguisher", "inspection_verdict": "INSPECTION_UNAVAILABLE"}}}
+{"id": "O-013", "category": "QUERY_PLAN", "prompt": "소화기 이탈 알림 보여줘", "expected": {"table": "events", "filters": {"object_class": "fire_extinguisher", "inspection_verdict": "VIOLATION_CANDIDATE"}}}
+{"id": "O-014", "category": "QUERY_PLAN", "prompt": "말통 몇 건이나 걸렸어", "expected": {"table": "events", "filters": {"object_class": "jerrycan"}}}
