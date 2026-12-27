@@ -28,9 +28,10 @@
 | | 질문 조회와 외부 LLM API | `backend/app/services/llm_query.py`, `backend/app/services/adapters.py`의 LLM 부분 |
 | | 일간 보고서 | `backend/app/api/reports_admin.py` |
 | | YOLO26s 탐지기 | `backend/app/services/adapters.py`의 탐지 부분, `backend/app/model_cards.json` |
-| **cho 작성자** (cheol에서 가져온 부분) | 구역 판정기, 기준 사진 비교, 다른 물건과 수량 | `backend/app/services/zone_inspector.py`, `backend/app/services/geometry.py`의 수량·다른 물건 부분 |
+| **cho 작성자** (cheol에서 가져온 부분) | 구역 판정기의 틀, 기준 사진 비교, 다른 물건과 수량 | `backend/app/services/zone_inspector.py`, `backend/app/services/geometry.py`의 수량·다른 물건 부분 |
 | **giyeop 작성자** (cheol에서 가져온 부분) | 재알림, 볼 수 없음 | `backend/app/services/reminders.py`, `backend/app/services/unseen.py` |
-| | 변화 감지와 카메라 이동 (2026-12-25에 cho 작성자에게서 옮겼다) | `backend/app/services/change_gate.py`, `backend/app/services/camera_moved.py` |
+| **giyeop 작성자** | 위치 판정과 걸침(A2, A3) (2026-12-27에 정함) | `backend/app/services/geometry.py`의 위치·걸침 부분 |
+| **giyeop 작성자** (cheol에서 가져온 부분) | 변화 감지와 카메라 이동 (2026-12-25에 cho 작성자에게서 옮겼다) | `backend/app/services/change_gate.py`, `backend/app/services/camera_moved.py` |
 | **cheol 작성자** | RF-DETR 학습, 학습 사진과 라벨, 모델 채점 도구 | `scripts/training/`의 RF-DETR 부분, `scripts/bench/` |
 | **giyeop 작성자** | 작업 규칙 | [컨벤션](conventions.md) |
 
@@ -44,7 +45,7 @@
 | 서버, 화면, 배포 | giyeop 작성자 | cho 작성자 | 자기 저장소에서 FastAPI와 React로 만들어 봤다 |
 | 데이터 준비와 학습 | giyeop 작성자 | cheol 작성자 | 자기 저장소에 RF-DETR 학습 도구를 만들었다 |
 | 알림 확정, 질문 조회, 일간 보고서, YOLO26s | cho 작성자 | giyeop 작성자 | 붙어 있는 서버 코드를 맡고 있다 |
-| RF-DETR 학습, 채점 도구 | cheol 작성자 | giyeop 작성자 | 지금 도는 학습을 하고 있다 |
+| RF-DETR 학습, 채점 도구 | cheol 작성자 | giyeop 작성자 | AI-Hub 사진으로 하는 학습을 맡아 왔다 |
 | 구역 판정기 | cho 작성자 | giyeop 작성자 | 붙어 있는 서버 코드를 맡고 있다 |
 | 재알림, 볼 수 없음, 변화 감지 | giyeop 작성자 | cho 작성자 | 이어지는 알림 확정을 맡고 있다 |
 
@@ -54,16 +55,17 @@
 |---|---|
 | 회의와 일정, 명세 관리 | giyeop 작성자 |
 | 법령 원문 확인([참고표](legal_reference_table.md), 보관 기간) | cho 작성자. 최종 검토는 안전 담당자나 멘토에게 부탁한다 |
-| YOLO26s와 RF-DETR 비교([이슈 32](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/32)) | giyeop 작성자. 2026-12-25에 cho 작성자에게서 옮겼다 |
-| 개수, 다른 물건, Qwen 점수 재기 | cheol 작성자. 어느 모델을 쓸지는 팀이 정한다 |
-| 걸침 기준 | 다시 쟀다. 지금 기준을 그대로 둔다. 다른 의견은 cho 작성자가 [이슈 33](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/33)에 적는다 |
-| 합성 사진과 라벨 만들기 | 세 사람 모두. 물건을 나눠 맡고 [기준](synthetic_data_guide.md)을 따르고, 학습용과 평가용은 서로 바꿔 만든다([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82), [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)) |
-| YOLO26s 학습([이슈 45](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/45)) | cho 작성자 |
-| RF-DETR 학습([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)) | cheol 작성자. 지금 도는 학습은 giyeop 작성자가 끝내고 넘긴다 |
+| YOLO26s와 RF-DETR 비교([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)) | giyeop 작성자. 2026-12-25에 cho 작성자에게서 옮겼다 |
+| 개수(B7), 다른 물건(C4), Qwen 점수 재기 | cheol 작성자. 어느 모델을 쓸지는 팀이 정한다 |
+| 걸침 기준 | 다시 쟀다. 지금 기준을 그대로 둔다. giyeop 작성자가 맡고, 다른 의견은 cho 작성자가 [이슈 6](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/6)에 적는다 |
+| 합성 사진과 라벨 만들기 | 세 사람 모두. 물건을 나눠 맡고 [기준](synthetic_data_guide.md)을 따르고, 학습용과 평가용은 서로 바꿔 만든다([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82)). 평가용 말통과 소화기([이슈 83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83))는 만들지 않기로 했다 |
+| YOLO26s에 새 물건 가르치기([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)) | giyeop 작성자 (2026-12-27에 정함) |
+| YOLO26s를 장소로 나눠 다시 학습하기([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)의 5절, 시연 뒤) | cho 작성자 |
+| RF-DETR 학습([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)) | cheol 작성자. AI-Hub 사진으로 하던 학습은 giyeop 작성자가 했고 10번째 에폭의 중간에서 멈췄다(2026-12-27, [이어 가는 법](colab_training_guide.md#2-rf-detr은-어떻게-하나)) |
 | Qwen 학습([이슈 65](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/65)) | giyeop 작성자 |
 | LLM(COPA) 키를 서버에 넣고 관리 | giyeop 작성자 |
-| 말통, 소화기 사진 모으기([이슈 46](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/46)) | giyeop 작성자 |
-| 나무상자, 나무 팔레트 사진 모으기([이슈 49](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/49)) | cheol 작성자 |
+| 말통, 소화기 사진 더하기([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)) | giyeop 작성자 |
+| 나무상자, 나무 팔레트 사진 모으기([이슈 82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82)) | cheol 작성자 |
 
 바탕이 giyeop 저장소라 giyeop 작성자의 몫이 가장 크다. 일이 밀리면 화면부터 cho 작성자와 나눈다.
 
@@ -72,7 +74,7 @@
 | 역할 | 하는 일 |
 |---|---|
 | 만드는 사람 | 브랜치에서 작업하고 시험을 돌린 뒤 PR을 올린다. 무엇을 확인했고 무엇을 못 했는지 적는다 |
-| 검토하는 사람 | 만든 사람이 아닌 **팀원 한 명**. 명세와 맞는지, 시험이 있는지 보고 승인하고 병합한다 |
+| 검토하는 사람 | 만든 사람이 아닌 **팀원 한 명**. 명세와 맞는지, 시험이 있는지 보고 승인한다. 승인을 받으면 올린 사람이 병합해도 된다 |
 | 영역 담당 | 자기 영역의 PR을 먼저 보고, 영역을 넘는 변경은 상대 담당에게 알린다 |
 | 결정하는 사람 | 명세를 바꾸는 일은 **팀 회의**에서 정한다. 혼자 정하지 않는다 |
 | AI 도구 | 코드와 문서의 초안을 만들고 제안한다. **결정, 승인, 병합은 하지 않는다.** AI가 만든 PR은 요청한 사람이 책임지고 확인한다 |

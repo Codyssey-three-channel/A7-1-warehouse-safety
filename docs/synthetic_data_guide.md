@@ -1,6 +1,6 @@
 # 합성 사진 만드는 기준
 
-세 사람이 같은 기준으로 합성 사진과 라벨을 만들기 위한 문서다(2026-12-25, giyeop 작성자가 정하고 맡김). 담당은 이슈 [81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82), [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)에 있다.
+세 사람이 같은 기준으로 합성 사진과 라벨을 만들기 위한 문서다(2026-12-25, giyeop 작성자가 정하고 맡김). 담당은 이슈 [81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82)에 있다. 평가용 말통과 소화기([이슈 83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83))는 만들지 않기로 했고, 학습용 손수레는 82에서 만들었다.
 
 > **숫자는 시작값이다.** 실험으로 얻은 값이 아니라 우리 카메라 높이와 만들 수 있는 양을 보고 정했다. 시험분을 만들어 본 뒤와, 평가 사진으로 효과를 잰 뒤에 고친다.
 
@@ -171,8 +171,7 @@ python scripts/dataset/synth/plan.py check data/synthetic/cart_train
 | 이슈 | 학습용 (`--split train`) | 평가용 (`--split synthetic_eval`) |
 |---|---|---|
 | [81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81) | `--labels jerrycan fire_extinguisher` | `--labels wood_crate` |
-| [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82) | `--labels wood_crate` | `--labels hand_cart` |
-| [83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83) | `--labels hand_cart` | `--labels jerrycan fire_extinguisher` |
+| [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82) | `--labels wood_crate`, `--labels hand_cart` | `--labels hand_cart` |
 
 - 그래픽카드 없이 CPU 4개로 한 장에 약 30초 걸렸다. 360장이면 3시간쯤이다. `--samples 16`으로 줄이면 빨라지고 사진이 조금 거칠어진다.
 - 둘레가 비어 있고 물건이 새것처럼 깨끗해 실제 창고보다 단순하다. 그래서 이 사진으로 잰 점수를 현장 성능으로 읽지 않는다.
