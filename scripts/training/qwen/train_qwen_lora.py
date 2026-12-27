@@ -12,11 +12,13 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
 import math
 import random
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -56,6 +58,40 @@ def answer_logits(model: Any, item: dict[str, Any], device: Any) -> tuple[Any, A
     return logits.float(), ids[0, -item["answer_len"] :].to(logits.device)
 
 
+def share() -> tuple[int, int]:
+    """(몇 번째 GPU인지, 모두 몇 개인지). --gpus로 나눠 돌릴 때 torch.distributed.run이 적어 준다."""
+    return int(os.environ.get("RANK", 0)), int(os.environ.get("WORLD_SIZE", 1))
+
+
+def gather(value: Any) -> list[Any]:
+    """GPU마다 구한 값을 모은다. 모든 GPU가 같은 순서로 불러야 한다."""
+    import torch
+
+    world = share()[1]
+    if world == 1:
+        return [value]
+    found: list[Any] = [None] * world
+    torch.distributed.all_gather_object(found, value)
+    return found
+
+
+def add_grads(params: list[Any]) -> None:
+    """GPU마다 나눠 구한 기울기를 더한다. 한 GPU에서 모두 구한 것과 같은 값이 된다."""
+    import torch
+
+    if share()[1] == 1:
+        return
+    for p in params:  # 맡은 질문이 없던 GPU는 0을 더한다
+        if p.grad is None:
+            p.grad = torch.zeros_like(p)
+    flat = torch.cat([p.grad.reshape(-1) for p in params])
+    torch.distributed.all_reduce(flat)
+    at = 0
+    for p in params:
+        p.grad.copy_(flat[at : at + p.numel()].view_as(p))
+        at += p.numel()
+
+
 def evaluate(model: Any, items: list[dict[str, Any]], device: Any) -> dict[str, Any]:
     """조회를 정하는 글자를 모두 맞힌 비율.
 
@@ -68,12 +104,16 @@ def evaluate(model: Any, items: list[dict[str, Any]], device: Any) -> dict[str, 
     ok: dict[str, list[int]] = {}
     loss = 0.0
     with torch.no_grad():
-        for item in items:
+        rank, world = share()
+        for item in items[rank::world]:
             logits, gold = answer_logits(model, item, device)
             loss += torch.nn.functional.cross_entropy(logits, gold).item()
             hit = (logits.argmax(-1) == gold).tolist()
             ok.setdefault(item["kind"], []).append(all(h for h, d in zip(hit, item["decisive"]) if d))
     model.train()
+    found = gather((ok, loss))
+    ok = {k: [x for part, _ in found for x in part.get(k, [])] for k in sorted({k for part, _ in found for k in part})}
+    loss = sum(x for _, x in found)
     total = [x for v in ok.values() for x in v]
     return {"exact": round(sum(total) / len(total), 4), "loss": round(loss / len(items), 4), "kinds": {k: f"{sum(v)}/{len(v)}" for k, v in ok.items()}}
 
@@ -127,7 +167,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--save-every", type=int, default=50, help="이어서 할 저장본을 몇 단계마다 남길지")
     ap.add_argument("--seed", type=int, default=20261224)
     ap.add_argument("--no-checkpointing", action="store_true", help="메모리가 넉넉하면 빨라진다")
+    ap.add_argument("--gpus", type=int, default=1, help="질문을 GPU 몇 개에 나눠 계산할지. 모델은 GPU마다 하나씩 올린다")
     a = ap.parse_args(argv)
+    rank, world = share()
+    if a.gpus > 1 and world == 1:  # 자신을 GPU 수만큼 띄운다
+        command = [sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node", str(a.gpus), __file__, *(sys.argv[1:] if argv is None else argv)]
+        return subprocess.run(command, env={"OMP_NUM_THREADS": "1"} | os.environ).returncode
 
     # transformers가 GPU를 보면 계산 부품을 허깅페이스에서 따로 받으려 한다. 아래처럼 인터넷을 끄면 거기서 멈춘다.
     # 끄더라도 설치해 둔 flash-linear-attention은 그대로 쓴다
@@ -144,6 +189,11 @@ def main(argv: list[str] | None = None) -> int:
     began = time.time()
     torch.manual_seed(a.seed)
     cuda = torch.cuda.is_available()
+    if world > 1:
+        if cuda:
+            torch.cuda.set_device(rank)
+        # 첫 단계에서 계산 부품을 만드는 시간이 GPU마다 달라 넉넉히 기다린다
+        torch.distributed.init_process_group("nccl" if cuda else "gloo", timeout=datetime.timedelta(minutes=30))
     # T4처럼 bf16을 흉내만 내는 GPU에서는 fp16으로 한다
     bf16 = not cuda or torch.cuda.is_bf16_supported(including_emulation=False)
     dtype = torch.bfloat16 if bf16 else torch.float16
@@ -153,10 +203,10 @@ def main(argv: list[str] | None = None) -> int:
     if a.val_limit:
         val = random.Random(a.seed).sample(val, min(a.val_limit, len(val)))
 
-    more: dict[str, Any] = {"device_map": "auto" if cuda else None}
+    more: dict[str, Any] = {"device_map": ({"": rank} if world > 1 else "auto") if cuda else None}
     if a.bits != 16:
         # 양자화한 층을 CPU로 넘기면 학습이 안 된다. 한 GPU에 다 올리고, 안 들어가면 바로 멈추게 한다
-        more = {"device_map": {"": 0} if cuda else None, "quantization_config": transformers.BitsAndBytesConfig(load_in_8bit=a.bits == 8, load_in_4bit=a.bits == 4, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=dtype)}
+        more = {"device_map": {"": rank} if cuda else None, "quantization_config": transformers.BitsAndBytesConfig(load_in_8bit=a.bits == 8, load_in_4bit=a.bits == 4, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=dtype)}
     model = AutoModelForCausalLM.from_pretrained(a.model, revision=a.revision, dtype=dtype, **more)
     if cuda and {"cpu", "disk"} & {str(d) for d in getattr(model, "hf_device_map", {}).values()}:
         raise SystemExit("GPU 메모리가 모자라 모델의 일부가 CPU로 갔다. --bits 8을 붙이거나 더 작은 모델을 쓴다")
@@ -177,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.start:
         setup["start_sha256"] = hashlib.sha256(a.start.read_bytes()).hexdigest()
     log: dict[str, Any] = {**setup, "versions": {"torch": torch.__version__, "transformers": transformers.__version__, "peft": peft.__version__},
-                           "device": [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())] if cuda else "cpu", "evals": [], "losses": []}
+                           "device": [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())] if cuda else "cpu", "gpus": world, "evals": [], "losses": []}
     a.out.mkdir(parents=True, exist_ok=True)
     resume, step, best = a.out / "resume.pt", 0, -1.0
     names = [n for n, p in model.named_parameters() if p.requires_grad]
@@ -198,6 +248,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{step}단계부터 이어서 한다", flush=True)
 
     def save_state() -> None:
+        if rank:
+            return
         lora = {n: p.detach().cpu() for n, p in zip(names, params)}
         tmp = resume.with_suffix(".tmp")
         torch.save({"setup": json.dumps(setup, sort_keys=True), "lora": lora, "optimizer": optimizer.state_dict(), "scaler": scaler.state_dict(), "step": step, "best": best, "evals": log["evals"], "losses": log["losses"]}, tmp)
@@ -205,13 +257,18 @@ def main(argv: list[str] | None = None) -> int:
 
     def write_log() -> None:
         if cuda:
-            log["peak_gb"] = [round(torch.cuda.max_memory_allocated(i) / 2**30, 2) for i in range(torch.cuda.device_count())]
+            used = [torch.cuda.max_memory_allocated(i) for i in range(torch.cuda.device_count())]
+            log["peak_gb"] = [round(max(x) / 2**30, 2) for x in zip(*gather(used))]
+        if rank:
+            return
         (a.out / "train_log.json").write_text(json.dumps(log, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     def score() -> None:
         nonlocal best
         result = {"step": step, **evaluate(model, val, device)}
         log["evals"].append(result)
+        if rank:
+            return
         print(json.dumps(result, ensure_ascii=False), flush=True)
         if result["exact"] > best:
             best = result["exact"]
@@ -233,11 +290,14 @@ def main(argv: list[str] | None = None) -> int:
         for group in optimizer.param_groups:
             group["lr"] = lr_at(step, total, a.lr)
         loss_sum = 0.0
-        for i in batch:
+        # 긴 질문이 한 GPU에 몰리지 않게 길이 순서로 번갈아 맡는다. 기울기는 더하므로 순서가 바뀌어도 같다
+        for i in batch if world == 1 else sorted(batch, key=lambda x: (len(train[x]["ids"]), x))[rank::world]:
             logits, gold = answer_logits(model, train[i], device)
             loss = torch.nn.functional.cross_entropy(logits, gold)
             scaler.scale(loss / len(batch)).backward()
             loss_sum += loss.item()
+        add_grads(params)
+        loss_sum = sum(gather(loss_sum))
         scaler.unscale_(optimizer)
         torch.nn.utils.clip_grad_norm_(params, 1.0)
         scaler.step(optimizer)
@@ -246,12 +306,12 @@ def main(argv: list[str] | None = None) -> int:
         step += 1
         log["losses"].append(round(loss_sum / len(batch), 4))
         log["sec_per_step"] = round((time.time() - train_began) / (step - first), 2)
-        if step % 10 == 0 or step == total or step == first + 1:
+        if rank == 0 and (step % 10 == 0 or step == total or step == first + 1):
             print(f"{step}/{total} loss {log['losses'][-1]} {log['sec_per_step']}초/단계", flush=True)
         done = step % per_epoch == 0 or step == total or bool(a.score_every and step % per_epoch % a.score_every == 0)
         if done:
             score()
-        out_of_time = a.max_hours and time.time() - began > a.max_hours * 3600
+        out_of_time = bool(a.max_hours) and any(gather(time.time() - began > a.max_hours * 3600))
         if done or out_of_time or step % a.save_every == 0:
             save_state()
             write_log()
@@ -259,6 +319,8 @@ def main(argv: list[str] | None = None) -> int:
             print("시간이 다 되어 멈춘다. 같은 명령으로 이어서 한다", flush=True)
             return 3
     write_log()
+    if rank:
+        return 0
     print(f"가장 좋은 것: {a.out / 'best'} (확인용 {best:.1%})")
     return 0
 
