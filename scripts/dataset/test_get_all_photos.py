@@ -1,0 +1,113 @@
+"""학습 사진 모두 받기: 필요한 폴더만 풀기, 깨진 사진 다시 풀기, 합치기."""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import get_all_photos as g  # noqa: E402
+
+NAMES = "names: [person, cardboard_box, wood_crate, fire_extinguisher, jerrycan, hand_cart]\n"
+
+
+def photo_folder(name: str, splits: dict[str, int]) -> dict[str, bytes]:
+    out, lines = {f"{name}/data.yaml": NAMES.encode()}, []
+    for split, n in splits.items():
+        for i in range(n):
+            data = f"{name} {split} {i}".encode()
+            out[f"{name}/{split}/images/{split}{i}.jpg"] = data
+            out[f"{name}/{split}/labels/{split}{i}.txt"] = b"4 .5 .5 .1 .1\n"
+            lines.append(json.dumps({"split": split, "file": f"{split}{i}.jpg", "sha256": hashlib.sha256(data).hexdigest()}))
+    out[f"{name}/photos.jsonl"] = ("\n".join(lines) + "\n").encode()
+    return out
+
+
+class AllPhotosTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.disk = Path(tmp.name).resolve() / "외장 SSD"
+        (self.disk / "downloads").mkdir(parents=True)
+        home = mock.patch.object(g.Path, "home", return_value=Path(tmp.name) / "home")
+        home.start()
+        self.addCleanup(home.stop)
+        self.models = {
+            **photo_folder("photos-a", {"train": 2, "val": 1}),
+            **photo_folder("synthetic-crate-train-1", {"train": 1}),
+            **photo_folder("synthetic-crate-eval-1", {"synthetic_eval": 2}),
+            **photo_folder("synthetic-jerrycan-pilot-1", {"train": 1}),
+            "yolo/model.pt": b"w", f"{g.SORDI}/README.md": b"x",
+        }
+        self.zip(g.MODELS_ZIP, {f"A7-1-models-main/{k}": v for k, v in self.models.items()})
+        self.zip(g.SORDI_ZIP, photo_folder(g.SORDI, {"train": 1}))
+
+    def zip(self, name: str, files: dict[str, bytes]) -> None:
+        with zipfile.ZipFile(self.disk / "downloads" / name, "w") as z:
+            for path, data in files.items():
+                z.writestr(path, data)
+
+    def warehouse(self) -> Path:
+        root, lines = self.disk / "filtered_dataset", []
+        for split, n in (("train", 8), ("val", 2)):
+            lines += [json.dumps({"sample_id": f"{split}{i}", "split": split, "source_path": "x/a.jpg"}) for i in range(n)]
+        root.mkdir()
+        (root / "manifest_records.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        g.aihub_disk.write_yaml(root)
+        return root
+
+    def test_only_photo_folders_are_unpacked(self) -> None:
+        names = [f.name for f in g.team_photos(self.disk)]
+        self.assertEqual(sorted(names), ["photos-a", "synthetic-crate-eval-1", "synthetic-crate-train-1", g.SORDI])
+        self.assertFalse((self.disk / "team_photos/yolo").exists())
+
+    def test_broken_photo_is_unpacked_again(self) -> None:
+        g.team_photos(self.disk)
+        broken = self.disk / "team_photos/photos-a/train/images/train0.jpg"
+        broken.write_bytes(b"x")
+        with contextlib.redirect_stdout(io.StringIO()):
+            g.team_photos(self.disk)
+        self.assertEqual(broken.read_bytes(), b"photos-a train 0")
+
+    def test_folder_already_unpacked_by_the_browser_works(self) -> None:
+        zipped = self.disk / "downloads" / g.MODELS_ZIP
+        with zipfile.ZipFile(zipped) as z:
+            z.extractall(self.disk / "downloads")
+        zipped.unlink()
+        self.assertIn("photos-a", [f.name for f in g.team_photos(self.disk)])
+
+    def test_path_outside_the_folder_is_refused(self) -> None:
+        self.zip(g.MODELS_ZIP, {"top/photos-a/../../../x.txt": b"x"})
+        with self.assertRaises(SystemExit):
+            g.team_photos(self.disk)
+
+    def test_merge_leaves_evaluation_photos_out_and_can_run_again(self) -> None:
+        folders, root = g.team_photos(self.disk), self.warehouse()
+        for _ in range(2):
+            with contextlib.redirect_stdout(io.StringIO()):
+                g.merge(self.disk, root, folders, repeat=3)
+        train = (self.disk / "all_photos/train.txt").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(train), 8 + 2 * 3 + 2)
+        self.assertFalse([x for x in train if "-eval-" in x])
+        self.assertEqual(len((self.disk / "all_photos/val.txt").read_text(encoding="utf-8").splitlines()), 2)
+
+    def test_selection_zip_is_kept_on_the_disk(self) -> None:
+        kit = self.disk / "kit.zip"
+        with zipfile.ZipFile(kit, "w") as z:
+            z.writestr("kit/dataset/integrity.json", "{}")
+            z.writestr("kit/dataset/train/labels/a.txt", "")
+            z.writestr("kit/other.txt", "x")
+        folder = g.selection_folder(kit, self.disk)
+        self.assertTrue((folder / "train/labels/a.txt").is_file())
+        self.assertEqual(g.selection_folder(None, self.disk), folder)
+
+
+if __name__ == "__main__":
+    unittest.main()

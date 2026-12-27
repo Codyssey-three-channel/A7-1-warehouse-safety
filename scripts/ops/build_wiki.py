@@ -41,6 +41,7 @@ GROUPS = {  # 위키의 옆 메뉴 순서. 문서 -> 위키 제목
         "docs/rfdetr_comparison.md": "RF-DETR-비교",
         "docs/fine_tuning_and_continual_learning_plan.md": "다음-학습-계획",
         "docs/kaggle_training_guide.md": "Kaggle-학습",
+        "docs/colab_training_guide.md": "코랩과-외장-SSD",
         "docs/qwen_finetuning_plan.md": "Qwen-파인튜닝-계획",
         "docs/llm_selection_and_training_plan.md": "LLM-선정",
         "docs/change_gate_and_zone_accuracy.md": "변화-감지와-판정-정확도",

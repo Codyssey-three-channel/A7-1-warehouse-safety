@@ -83,6 +83,30 @@ def lr_at(step: int, total: int, base: float) -> float:
     return base * (step + 1) / warm if step < warm else base * 0.5 * (1 + math.cos(math.pi * (step - warm) / max(1, total - warm)))
 
 
+def load_start(names: list[str], params: list[Any], path: Path) -> None:
+    """이미 학습한 LoRA를 넣는다. 자리가 하나라도 안 맞으면 멈춘다. 조용히 넘어가면 일부만 배운 채로 시작한다."""
+    import torch
+    from safetensors.torch import load_file
+
+    old = load_file(path)
+    ours = {n.replace(".default.", "."): p for n, p in zip(names, params)}
+    wrong = sorted(ours.keys() ^ old.keys()) or [n for n, p in ours.items() if p.shape != old[n].shape]
+    if wrong:
+        raise SystemExit(f"{path}은 이 모델의 LoRA가 아니다. 안 맞는 자리 {len(wrong)}개: {wrong[0]}")
+    with torch.no_grad():
+        for n, p in ours.items():
+            p.copy_(old[n])
+
+
+def same_setup(before: dict[str, Any], now: dict[str, Any]) -> bool:
+    """이어서 해도 되는 설정인지 본다. 바탕 모델의 폴더 위치와 GPU가 정하는 소수 형식은 컴퓨터를 옮기면 달라지므로 보지 않는다."""
+
+    def key(setup: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in setup.items() if k != "dtype"} | {"model": setup["model"].replace("\\", "/").rstrip("/").split("/")[-1]}
+
+    return key(before) == key(now)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", required=True, help="Qwen/Qwen3.5-4B, Qwen/Qwen3.5-9B 또는 받은 폴더")
@@ -90,6 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--epochs", type=int, default=3)
+    ap.add_argument("--start", type=Path, help="이미 학습한 LoRA(adapter_model.safetensors)에서 시작한다. 적지 않으면 바탕 모델에서 시작한다")
     ap.add_argument("--max-steps", type=int, default=0, help="이만큼만 돌린다 (0이면 끝까지)")
     ap.add_argument("--max-hours", type=float, default=0, help="이 시간이 지나면 resume.pt를 남기고 멈춘다")
     ap.add_argument("--accum", type=int, default=8, help="질문 몇 개마다 한 번 고칠지")
@@ -102,6 +127,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-checkpointing", action="store_true", help="메모리가 넉넉하면 빨라진다")
     a = ap.parse_args(argv)
 
+    # transformers가 GPU를 보면 계산 부품을 허깅페이스에서 따로 받으려 한다. 아래처럼 인터넷을 끄면 거기서 멈춘다.
+    # 끄더라도 설치해 둔 flash-linear-attention은 그대로 쓴다
+    os.environ.setdefault("USE_HUB_KERNELS", "NO")
     if Path(a.model).is_dir():
         # 바탕 모델을 이미 받았으면 인터넷이 필요 없다. bitsandbytes가 일부 CPU(AVX512-BF16)에서
         # 불러오는 순간 계산 부품을 따로 받으려 하는데, 막힌 망에서는 거기서 멈춘다. 그것도 막는다
@@ -144,20 +172,26 @@ def main(argv: list[str] | None = None) -> int:
     total = min(a.max_steps or per_epoch * a.epochs, per_epoch * a.epochs)
     data_sha = {n: hashlib.sha256((a.data / f"{n}.jsonl").read_bytes()).hexdigest() for n in ("train", "val")}
     setup = {"model": a.model, "revision": a.revision, "data_sha256": data_sha, "rank": a.rank, "lr": a.lr, "accum": a.accum, "total_steps": total, "seed": a.seed, "dtype": str(dtype), "bits": a.bits}
+    if a.start:
+        setup["start_sha256"] = hashlib.sha256(a.start.read_bytes()).hexdigest()
     log: dict[str, Any] = {**setup, "versions": {"torch": torch.__version__, "transformers": transformers.__version__, "peft": peft.__version__},
                            "device": [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())] if cuda else "cpu", "evals": [], "losses": []}
     a.out.mkdir(parents=True, exist_ok=True)
     resume, step, best = a.out / "resume.pt", 0, -1.0
     names = [n for n, p in model.named_parameters() if p.requires_grad]
+    if a.start and not resume.exists():
+        load_start(names, params, a.start)
+        print(f"{a.start}에서 시작한다", flush=True)
     if resume.exists():
         state = torch.load(resume, map_location="cpu", weights_only=True)
-        if state["setup"] != json.dumps(setup, sort_keys=True):
+        if not same_setup(json.loads(state["setup"]), setup):
             raise SystemExit(f"{resume}은 다른 설정이나 자료로 학습한 것이다. --out을 새 폴더로 바꾼다")
         with torch.no_grad():
             for name, p in zip(names, params):
                 p.copy_(state["lora"][name])
         optimizer.load_state_dict(state["optimizer"])
-        scaler.load_state_dict(state["scaler"])
+        if state["scaler"] and scaler.is_enabled():  # bf16으로 하던 것을 fp16 GPU로 옮기면 비어 있다
+            scaler.load_state_dict(state["scaler"])
         step, best, log["evals"], log["losses"] = state["step"], state["best"], state["evals"], state["losses"]
         print(f"{step}단계부터 이어서 한다", flush=True)
 
