@@ -20,7 +20,7 @@
 
 - 처음에 30단계를 돌려 되는 설정을 고른다. 16비트, 4비트 차례로 해 본다. 고른 설정은 드라이브에 남아 다음에도 같다.
 - 이어서 할 파일은 40분쯤마다 드라이브의 두 자리에 번갈아 적는다. 갑자기 끊기면 마지막 저장 뒤 한 시간쯤이 사라질 수 있다.
-- 무료 코랩은 GPU와 쓸 수 있는 시간을 약속하지 않는다. GPU를 못 고르면 몇 시간 뒤에 다시 한다. 계속 안 되면 Kaggle로 옮긴다.
+- 무료 코랩은 GPU와 쓸 수 있는 시간을 약속하지 않는다. GPU를 못 고르면 몇 시간 뒤에 다시 한다. 계속 안 되면 [Kaggle로 옮긴다](#qwen을-kaggle에서).
 - **걸리는 시간:** T4에서 한 단계에 45초쯤 걸렸다(2026-12-27, 16비트, GPU 메모리 9.2GB). 처음 모델에서 시작하면 1,197단계에 15시간, `v3`에서 시작하면(4절) 798단계에 10시간쯤이다.
 
 | 증상 | 할 일 |
@@ -134,7 +134,7 @@ python scripts/dataset/to_coco.py --data <디스크>/all_photos/dataset.yaml --o
 |---|---|---|
 | 시작하는 모델 | 전에 학습한 `v3` ([이슈 65](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/65)에서 정함). `--start base`를 붙이면 처음 모델 | 창고 사진으로 배운 6번째 에폭 |
 | 학습 자료 | v6 질문 3,187개. 저장소의 프로그램이 만든다 | 3절의 `all_photos`. 창고 사진에 말통, 소화기, 나무상자, 손수레를 섞은 것 |
-| 돌릴 곳 | 코랩, 또는 어떤 GPU든 | SSD를 꽂은 GPU PC나 **국내** GPU 서버. **코랩은 안 된다** (AI-Hub 사진) |
+| 돌릴 곳 | 코랩, Kaggle, 또는 어떤 GPU든 | SSD를 꽂은 GPU PC나 **국내** GPU 서버. **코랩은 안 된다** (AI-Hub 사진) |
 | 저장본이 있는 릴리스 | `training-qwen4b-v6-from-v3` (`--start base`면 `training-qwen4b-v6`) | `training-rfdetr-all-photos` |
 
 **Qwen을 코랩에서: [노트북 열기](https://colab.research.google.com/github/Codyssey-three-channel/A7-1-warehouse-safety/blob/main/scripts/training/colab/qwen_v6_github.ipynb)**. 구글 드라이브 대신 GitHub에 저장한다. `v3`에서 시작해 학습률을 반으로 낮추고 자료를 두 번만 돈다. 1절의 노트북은 처음 모델에서 시작해 세 번 돈다. **둘 중 하나만 쓴다.** 1절의 것으로 이미 시작했으면 그대로 끝낸다.
@@ -142,6 +142,17 @@ python scripts/dataset/to_coco.py --data <디스크>/all_photos/dataset.yaml --o
 토큰을 만들 필요가 없다. 노트북을 돌리면 1번 칸에 **여덟 글자 코드와 주소**가 나온다(`gh auth login`의 기기 코드). 주소를 열어 코드를 넣고, `A7-1-models`에 쓸 수 있는 GitHub 계정으로 15분 안에 허용한다. 코랩이 새 컴퓨터를 주면 코드를 다시 넣는다.
 
 이 로그인은 **그 계정이 볼 수 있는 저장소 모두에** 권한이 있다. 코랩 화면을 남과 함께 쓰지 않는다. 다 끝나면 GitHub의 [연결된 앱](https://github.com/settings/applications)에서 GitHub CLI를 끊을 수 있다. 다른 컴퓨터의 `gh` 로그인도 함께 풀린다.
+
+### Qwen을 Kaggle에서
+
+코랩의 무료 시간을 다 썼을 때 쓴다. **[노트북 파일](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/blob/main/scripts/training/kaggle/qwen_v6_kaggle.ipynb)**을 내려받아 Kaggle의 **File → Import Notebook**으로 올린다. 로그인과 저장하는 곳은 코랩 것과 같아서, 코랩에서 하던 곳부터 이어진다.
+
+1. 전화번호를 인증한 Kaggle 계정이 있어야 한다. **Settings**에서 Accelerator를 **GPU T4 x2**, Internet을 **On**으로 한다
+2. **Save Version → Save & Run All (Commit)**. 화면을 닫아도 돈다
+3. 돌고 있는 버전의 **Logs**에 나온 코드로 GitHub에 로그인한다. `단계부터 이어서 한다`가 나오면 탭을 닫아도 된다
+4. 시간이 다 되어 끊기면 2번부터 다시 한다
+
+**채점한 때의 모델은 지우지 않고 남긴다.** 200, 399(1에폭), 599, 798단계(2에폭)에서 확인용 점수를 재고, 그때의 모델을 릴리스에 `step00399_adapter_model.safetensors`처럼 올린다. 점수는 `step00399_score.json`에 있다. 이어서 할 저장본은 20단계마다 만들고, 새것이 올라가면 옛것을 지운다.
 
 **GPU PC나 서버에서** (저장소 폴더, 파이썬 3.11 이상. 먼저 `gh auth login`)
 
@@ -172,10 +183,11 @@ python scripts/training/gh_train.py rfdetr --disk <SSD>
 
 | 확인한 것 (2026-12-27, GPU 없는 리눅스) | 결과 |
 |---|---|
+| 채점한 때의 모델을 올리다가 끊긴 뒤 다시 올리기, 옛 저장본을 지울 때 남아 있는지 | 다시 올라갔고, 지워지지 않았다 (가짜 `gh`) |
 | 아주 작은 모델로 실제 학습 코드를 돌리다가 강제로 끄고, 학습 폴더를 지운 뒤 다시 실행 | 저장한 20단계부터 이어졌다 |
 | 파이썬 3.13(지금 코랩의 버전)에서 필요한 패키지의 버전이 서로 맞는지 | 맞는다 |
 | 지금 받은 v6 자료가 PR 107, 110을 합친 뒤의 자료와 같은지 | 글자까지 같다 |
 | 사진 모두 받기: 팀 사진은 진짜 저장소에서, AI-Hub는 장수가 같은 가짜 자료(39,083장)로. 바꾸기와 고르기 중에 한 번씩 강제로 끔 | 같은 명령으로 이어져 끝까지 갔고 RF-DETR용으로도 바뀌었다 |
 | GitHub에 저장하며 이어서 학습하기: 작은 자료와 가짜 GitHub로 두 학습을 돌리다가, 올린 직후 강제로 끄고 폴더를 지운 뒤 다시 실행. RF-DETR은 진짜 시작 모델, Qwen은 아주 작은 모델 | 올린 저장본부터 이어져 끝까지 갔다 |
 
-진짜 코랩, T4, 외장 SSD, AI-Hub 받기, **진짜 GitHub에 올리기**는 여기서 해 볼 수 없었다. 처음 돌릴 때 `[GitHub에 1번으로 올렸다]`가 나오는지 본다.
+진짜 코랩의 T4에서 Qwen 학습과 GitHub 백업은 100단계까지 됐다(2026-12-27). **진짜 Kaggle**, 외장 SSD, AI-Hub 받기는 해 보지 못했다.
