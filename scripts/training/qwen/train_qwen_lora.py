@@ -123,6 +123,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--bits", type=int, choices=(16, 8, 4), default=16, help="바탕 모델을 올리는 크기. 배우는 LoRA는 늘 32비트다. 4는 Qwen3.5에 권하지 않는다고 한다")
     ap.add_argument("--max-len", type=int, default=2048)
     ap.add_argument("--val-limit", type=int, default=0, help="확인용 자료를 이만큼만 쓴다 (0이면 전부)")
+    ap.add_argument("--score-every", type=int, default=0, help="에폭 끝 말고도 이 단계마다 확인용으로 채점한다. 에폭마다 처음부터 센다 (0이면 에폭 끝에만)")
+    ap.add_argument("--save-every", type=int, default=50, help="이어서 할 저장본을 몇 단계마다 남길지")
     ap.add_argument("--seed", type=int, default=20261224)
     ap.add_argument("--no-checkpointing", action="store_true", help="메모리가 넉넉하면 빨라진다")
     a = ap.parse_args(argv)
@@ -215,6 +217,10 @@ def main(argv: list[str] | None = None) -> int:
             best = result["exact"]
             if step:
                 model.save_pretrained(a.out / "best")
+        if step:  # 채점한 때의 모델은 가장 좋은 것이 아니어도 남긴다. score.json을 마지막에 적어 다 적혔다는 표시로 쓴다
+            kept = a.out / f"steps/{step:05}"
+            model.save_pretrained(kept)
+            (kept / "score.json").write_text(json.dumps({**result, "total_steps": total, "epoch": round(step / per_epoch, 2)}, ensure_ascii=False) + "\n", encoding="utf-8")
 
     if step == 0:
         score()  # 학습 전
@@ -242,11 +248,11 @@ def main(argv: list[str] | None = None) -> int:
         log["sec_per_step"] = round((time.time() - train_began) / (step - first), 2)
         if step % 10 == 0 or step == total or step == first + 1:
             print(f"{step}/{total} loss {log['losses'][-1]} {log['sec_per_step']}초/단계", flush=True)
-        done = step % per_epoch == 0 or step == total
+        done = step % per_epoch == 0 or step == total or bool(a.score_every and step % per_epoch % a.score_every == 0)
         if done:
             score()
         out_of_time = a.max_hours and time.time() - began > a.max_hours * 3600
-        if done or out_of_time or step % 50 == 0:
+        if done or out_of_time or step % a.save_every == 0:
             save_state()
             write_log()
         if out_of_time and step < total:

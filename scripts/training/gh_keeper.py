@@ -2,6 +2,7 @@
 
 한 번 올리는 묶음은 파일 여러 개와 <번호>_saved.json이다. saved.json을 마지막에 올리므로, 올리다 끊긴 묶음은 쓰지 않는다.
 새 묶음이 다 올라간 뒤에 이 도구가 올린 옛 묶음만 지운다. 바로 앞의 것 하나는 남긴다.
+채점한 때의 모델(step<단계>_...)은 묶음과 따로 올리고 지우지 않는다. score.json이 마지막에 올라간다.
 """
 # 참고한 원본 (표: docs/code_origins.md)
 # - 새로 만들었다. 올리는 순서와 확인은 A7-1-models의 restore_kit.zip에 있는 backup.py(윈도우 PC에서 쓰던 것)를 따랐다.
@@ -70,9 +71,10 @@ def download(asset: dict[str, Any], target: Path, want: str | None = None) -> No
 
 
 class GhKeeper:
-    def __init__(self, tag: str, title: str, notes: str, base: Path, trigger: str, patterns: list[str], minutes: float = 40) -> None:
+    def __init__(self, tag: str, title: str, notes: str, base: Path, trigger: str, patterns: list[str], minutes: float = 40, steps: str = "") -> None:
         self.tag, self.title, self.notes, self.base = tag, title, notes, base
         self.trigger, self.patterns, self.every = base / trigger, patterns, minutes * 60
+        self.steps, self.kept = base / steps if steps else None, set()  # 채점한 때의 모델이 있는 폴더, 이미 올린 단계
         self.sent = ""  # 마지막으로 올린 trigger의 SHA-256
         self.lock = threading.Lock()
 
@@ -120,10 +122,7 @@ class GhKeeper:
                 mark = hashlib.sha256("".join(f"{n}{d}" for n, (_, d) in sorted(files.items())).encode()).hexdigest()
                 if mark == self.sent:
                     return None
-                now = release(self.tag)
-                if now is None:
-                    gh("release", "create", self.tag, "--repo", REPO, "--prerelease", "--title", self.title, "--notes", self.notes)
-                    now = release(self.tag) or {"assets": []}
+                now = self.make_release()
                 number = max(self.sets(now["assets"]), default=0) + 1
                 note = {"files": {n: d for n, (_, d) in files.items()}, "time": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())}
                 ready = []
@@ -144,6 +143,34 @@ class GhKeeper:
                 return number
             finally:
                 shutil.rmtree(stage, ignore_errors=True)
+
+    def make_release(self) -> dict[str, Any]:
+        now = release(self.tag)
+        if now is None:
+            gh("release", "create", self.tag, "--repo", REPO, "--prerelease", "--title", self.title, "--notes", self.notes)
+            now = release(self.tag) or {"assets": []}
+        return now
+
+    def save_steps(self) -> None:
+        """채점한 때의 모델을 올린다. 이 도구는 이것을 지우지 않는다."""
+        with self.lock:
+            ready = sorted(f.parent for f in self.steps.glob("*/score.json") if f.parent.name not in self.kept) if self.steps else []
+            for folder in ready:
+                up = {a["name"]: a for a in self.make_release()["assets"]}
+                stage = self.base / ".upload_step"
+                shutil.rmtree(stage, ignore_errors=True)
+                stage.mkdir(parents=True)
+                try:
+                    for f in sorted((f for f in folder.iterdir() if f.is_file()), key=lambda f: f.name == "score.json"):
+                        name = f"step{folder.name}_{f.name}"
+                        if name in up and up[name].get("digest") == f"sha256:{sha256(f)}":
+                            continue  # 전에 올리다 끊긴 것의 앞부분
+                        shutil.copyfile(f, stage / name)
+                        gh("release", "upload", self.tag, str(stage / name), "--repo", REPO, "--clobber")
+                finally:
+                    shutil.rmtree(stage, ignore_errors=True)
+                self.kept.add(folder.name)
+                print(f"[채점한 모델을 GitHub에 남겼다: step{folder.name} {(folder / 'score.json').read_text(encoding='utf-8').strip()}]", flush=True)
 
     def clean(self, number: int) -> None:
         """방금 올린 것과, 다 올라간 것 가운데 바로 앞의 것만 남긴다."""
@@ -187,6 +214,7 @@ class GhKeeper:
         """올리지 못해도 학습은 멈추지 않는다."""
         began = time.time()
         try:
+            self.save_steps()
             if number := self.save():
                 print(f"[GitHub에 {number}번으로 올렸다. {time.time() - began:.0f}초]", flush=True)
             return True

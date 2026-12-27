@@ -60,7 +60,7 @@ def qwen(minutes: float, start: str) -> int:
     work = RUNS / "qwen_v6_work"
     out, tag, epochs = ("qwen4b_v6_from_v3", "training-qwen4b-v6-from-v3", 2) if start == "v3" else ("qwen4b_v1", "training-qwen4b-v6", 3)
     keeper = gh_keeper.GhKeeper(tag, f"Qwen3.5-4B v6 학습 저장본 ({'v3' if start == 'v3' else '처음 모델'}에서 시작)", NOTES, RUNS, f"{out}/resume.pt",
-                                [f"{out}/resume.pt", f"{out}/train_log.json", f"{out}/best/*", "qwen_v6_work/setting.json"], minutes)
+                                [f"{out}/resume.pt", f"{out}/train_log.json", f"{out}/best/*", "qwen_v6_work/setting.json"], minutes, f"{out}/steps")
     if colab_qwen.run_qwen("prepare"):
         return 1
     colab_qwen.check_data()
@@ -72,7 +72,7 @@ def qwen(minutes: float, start: str) -> int:
     setting = json.loads((work / "setting.json").read_text(encoding="utf-8"))
     if not setting["fast"]:
         colab_qwen.drop_fast()
-    code = keeper.run([sys.executable, str(colab_qwen.RUN), "train", "--bits", str(setting["bits"]), "--out", str(RUNS / out), "--epochs", str(epochs), *extra], ROOT)
+    code = keeper.run([sys.executable, str(colab_qwen.RUN), "train", "--bits", str(setting["bits"]), "--out", str(RUNS / out), "--epochs", str(epochs), "--score-every", "200", "--save-every", "20", *extra], ROOT)
     if code == 0:
         print(f"끝났다. 릴리스 {keeper.tag}에 있다. 채점과 Ollama용 변환이 남았다")
     return code
