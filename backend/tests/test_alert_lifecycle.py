@@ -239,6 +239,28 @@ def test_lost_camera_alerts_after_longer_of_90s_and_three_checks(db, interval, s
     assert [e.inspection_verdict for e in rig.events()] == ["INSPECTION_UNAVAILABLE"]
 
 
+def test_lost_then_covered_camera_keeps_both_causes(db):  # noqa: F811
+    """끊김 → 복구 → 가려짐. 끊김 기록이 덮이지 않고, 끊긴 시간은 가려진 시간에 넣지 않는다 (이슈 104)."""
+    rig = Rig(db, priority=True)
+    rig.shoot(INSIDE, at=0)
+    lost_at = rig.t0 + dt.timedelta(seconds=30 * 30)
+    assert check_unseen(db, rig.cam, lost_at)
+    dark(rig, 31)
+    assert [(e.inspection_verdict, e.action_status) for e in rig.events()] == [("INSPECTION_UNAVAILABLE", "POST_ACTION_PENDING")]
+    for i in range(32, 52):
+        dark(rig, i)
+    lost, covered = sorted(rig.events(), key=lambda e: e.opened_at)
+    assert (lost.inspection_verdict, lost.action_status) == ("INSPECTION_UNAVAILABLE", "POST_ACTION_PENDING")
+    assert lost.title.endswith("카메라 끊김")
+    assert (covered.inspection_verdict, covered.action_status) == ("UNVERIFIABLE", "ALERT_OPEN")
+    assert covered.title.endswith("화면을 볼 수 없음")
+    # 가려진 채 다시 끊겨도 가려짐은 끝난 것이 아니다. 끊김은 앞의 건을 다시 연다
+    assert check_unseen(db, rig.cam, rig.t0 + dt.timedelta(seconds=30 * 60))
+    assert {(e.inspection_verdict, e.action_status) for e in rig.events()} == {("INSPECTION_UNAVAILABLE", "ALERT_OPEN"), ("UNVERIFIABLE", "ALERT_OPEN")}
+    rig.shoot(INSIDE, at=61)
+    assert [e.action_status for e in rig.events()] == ["POST_ACTION_PENDING"] * 2
+
+
 def test_never_connected_camera_is_silent(db):  # noqa: F811
     assert check_unseen(db, Rig(db, priority=True).cam, utcnow()) == []
 

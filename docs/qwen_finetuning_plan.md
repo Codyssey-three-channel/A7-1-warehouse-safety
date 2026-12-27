@@ -61,13 +61,22 @@ v4부터 새 질문 100개와 닮은 문장을 뺐고, 자키를 대차의 다�
 PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py --join <train.jsonl과 val.jsonl이 있는 폴더> --out data/processed/llm_qwen_joined
 ```
 
-**다음 자료(v7)에 더할 주제별 질문.** 세 사람이 주제를 하나씩 맡는다. 틀은 `scripts/training/qwen/question_topics.py`에 쓰고, 만들 때 `--topics`로 고른다. 적지 않으면 v6과 글자까지 같은 파일이 나온다.
+**주제별 질문은 평가에 쓴다** (2026-12-26, giyeop 작성자). 학습은 v6 한 번으로 끝내기로 해서([이슈 65](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/65)) 다음 학습 자료(v7)는 만들지 않는다. 전에는 학습용 질문의 틀을 셋이 하나씩 만들기로 적혀 있었다.
 
 | 주제 | 맡은 사람 | 상태 |
 |---|---|---|
-| 구역과 물건 | giyeop ([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81)) | 틀 4종류, 400개. 사람 확인 전 |
-| 알림과 점검 기록 | cheol ([이슈 82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82)) | 아직 없음 |
-| 거절할 질문과 현장 용어 | cho ([이슈 83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)) | 아직 없음 |
+| 알림과 점검 기록 | cheol ([이슈 82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82)) | **평가용 질문 30개를 직접 쓴다.** 아직 없음 |
+| 거절할 질문과 현장 용어 | cho ([이슈 83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)) | 만들지 않는다. 거절 문항이 이미 넉넉하다 |
+| 구역과 물건 | giyeop ([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81)) | 학습용 틀 4종류, 400개를 만들어 두었다. 지금은 쓰지 않는다 |
+
+평가용 30개는 이렇게 다룬다.
+
+- 사람이 직접 쓴다. AI로 쓰지 않고, 있는 평가 문항을 보고 베끼지 않는다. 틀로 찍으면 말투가 비슷해 점수가 실제보다 높게 나온다.
+- 쓴 사람은 질문과 뜻만 적는다. 정답 형식으로 옮긴 뒤 다른 사람이 맞는지 본다.
+- **학습에 쓰지 않는다.** v6 학습 자료와 닮은 질문은 학습 자료를 고치지 않고 평가에서 뺀다. 그래야 v6 파일이 그대로다.
+- v6을 재기 전에 모은다. `v2`와 v6을 같은 30개로 재고, 다른 문항과 섞지 않고 따로 적는다.
+
+**만들어 둔 구역과 물건 틀**은 `scripts/training/qwen/question_topics.py`에 있고 `--topics`로 고른다. 적지 않으면 v6과 글자까지 같은 파일이 나온다. 나중에 다시 학습하게 되면 쓴다.
 
 | 구역과 물건의 종류 | 개수 | 예 | 답 |
 |---|---:|---|---|
@@ -77,10 +86,10 @@ PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py -
 | 구역의 소식(`zone_news`) | 60 | 구역7에 어제 무슨 일 있었어? | 구역만 조건으로 적는다. 등급이나 상태를 짐작해 넣지 않는다 |
 
 ```bash
-PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py --topics giyeop --out data/processed/llm_qwen_v7
+PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py --topics giyeop --out data/processed/llm_qwen_topics
 ```
 
-**v6으로 하는 학습은 그대로 진행한다.** 세 주제가 모이면 함께 v7로 만들고, 그때 개수와 SHA-256을 여기에 적는다.
+**v6으로 하는 학습은 그대로 진행한다.** 질문 30개를 기다리지 않는다.
 
 **GPT가 말을 바꿔 쓴 515개는 평가 자료다.** `scripts/bench/llm_gpt_v1.jsonl`에 있다.
 
