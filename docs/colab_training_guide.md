@@ -139,11 +139,9 @@ python scripts/dataset/to_coco.py --data <디스크>/all_photos/dataset.yaml --o
 
 **Qwen을 코랩에서: [노트북 열기](https://colab.research.google.com/github/Codyssey-three-channel/A7-1-warehouse-safety/blob/main/scripts/training/colab/qwen_v6_github.ipynb)**. 1절의 노트북과 하는 일이 같고 구글 드라이브 대신 GitHub에 저장한다. **둘 중 하나만 쓴다.** 1절의 것으로 이미 시작했으면 그대로 끝낸다.
 
-코랩에는 토큰이 있어야 한다. GitHub의 [토큰 만들기](https://github.com/settings/personal-access-tokens/new)에서 이렇게 만들어 코랩 왼쪽의 열쇠 단추(보안 비밀)에 `GH_TOKEN`으로 넣는다. **노트북의 칸이나 채팅에는 적지 않는다.**
+토큰을 만들 필요가 없다. 노트북을 돌리면 1번 칸에 **여덟 글자 코드와 주소**가 나온다(`gh auth login`의 기기 코드). 주소를 열어 코드를 넣고, `A7-1-models`에 쓸 수 있는 GitHub 계정으로 15분 안에 허용한다. 코랩이 새 컴퓨터를 주면 코드를 다시 넣는다.
 
-- Resource owner: `Codyssey-three-channel`, Expiration: 30일
-- Repository access: Only select repositories → `A7-1-models` 하나만
-- Permissions: Contents → Read and write
+이 로그인은 **그 계정이 볼 수 있는 저장소 모두에** 권한이 있다. 코랩 화면을 남과 함께 쓰지 않는다. 다 끝나면 GitHub의 [연결된 앱](https://github.com/settings/applications)에서 GitHub CLI를 끊을 수 있다. 다른 컴퓨터의 `gh` 로그인도 함께 풀린다.
 
 **GPU PC나 서버에서** (저장소 폴더, 파이썬 3.11 이상. 먼저 `gh auth login`)
 
