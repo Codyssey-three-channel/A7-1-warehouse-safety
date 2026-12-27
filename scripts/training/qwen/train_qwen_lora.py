@@ -18,6 +18,7 @@ import json
 import os
 import math
 import random
+import socket
 import subprocess
 import sys
 import time
@@ -59,8 +60,33 @@ def answer_logits(model: Any, item: dict[str, Any], device: Any) -> tuple[Any, A
 
 
 def share() -> tuple[int, int]:
-    """(몇 번째 GPU인지, 모두 몇 개인지). --gpus로 나눠 돌릴 때 torch.distributed.run이 적어 준다."""
+    """(몇 번째 GPU인지, 모두 몇 개인지). --gpus로 나눠 돌릴 때 launch가 적어 준다."""
     return int(os.environ.get("RANK", 0)), int(os.environ.get("WORLD_SIZE", 1))
+
+
+def launch(gpus: int, argv: list[str]) -> int:
+    """GPU마다 이 파일을 하나씩 띄운다. 하나가 멈추면 나머지도 멈춘다.
+
+    torch.distributed.run은 쓰지 않는다. 우리 --start를 자기 옵션의 줄임말로 읽고 멈춘다 (파이썬 3.12).
+    """
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = {"OMP_NUM_THREADS": "1"} | os.environ | {"WORLD_SIZE": str(gpus), "MASTER_ADDR": "127.0.0.1", "MASTER_PORT": str(port)}
+    children = [subprocess.Popen([sys.executable, "-u", __file__, *argv], env=env | {"RANK": str(i)}) for i in range(gpus)]
+    try:
+        while any(c.poll() is None for c in children) and not any(c.poll() for c in children):
+            time.sleep(1)
+        return next((c.returncode for c in children if c.returncode), 0)
+    finally:
+        for c in children:
+            if c.poll() is None:
+                c.terminate()
+        for c in children:
+            try:
+                c.wait(20)
+            except subprocess.TimeoutExpired:
+                c.kill()
 
 
 def gather(value: Any) -> list[Any]:
@@ -171,8 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     rank, world = share()
     if a.gpus > 1 and world == 1:  # 자신을 GPU 수만큼 띄운다
-        command = [sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node", str(a.gpus), __file__, *(sys.argv[1:] if argv is None else argv)]
-        return subprocess.run(command, env={"OMP_NUM_THREADS": "1"} | os.environ).returncode
+        return launch(a.gpus, sys.argv[1:] if argv is None else argv)
 
     # transformers가 GPU를 보면 계산 부품을 허깅페이스에서 따로 받으려 한다. 아래처럼 인터넷을 끄면 거기서 멈춘다.
     # 끄더라도 설치해 둔 flash-linear-attention은 그대로 쓴다
