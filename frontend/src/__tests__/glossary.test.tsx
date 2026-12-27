@@ -37,3 +37,12 @@ describe('용어 사전', () => {
     await waitFor(() => expect(screen.getByText('뜻을 몰라 빼고 조회한 말: 뒷문')).toBeTruthy());
   });
 });
+
+it('점검 기록이 나오면 물건의 수가 아니라고 알려 준다', async () => {
+  apiFetch.mockImplementation(async (path: string) => path === '/llm/query'
+    ? { valid: true, rows: [{ id: '1' }, { id: '2' }], unknown_terms: [], used_terms: [], applied_plan: { table: 'inspections', summary_ko: 'CAM-02 소화기 부재' } }
+    : { terms: [], gaps: [] });
+  render(<MemoryRouter><AssistantPage /></MemoryRouter>);
+  fireEvent.click(screen.getByText('실행'));
+  expect(await screen.findByText('점검 기록 2건을 보여 줍니다. 점검할 때마다 한 건씩 쌓이므로 물건의 수가 아닙니다.')).toBeTruthy();
+});

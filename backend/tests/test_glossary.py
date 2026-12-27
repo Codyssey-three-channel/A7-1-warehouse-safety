@@ -204,6 +204,18 @@ def test_similar_but_different_object_is_not_queried_as_the_other(api, question,
 
 
 @pytest.mark.parametrize(
+    ("question", "given", "applied"),
+    [("소화기랑 말통 알림", "jerrycan", ["jerrycan", "fire_extinguisher"]), ("대차, 소화기 이탈 알림", ["hand_cart"], ["hand_cart", "fire_extinguisher"]), ("나무 상자와 상자 알림", "wood_crate", ["wood_crate", "cardboard_box"]),
+     ("소화기 말고 말통 알림", "jerrycan", "jerrycan"), ("소화기 옆 말통 알림", "jerrycan", "jerrycan"), ("소화기랑 대차 말고 말통 알림", "jerrycan", "jerrycan"), ("소화기랑 말통 알림", None, None)],
+)
+def test_objects_named_together_are_all_queried(api, question, given, applied):  # noqa: F811
+    """LLM이 "소화기랑 말통"에서 하나만 적어도 둘 다 찾는다. 빼라고 한 물건과 옆에 있는 물건은 더하지 않는다."""
+    api.plan = {**api.plan, "filters": {"object_class": given} if given else {}}
+    r = api.ask(question).json()
+    assert r["valid"] and r["applied_plan"]["filters"].get("object_class") == applied
+
+
+@pytest.mark.parametrize(
     ("question", "cls"),
     [("팔레트 위 나무 상자 알림", "wood_crate"), ("끌차 알림", "hand_cart"), ("자키 옆 대차 알림", "hand_cart"), ("제리캔 알림", "jerrycan"), ("드럼통 옆 말통 알림", "jerrycan")],
 )

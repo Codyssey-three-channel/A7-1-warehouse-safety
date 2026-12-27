@@ -404,6 +404,7 @@ def llm_query(
     glossary.use_object_names(plan)
     use_status_words(plan)
     glossary.split_other_objects(plan, asked, [t.term for t in terms])
+    glossary.add_joined_objects(plan, asked)
     plan = own.restore(plan)
     glossary.drop_date_words(plan, period.words)
     unknown = [] if plan.get("reject") is True else glossary.record_unknown(db, ctx.site_id, body.prompt, plan.get("unknown_terms"))

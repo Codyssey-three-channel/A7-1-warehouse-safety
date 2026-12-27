@@ -309,6 +309,7 @@ def ask_service(prompt: str) -> dict[str, Any]:
     glossary.use_object_names(plan)
     use_status_words(plan)
     glossary.split_other_objects(plan, prompt)
+    glossary.add_joined_objects(plan, prompt)
     glossary.drop_date_words(plan, read_period(aliases.hide(prompt)).words)
     if isinstance(plan.get("unknown_terms"), list):  # 서버는 질문에 없는 말(별칭)을 묻지 않는다
         plan["unknown_terms"] = [t for t in plan["unknown_terms"] if isinstance(t, str) and glossary.norm(t) in glossary.norm(prompt)]
