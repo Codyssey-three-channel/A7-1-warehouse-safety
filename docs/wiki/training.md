@@ -70,7 +70,7 @@
 ## 4. 그대로 믿으면 안 되는 까닭
 
 - **현장 성능이 아니다.** 검증 사진의 81%(3,931장)가 학습 사진과 같은 촬영분에서 나왔다. 검증에만 있는 장소는 없다.
-- **말통과 나무상자는 찾지 못한다.** 학습 사진이 0장이다. 이런 구역은 "점검 불가"로 적는다.
+- **말통과 나무상자는 찾지 못한다.** 위의 두 모델은 학습 사진이 0장이다. 이런 구역은 "점검 불가"로 적는다.
 - **소화기 100%는 근거가 되지 않는다.** 촬영분 하나에서만 나왔다.
 - 손수레는 15%를 놓친다. 네 물건 중 가장 많다.
 
@@ -78,12 +78,12 @@
 
 | 할 일 | 이슈 |
 |---|---|
-| 직접 찍은 평가 사진으로 다시 재기 | [이슈 30](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/30), [이슈 31](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/31), [이슈 32](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/32) |
-| RF-DETR을 학습해 비교하기. **학습하는 중**이고 결과는 아직 없다 | [이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44) |
-| 장소를 나눠 다시 학습하기 | [이슈 45](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/45) |
-| 말통과 소화기 사진 모으기. 공개 사진으로 소화기 67장, 말통 41장을 모았고 **말통은 모자란다** | [이슈 46](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/46) |
-| 나무상자 사진 모으기 | [이슈 49](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/49) |
-| 합성 사진과 라벨 만들기 | [이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [이슈 82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82), [이슈 83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83) |
+| 다시 학습한 모델을 합성 평가 사진으로 재고 쓸 모델 정하기 | [이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44) |
+| 현장에서 직접 찍은 사진으로 다시 재기 (도입할 때) | |
+| RF-DETR과 비교하기. AI-Hub 사진으로 하던 학습은 **10번째 에폭의 중간에서 멈췄고**, 새 물건을 더 가르친 실험 모델은 쟀다([결과](../change_gate_and_zone_accuracy.md#4-구역-판정-정확도)) | [이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44) |
+| 장소를 나눠 다시 학습하기 (시연 뒤) | [이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44) |
+| YOLO26s에 말통, 소화기, 나무상자 가르치기. 실제 말통 사진이 41장뿐이라 더 필요하다 | [이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44) |
+| 나무 틀을 얹은 상자의 합성 사진 더하기 | [이슈 82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82) |
 
 ## 6. 질문 조회 LLM 비교
 
