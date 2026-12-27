@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -154,6 +155,23 @@ class KeeperTests(unittest.TestCase):
         (self.remote / "offline").touch()
         with self.assertRaises(RuntimeError):
             self.keeper("a").restore()
+
+    def test_same_computer_uses_whichever_learned_more(self) -> None:
+        def keeper(name: str, steps: int) -> k.GhKeeper:
+            self.write(name, f"{name}{steps}")
+            log = self.tmp / name / "run/train_log.json"
+            log.write_text(json.dumps({"losses": [0.0] * steps}), encoding="utf-8")
+            os.utime(log, (1, 1))
+            return k.GhKeeper("t", "제목", "설명", self.tmp / name, "run/last", ["run/last", "run/train_log.json"])
+
+        keeper("a", 240).save()
+        self.assertIn("1번", keeper("behind", 100).restore())
+        self.assertEqual((self.tmp / "behind/run/last").read_text(), "a240")
+        self.assertEqual(keeper("ahead", 260).restore(), "이 컴퓨터")
+        self.assertEqual((self.tmp / "ahead/run/last").read_text(), "ahead260")
+        behind = keeper("offline", 100)
+        (self.remote / "offline").touch()
+        self.assertEqual(behind.restore(), "이 컴퓨터")
 
     def test_last_state_is_uploaded_when_training_ends(self) -> None:
         self.write("a", "1")

@@ -181,12 +181,35 @@ class GhKeeper:
                 for a in sorted(assets.values(), key=lambda a: not a["name"].endswith("_saved.json")):  # 표시부터 지운다
                     gh("api", "-X", "DELETE", f"repos/{REPO}/releases/assets/{a['id']}")
 
+    def github_is_ahead(self, newest: dict[str, dict[str, Any]], number: int) -> bool:
+        """이 컴퓨터의 것보다 GitHub의 것이 더 많이 배웠는지 train_log.json의 단계 수로 본다. 모르면 이 컴퓨터의 것을 쓴다."""
+        name = next((p for p in self.patterns if p.endswith("train_log.json")), "")
+        asset = newest.get(f"{number:05}_{name.replace('/', '__')}")
+        if not name or not asset or not (self.base / name).exists():
+            return False
+        copy = self.base / ".compare.json"
+        try:
+            download(asset, copy)
+            here, there = (len(json.loads(f.read_text(encoding="utf-8"))["losses"]) for f in (self.base / name, copy))
+            print(f"이 컴퓨터는 {here}단계, GitHub는 {there}단계까지 했다", flush=True)
+            return there > here
+        except (RuntimeError, KeyError, ValueError):
+            return False
+        finally:
+            copy.unlink(missing_ok=True)
+
     def restore(self) -> str | None:
-        """가장 새로우면서 온전한 묶음을 되돌린다. 이 컴퓨터에 하던 것이 있으면 그대로 쓴다."""
-        if self.trigger.exists():
-            return "이 컴퓨터"
-        sets = self.sets((release(self.tag) or {"assets": []})["assets"])
+        """가장 새로우면서 온전한 묶음을 되돌린다. 이 컴퓨터에 하던 것이 있으면 더 많이 배운 쪽을 쓴다."""
+        here = self.trigger.exists()
+        try:
+            sets = self.sets((release(self.tag) or {"assets": []})["assets"])
+        except RuntimeError:
+            if here:  # 인터넷이 안 되어도 하던 것은 이어서 한다
+                return "이 컴퓨터"
+            raise
         whole = [n for n in sorted(sets, reverse=True) if f"{n:05}_saved.json" in sets[n]]
+        if here and not (whole and self.github_is_ahead(sets[whole[0]], whole[0])):
+            return "이 컴퓨터"
         for n in whole:
             stage = self.base / ".download"
             shutil.rmtree(stage, ignore_errors=True)
@@ -206,6 +229,8 @@ class GhKeeper:
                 print(f"GitHub의 {n}번 묶음은 쓸 수 없어 건너뛴다: {exc}", flush=True)
             finally:
                 shutil.rmtree(stage, ignore_errors=True)
+        if here:
+            return "이 컴퓨터"
         if whole:
             raise SystemExit(f"올려 둔 저장본이 모두 깨져 있거나 받지 못했다. 인터넷을 본 뒤 다시 한다. 처음부터 하려면 릴리스 {self.tag}의 이름을 바꾼다")
         return None
