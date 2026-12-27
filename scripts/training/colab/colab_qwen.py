@@ -142,7 +142,7 @@ def add_fast() -> None:
     subprocess.run(["uv", "pip", "install", "-q", "--python", sys.executable, *wanted], check=True)
 
 
-def trial(drive: Path) -> int:
+def trial(drive: Path, epochs: int = 3) -> int:
     """16비트부터 해 보고 안 되면 4비트로, 그래도 안 되면 빠른 계산 패키지를 빼고 한다. 고른 것을 드라이브에 적어 다음 접속에서도 같은 설정을 쓴다."""
     check_data()
     chosen = drive / "setting.json"
@@ -159,7 +159,7 @@ def trial(drive: Path) -> int:
         code = run_qwen("try", "--bits", bits)
         log = json.loads(log_file.read_text(encoding="utf-8")) if code == 0 and log_file.exists() else {}
         if good_trial(log):
-            steps = math.ceil(sum(1 for _ in (DATA / "train.jsonl").open(encoding="utf-8")) / log["accum"]) * 3
+            steps = math.ceil(sum(1 for _ in (DATA / "train.jsonl").open(encoding="utf-8")) / log["accum"]) * epochs
             pick = {"bits": bits, "fast": fast, "gpu": log["device"][0], "sec_per_step": log["sec_per_step"], "hours": round(steps * log["sec_per_step"] / 3600, 1), "peak_gb": log.get("peak_gb")}
             drive.mkdir(parents=True, exist_ok=True)
             chosen.write_text(json.dumps(pick, ensure_ascii=False), encoding="utf-8")

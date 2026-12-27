@@ -136,6 +136,7 @@ class SameSetupTests(unittest.TestCase):
         self.assertTrue(same_setup(old, old | {"model": "/content/a7/models/Qwen3.5-4B", "dtype": "torch.float16"}))
         self.assertFalse(same_setup(old, old | {"data_sha256": {"train": "b"}}))
         self.assertFalse(same_setup(old, old | {"bits": 16}))
+        self.assertFalse(same_setup(old, old | {"start_sha256": "a"}))  # 다른 모델에서 시작한 저장본과 섞이지 않는다
         self.assertFalse(same_setup(old, old | {"model": "/content/Qwen3.5-9B"}))
 
 

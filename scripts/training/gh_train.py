@@ -7,7 +7,7 @@
 멈추거나 컴퓨터를 옮기면 같은 명령을 다시 실행한다. 올려 둔 저장본에서 이어서 한다.
 **한 번에 한 컴퓨터에서만 돌린다.** 둘이 함께 돌리면 저장본이 서로 섞인다.
 
-qwen    v6 자료로 Qwen3.5-4B를 학습한다. 바탕 모델은 Hugging Face에서 받고 자료는 이 저장소의 프로그램이 만든다
+qwen    v6 자료로 Qwen3.5-4B를 학습한다. 전에 학습한 v3에서 시작한다(--start base면 처음 모델). 바탕 모델은 Hugging Face에서 받고 자료는 이 저장소의 프로그램이 만든다
 rfdetr  창고 사진으로 배운 RF-DETR에 말통, 소화기, 나무상자, 손수레를 더 가르친다. 먼저 get_all_photos.py로 사진을 받는다
 
 NVIDIA GPU가 있어야 한다. 모델과 저장본만 올린다. 사진과 라벨은 올리지 않는다.
@@ -31,6 +31,8 @@ import gh_keeper  # noqa: E402
 RUNS = ROOT / "runs"
 # 창고 사진으로 배운 6번째 에폭. 검증 점수가 가장 높았다
 START = {"tag": "checkpoints-2026-12-25", "name": "1226-0239_rfdetr-checkpoint_best_ema.pth", "sha256": "5fee01bcb309355dd0107501d1d7e2f2e0eee257ee703b09c1a2e65660926eda"}
+# giyeop 작성자가 v6 자료를 v3에서 이어 가르치기로 했다 (2026-12-27, 이슈 65). 이어 가르칠 때는 전처럼 학습률을 반으로 낮춘다
+QWEN_V3 = {"tag": "qwen3.5-4b-v3-2026-12-26", "name": "adapter_model.safetensors", "sha256": "c5711a6eb8e60b2d3485c10d3bf159a264bb028d15472741a75e53c76ec19372"}
 SOURCE = "AI 허브(aihub.or.kr)의 '물류창고 내 작업 안전 데이터'로 학습한 모델이다. 한국지능정보사회진흥원의 사업 결과다."
 NOTES = "학습 도중에 저절로 올라오는 사본이다. 새 사본이 올라오면 옛것은 지워진다. 최종 모델이 아니다."
 
@@ -41,23 +43,36 @@ def run(*command: object) -> None:
         raise SystemExit(f"멈췄다 (코드 {code}). 위의 오류를 본 뒤 같은 명령을 다시 실행한다")
 
 
-def qwen(minutes: float) -> int:
+def fetch(what: dict[str, str], target: Path) -> Path:
+    """릴리스의 파일 하나를 받는다. 이미 있고 내용이 맞으면 다시 받지 않는다."""
+    if not target.exists() or gh_keeper.sha256(target) != what["sha256"]:
+        print(f"시작 모델을 받는다: {what['tag']}/{what['name']}", flush=True)
+        asset = next((a for a in (gh_keeper.release(what["tag"]) or {"assets": []})["assets"] if a["name"] == what["name"]), None)
+        if asset is None:
+            raise SystemExit(f"릴리스 {what['tag']}에 {what['name']}이 없다")
+        gh_keeper.download(asset, target, what["sha256"])
+    return target
+
+
+def qwen(minutes: float, start: str) -> int:
     import colab_qwen
 
     work = RUNS / "qwen_v6_work"
-    keeper = gh_keeper.GhKeeper("training-qwen4b-v6", "Qwen3.5-4B v6 학습 저장본", NOTES, RUNS, "qwen4b_v1/resume.pt",
-                                ["qwen4b_v1/resume.pt", "qwen4b_v1/train_log.json", "qwen4b_v1/best/*", "qwen_v6_work/setting.json"], minutes)
+    out, tag, epochs = ("qwen4b_v6_from_v3", "training-qwen4b-v6-from-v3", 2) if start == "v3" else ("qwen4b_v1", "training-qwen4b-v6", 3)
+    keeper = gh_keeper.GhKeeper(tag, f"Qwen3.5-4B v6 학습 저장본 ({'v3' if start == 'v3' else '처음 모델'}에서 시작)", NOTES, RUNS, f"{out}/resume.pt",
+                                [f"{out}/resume.pt", f"{out}/train_log.json", f"{out}/best/*", "qwen_v6_work/setting.json"], minutes)
     if colab_qwen.run_qwen("prepare"):
         return 1
     colab_qwen.check_data()
+    extra = ["--start", str(fetch(QWEN_V3, work / "v3/adapter_model.safetensors")), "--lr", "0.0001"] if start == "v3" else []
     where = keeper.restore()
-    print(f"이어서 한다: {where}" if where else "올려 둔 저장본이 없다. 처음 모델에서 시작한다", flush=True)
-    if code := colab_qwen.trial(work):  # 이미 골랐으면 바로 지나간다
+    print(f"이어서 한다: {where}" if where else f"이 학습의 저장본이 아직 없다. {'v3' if start == 'v3' else '처음 모델'}에서 시작한다", flush=True)
+    if code := colab_qwen.trial(work, epochs):  # 이미 골랐으면 바로 지나간다
         return code
     setting = json.loads((work / "setting.json").read_text(encoding="utf-8"))
     if not setting["fast"]:
         colab_qwen.drop_fast()
-    code = keeper.run([sys.executable, str(colab_qwen.RUN), "train", "--bits", str(setting["bits"])], ROOT)
+    code = keeper.run([sys.executable, str(colab_qwen.RUN), "train", "--bits", str(setting["bits"]), "--out", str(RUNS / out), "--epochs", str(epochs), *extra], ROOT)
     if code == 0:
         print(f"끝났다. 릴리스 {keeper.tag}에 있다. 채점과 Ollama용 변환이 남았다")
     return code
@@ -109,12 +124,7 @@ def rfdetr(disk: Path, minutes: float, epochs: int, batch: int, workers: int, de
     keeper = gh_keeper.GhKeeper("training-rfdetr-all-photos", "RF-DETR 새 물건 추가 학습 저장본", f"{NOTES}\n\n{SOURCE}", base, "model/last.ckpt",
                                 ["model/last.ckpt", "model/checkpoint_best_*.pth", "model/metrics.csv", "model/train_manifest.json", "scores/*/scores.*"], minutes)
     data = rfdetr_data(disk, base)
-    if not start.exists() or gh_keeper.sha256(start) != START["sha256"]:
-        print("시작 모델을 받는다 (128MB)", flush=True)
-        asset = next((a for a in (gh_keeper.release(START["tag"]) or {"assets": []})["assets"] if a["name"] == START["name"]), None)
-        if asset is None:
-            raise SystemExit(f"릴리스 {START['tag']}에 {START['name']}이 없다")
-        gh_keeper.download(asset, start, START["sha256"])
+    fetch(START, start)
     if not (coco / "summary.json").exists():
         shutil.rmtree(coco, ignore_errors=True)  # 바꾸다 멈춘 것
         print("사진 목록을 RF-DETR용으로 바꾼다. 몇 분 걸린다", flush=True)
@@ -150,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=("qwen", "rfdetr"))
     ap.add_argument("--minutes", type=float, default=40, help="몇 분마다 올릴지")
+    ap.add_argument("--start", choices=("v3", "base"), default="v3", help="qwen: 어디서 시작할지. base는 처음 모델")
     ap.add_argument("--disk", type=Path, help="rfdetr: get_all_photos.py로 사진을 받은 디스크")
     ap.add_argument("--epochs", type=int, default=12, help="rfdetr: 가장 많이 돌 에폭. 4번 동안 나아지지 않으면 먼저 멈춘다")
     ap.add_argument("--batch", type=int, default=4, help="rfdetr: GPU 메모리가 모자라면 2")
@@ -167,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit("NVIDIA GPU를 쓸 수 없다. CUDA용 PyTorch와 드라이버를 본다")
     gh_keeper.check_gh()
     if a.what == "qwen":
-        return qwen(a.minutes)
+        return qwen(a.minutes, a.start)
     return rfdetr(a.disk.resolve(), a.minutes, a.epochs, a.batch, a.workers, a.device)
 
 

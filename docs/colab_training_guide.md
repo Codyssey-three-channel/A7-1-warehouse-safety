@@ -132,12 +132,12 @@ python scripts/dataset/to_coco.py --data <디스크>/all_photos/dataset.yaml --o
 
 | | Qwen | RF-DETR |
 |---|---|---|
-| 시작하는 모델 | 처음 모델 `Qwen/Qwen3.5-4B` ([이슈 65](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/65)에서 정함) | 창고 사진으로 배운 6번째 에폭 |
+| 시작하는 모델 | 전에 학습한 `v3` ([이슈 65](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/65)에서 정함). `--start base`를 붙이면 처음 모델 | 창고 사진으로 배운 6번째 에폭 |
 | 학습 자료 | v6 질문 3,187개. 저장소의 프로그램이 만든다 | 3절의 `all_photos`. 창고 사진에 말통, 소화기, 나무상자, 손수레를 섞은 것 |
 | 돌릴 곳 | 코랩, 또는 어떤 GPU든 | SSD를 꽂은 GPU PC나 **국내** GPU 서버. **코랩은 안 된다** (AI-Hub 사진) |
-| 저장본이 있는 릴리스 | `training-qwen4b-v6` | `training-rfdetr-all-photos` |
+| 저장본이 있는 릴리스 | `training-qwen4b-v6-from-v3` (`--start base`면 `training-qwen4b-v6`) | `training-rfdetr-all-photos` |
 
-**Qwen을 코랩에서: [노트북 열기](https://colab.research.google.com/github/Codyssey-three-channel/A7-1-warehouse-safety/blob/main/scripts/training/colab/qwen_v6_github.ipynb)**. 1절의 노트북과 하는 일이 같고 구글 드라이브 대신 GitHub에 저장한다. **둘 중 하나만 쓴다.** 1절의 것으로 이미 시작했으면 그대로 끝낸다.
+**Qwen을 코랩에서: [노트북 열기](https://colab.research.google.com/github/Codyssey-three-channel/A7-1-warehouse-safety/blob/main/scripts/training/colab/qwen_v6_github.ipynb)**. 구글 드라이브 대신 GitHub에 저장한다. `v3`에서 시작해 학습률을 반으로 낮추고 자료를 두 번만 돈다. 1절의 노트북은 처음 모델에서 시작해 세 번 돈다. **둘 중 하나만 쓴다.** 1절의 것으로 이미 시작했으면 그대로 끝낸다.
 
 토큰을 만들 필요가 없다. 노트북을 돌리면 1번 칸에 **여덟 글자 코드와 주소**가 나온다(`gh auth login`의 기기 코드). 주소를 열어 코드를 넣고, `A7-1-models`에 쓸 수 있는 GitHub 계정으로 15분 안에 허용한다. 코랩이 새 컴퓨터를 주면 코드를 다시 넣는다.
 

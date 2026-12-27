@@ -83,6 +83,21 @@ def lr_at(step: int, total: int, base: float) -> float:
     return base * (step + 1) / warm if step < warm else base * 0.5 * (1 + math.cos(math.pi * (step - warm) / max(1, total - warm)))
 
 
+def load_start(names: list[str], params: list[Any], path: Path) -> None:
+    """이미 학습한 LoRA를 넣는다. 자리가 하나라도 안 맞으면 멈춘다. 조용히 넘어가면 일부만 배운 채로 시작한다."""
+    import torch
+    from safetensors.torch import load_file
+
+    old = load_file(path)
+    ours = {n.replace(".default.", "."): p for n, p in zip(names, params)}
+    wrong = sorted(ours.keys() ^ old.keys()) or [n for n, p in ours.items() if p.shape != old[n].shape]
+    if wrong:
+        raise SystemExit(f"{path}은 이 모델의 LoRA가 아니다. 안 맞는 자리 {len(wrong)}개: {wrong[0]}")
+    with torch.no_grad():
+        for n, p in ours.items():
+            p.copy_(old[n])
+
+
 def same_setup(before: dict[str, Any], now: dict[str, Any]) -> bool:
     """이어서 해도 되는 설정인지 본다. 바탕 모델의 폴더 위치와 GPU가 정하는 소수 형식은 컴퓨터를 옮기면 달라지므로 보지 않는다."""
 
@@ -99,6 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--epochs", type=int, default=3)
+    ap.add_argument("--start", type=Path, help="이미 학습한 LoRA(adapter_model.safetensors)에서 시작한다. 적지 않으면 바탕 모델에서 시작한다")
     ap.add_argument("--max-steps", type=int, default=0, help="이만큼만 돌린다 (0이면 끝까지)")
     ap.add_argument("--max-hours", type=float, default=0, help="이 시간이 지나면 resume.pt를 남기고 멈춘다")
     ap.add_argument("--accum", type=int, default=8, help="질문 몇 개마다 한 번 고칠지")
@@ -156,11 +172,16 @@ def main(argv: list[str] | None = None) -> int:
     total = min(a.max_steps or per_epoch * a.epochs, per_epoch * a.epochs)
     data_sha = {n: hashlib.sha256((a.data / f"{n}.jsonl").read_bytes()).hexdigest() for n in ("train", "val")}
     setup = {"model": a.model, "revision": a.revision, "data_sha256": data_sha, "rank": a.rank, "lr": a.lr, "accum": a.accum, "total_steps": total, "seed": a.seed, "dtype": str(dtype), "bits": a.bits}
+    if a.start:
+        setup["start_sha256"] = hashlib.sha256(a.start.read_bytes()).hexdigest()
     log: dict[str, Any] = {**setup, "versions": {"torch": torch.__version__, "transformers": transformers.__version__, "peft": peft.__version__},
                            "device": [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())] if cuda else "cpu", "evals": [], "losses": []}
     a.out.mkdir(parents=True, exist_ok=True)
     resume, step, best = a.out / "resume.pt", 0, -1.0
     names = [n for n, p in model.named_parameters() if p.requires_grad]
+    if a.start and not resume.exists():
+        load_start(names, params, a.start)
+        print(f"{a.start}에서 시작한다", flush=True)
     if resume.exists():
         state = torch.load(resume, map_location="cpu", weights_only=True)
         if not same_setup(json.loads(state["setup"]), setup):
