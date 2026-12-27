@@ -123,11 +123,17 @@ def get(disk: Path, selection: Path, dataset: Path) -> None:
         sys.argv = ["aihub_selected.py", str(reports[-1])]
         aihub_selected.main()
     if not (full / "dataset.yaml").exists():
-        if full.exists():
-            raise SystemExit(f"바꾸다 멈춘 폴더가 있다. 이름을 바꾸거나 지운 뒤 다시 한다: {full}")
+        if full.exists():  # 이 도구가 바꾸다 멈춘 폴더다. 받은 묶음은 index에 그대로 있다
+            print("바꾸다 멈춘 것을 지우고 다시 바꾼다", flush=True)
+            shutil.rmtree(full)
         run(HERE / "prepare_selected.py", reports[-1], "--output", full)
+    if (dataset / "RESTORE_STATUS.json").exists() or (dataset / "test").exists():  # copy는 test 폴더를 만들지 않는다
+        print("고르다 멈춘 것을 지우고 다시 고른다", flush=True)
+        shutil.rmtree(dataset)
+    if dataset.exists() and any(dataset.iterdir()):
+        raise SystemExit(f"옮기다 멈춘 폴더로 보인다. copy(--old)를 다시 하거나, 지운 뒤 다시 한다: {dataset}")
     if dataset.exists():
-        raise SystemExit(f"고르다 멈춘 폴더가 있다. 이름을 바꾸거나 지운 뒤 다시 한다: {dataset}")
+        dataset.rmdir()
     run(HERE / "restore_selected_training_data.py", "--source", full, "--selection", selection, "--output", dataset)
 
 

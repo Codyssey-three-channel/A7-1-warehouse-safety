@@ -59,30 +59,64 @@ RF-DETR이 배운 것과 **같은 2,134장**(공개 사진 167장을 3번씩, �
 
 ## 3. AI-Hub 사진을 외장 SSD에 담기
 
-디스크는 **exFAT**으로 만들면 윈도우와 맥에서 모두 쓴다. 두 방법 가운데 하나를 고른다.
+**명령 하나로 팀이 모은 사진과 AI-Hub 사진을 모두 받아 자료 하나로 합친다.** 디스크는 **exFAT**으로 만들면 윈도우와 맥에서 모두 쓴다.
 
-**가. 전에 쓰던 윈도우 PC를 잠깐이라도 켤 수 있을 때 (가장 빠르다).** 다시 받지 않아도 된다. 사진마다 원본과 같은지 확인한다. `E:\`는 SSD다.
+| 받는 것 | 장수 | 어디서 |
+|---|---:|---|
+| 말통, 소화기, 나무상자, 팔레트 공개 사진 | 218 | 비공개 저장소 `A7-1-models` |
+| 학습용 합성 사진 (SORDI 553장 포함) | 1,633 | 같은 저장소 |
+| 평가용 합성 사진. **학습 목록에는 넣지 않는다** | 540 | 같은 저장소 |
+| AI-Hub 창고 사진. 지난 학습과 같은 사진만 고른다 | 16,880 | AI-Hub |
+
+**준비**
+
+- 국내 인터넷, AI-Hub 이용 승인(3개월)과 API 키, 디스크 여유 200GB(109GB쯤 받는다), 파이썬 3.11 이상
+- 학습 재현 자료 zip (팀 드라이브). 지난 학습과 같은 사진을 고르는 데 쓴다. 처음 한 번만 적는다
+- 비공개 저장소: `gh auth login`으로 로그인해 두면 알아서 받는다. 아니면 [저장소](https://github.com/Codyssey-three-channel/A7-1-models)의 **Code → Download ZIP**과 [SORDI zip](https://github.com/Codyssey-three-channel/A7-1-models/releases/tag/synthetic-sordi-extinguisher-cart-2026-12-25)을 받아 다운로드 폴더에 둔다
+
+**맥** (저장소 폴더에서. `caffeinate`는 받는 동안 잠들지 않게 한다)
+
+```bash
+python3 -m venv .venv-photos
+```
+
+```bash
+.venv-photos/bin/python -m pip install pillow pyyaml
+```
+
+```bash
+caffeinate -i .venv-photos/bin/python scripts/dataset/get_all_photos.py --disk /Volumes/A7 --selection ~/Downloads/<재현 자료>.zip
+```
+
+**윈도우** (절전을 끈다)
 
 ```powershell
-python scripts/dataset/aihub_disk.py copy --disk E:\ --from C:\A7-1\data\filtered_dataset
+python -m pip install pillow pyyaml
 ```
 
-**나. 새로 받을 때.** 국내 인터넷, AI-Hub 이용 승인(3개월), API 키가 있어야 한다. 109GB쯤 받으므로 디스크를 200GB 넘게 비운다. 키는 물을 때 붙여 넣는다. 화면과 파일에 남지 않는다. `<재현 자료>`는 팀 드라이브의 학습 재현 압축 파일을 푼 폴더다.
-
-```bash
-python3 -m pip install -r scripts/training/requirements.txt
+```powershell
+python -X utf8 scripts/dataset/get_all_photos.py --disk E:\ --selection "$HOME\Downloads\<재현 자료>.zip"
 ```
 
+- AI-Hub API 키는 물을 때 붙여 넣는다. 화면과 파일에 남지 않는다.
+- **멈추면 같은 명령을 다시 한다.** 다 받은 것은 건너뛴다. AI-Hub는 묶음 4개로 오는데, 받다가 끊긴 묶음은 처음부터 다시 받는다.
+- **다른 컴퓨터에 꽂았을 때도 같은 명령을 한 번 한다.** 사진을 확인하고 바뀐 경로를 고친다. 새로 받지 않는다.
+- 팀 사진만 먼저 받으려면 `--skip-aihub`, 저장소에 사진이 늘었으면 `--refresh`를 붙인다.
+- 전에 쓰던 윈도우 PC를 켤 수 있으면 `--old C:\A7-1\data\filtered_dataset`을 붙인다. AI-Hub에서 다시 받지 않는다.
+- 끝난 뒤 자리가 모자라면 `aihub510_index`와 `aihub510_full`을 지워도 된다. 학습에는 쓰지 않는다.
+
+**결과는 `<디스크>/all_photos/dataset.yaml` 하나다.** 사진을 또 복사하지 않고 목록으로 합친다.
+
+| | 학습 | 검증 |
+|---|---:|---:|
+| AI-Hub 창고 | 12,040장 | 4,840장 |
+| 공개 사진 | 167장을 10번씩 | 51장 (`open_val.yaml`로 따로 잰다) |
+| 합성 | 1,633장 (**11%**. 30%까지라는 규칙 안이다) | 없음 |
+
+YOLO는 `train_yolo.py --data`에 이 파일을 준다. RF-DETR은 먼저 바꾼다.
+
 ```bash
-python3 scripts/dataset/aihub_disk.py get --disk /Volumes/A7 --selection "<재현 자료>/dataset"
-```
-
-멈추면 같은 명령을 다시 한다. 다 받은 묶음은 다시 받지 않는다.
-
-**다른 컴퓨터에 꽂을 때마다** 한 번 한다. 사진 16,880장이 맞는지 보고, 바뀐 경로를 고친다.
-
-```bash
-python3 scripts/dataset/aihub_disk.py check --disk /Volumes/A7
+python scripts/dataset/to_coco.py --data <디스크>/all_photos/dataset.yaml --output <디스크>/all_photos_coco
 ```
 
 **꽂은 뒤에 할 수 있는 일**
@@ -99,5 +133,6 @@ python3 scripts/dataset/aihub_disk.py check --disk /Volumes/A7
 | 아주 작은 모델로 실제 학습 코드를 돌리다가 강제로 끄고, 학습 폴더를 지운 뒤 다시 실행 | 저장한 20단계부터 이어졌다 |
 | 파이썬 3.13(지금 코랩의 버전)에서 필요한 패키지의 버전이 서로 맞는지 | 맞는다 |
 | 지금 받은 v6 자료가 PR 107, 110을 합친 뒤의 자료와 같은지 | 글자까지 같다 |
+| 사진 모두 받기: 팀 사진은 진짜 저장소에서, AI-Hub는 장수가 같은 가짜 자료(39,083장)로. 바꾸기와 고르기 중에 한 번씩 강제로 끔 | 같은 명령으로 이어져 끝까지 갔고 RF-DETR용으로도 바뀌었다 |
 
 진짜 코랩, T4, 외장 SSD, AI-Hub 받기는 여기서 해 볼 수 없었다.
