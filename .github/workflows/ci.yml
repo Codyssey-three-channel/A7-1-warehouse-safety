@@ -76,6 +76,7 @@ jobs:
           python -m unittest scripts/training/test_resume_relocation.py -v
           python -m unittest scripts/training/qwen/test_qwen_pipeline.py -v
           python -m unittest scripts/training/colab/test_colab_qwen.py -v
+          python -m unittest scripts/training/colab/test_pack_new_items.py -v
           python -m unittest scripts/dataset/test_aihub_disk.py -v
       - name: Verify LLM gold evaluation set & scorer tests
         run: |

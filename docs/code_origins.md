@@ -92,7 +92,7 @@
 - 공개 사진을 학습 목록에 더하기: `scripts/dataset/add_open_photos.py`
 - 팔레트와 나무상자를 헷갈리는지 재기: `scripts/training/check_pallet_confusion.py`
 - Kaggle 학습 묶음: `scripts/training/kaggle/`
-- 무료 코랩에서 이어 가며 Qwen 학습하기: `scripts/training/colab/`
+- 무료 코랩에서 이어 가며 Qwen과 YOLO26s 학습하기: `scripts/training/colab/`
 - AI-Hub 사진을 외장 디스크에 담고 검사하기: `scripts/dataset/aihub_disk.py`
 - 가상 NVR·CCTV 시연: `scripts/demo/virtual_nvr.py`, `services/virtual_cctv.py`, `virtual_cctv.json`
 - 합성 사진과 그 구역 판정 정답: `scripts/dataset/synth/`, `scripts/dataset/sordi_to_yolo.py`. 물건은 Poly Haven(CC0)과 직접 그린 도형이다. 받아 쓰는 [SORDI.ai Industrial Scene 04](https://www.kaggle.com/datasets/sordi-ai/industrial-scene-04-dataset)는 MIT이고 Git에 없다 ([기준](synthetic_data_guide.md))
