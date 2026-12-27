@@ -255,7 +255,7 @@ curl -X POST https://safety.your-company.internal/api/v1/system/bootstrap-admin 
 - **백업 & 복구 리허설:** [`../scripts/ops/README.md`](../scripts/ops/README.md)의 명령으로 일일 cron 등록 + 월 1회 빈 서버에서 복구 리허설. 사진 저장소의 버전 기록은 켜지 않는다(지운 사진이 보관 기간 뒤에 남는다).
 - **첫 설치 뒤 등록:** `bootstrap-admin`으로 관리자를 만든 다음, 관리 화면에서 현장 관리자와 안전 담당자를 등록합니다. 본인 결재가 금지되어 있어 **두 사람 이상 등록해야** 카메라와 구역을 승인할 수 있습니다. 그다음 카메라 등록 → 사진 한 장 점검 → 바닥 거리 보정 → 구역 등록 순서로 진행합니다.
 - **사진 저장소:** `minio/minio` 이미지를 Docker Hub에서 받을 수 없어 SeaweedFS로 바꿨다. S3 규격이 같아 코드와 `MINIO_` 변수 이름은 그대로다.
-- **법령 서명:** [`./legal_reference_table.md`](./legal_reference_table.md) 초안을 `SAFETY_OFFICER`/안전 담당자가 최종 검토·서명 후 운영 기준 `cm` 값 확정.
+- **법령 서명:** [`./legal_reference_table.md`](./legal_reference_table.md) 초안을 도입하는 회사의 `SAFETY_OFFICER`/안전 담당자가 최종 검토·서명 후 운영 기준 `cm` 값 확정. **사진을 지운 기록에 무엇을 남기고 얼마나 자주 확인하는지**(3절)도 함께 확인한다. 개발팀이 원문을 읽고 적은 것이라 전문가의 확인을 받지 않았다.
 
 ---
 
