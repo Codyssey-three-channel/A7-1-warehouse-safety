@@ -498,6 +498,8 @@ def ingest_frame_and_evaluate(
             is_available=False,
             error_code=error_code or "STREAM_OFFLINE",
         )
+        watched = db.scalars(select(ZoneRule.target_classes_json).join(Zone, Zone.id == ZoneRule.zone_id).where(Zone.camera_id == camera.id, Zone.is_active.is_(True), ZoneRule.is_active.is_(True)))
+        insp.object_verdicts = _joined(_pairs("INSPECTION_UNAVAILABLE", {t for targets in watched for t in targets or []}))
         db.add(insp)
         db.add(
             DeviceHealth(
@@ -652,6 +654,7 @@ def ingest_frame_and_evaluate(
         if c.rule.rule_type != "KEEP_OUT":
             registered[c.zone.id] |= {t.strip().lower() for t in c.rule.target_classes_json or []}
     zone_verdicts: dict[str, str] = {}
+    objects_seen = _pairs("", (t for c in contexts for t in c.target_classes))  # 이 사진에서 본 물건과 판정
 
     def note_zone(zone_id: str, verdict: str) -> None:
         if _VERDICT_RANK.get(verdict, 1) >= _VERDICT_RANK.get(zone_verdicts.get(zone_id, "NORMAL"), 1):
@@ -668,6 +671,7 @@ def ingest_frame_and_evaluate(
         # 볼 수 없는 사진. 정상으로 바꾸지 않고, 오래 이어질 때만 알린다 (B4)
         worst_global_verdict = "UNVERIFIABLE"
         zone_verdicts = {c.zone.id: "UNVERIFIABLE" for c in contexts}
+        objects_seen |= _pairs("UNVERIFIABLE", (t for c in contexts for t in c.target_classes))
     else:
         for zone in zones:
             keep_photo |= _handle_resolved_observation(db, site_id=site_id, zone=zone, rule=None, captured_at=cap_utc)
@@ -721,6 +725,7 @@ def ingest_frame_and_evaluate(
                 # 모델이 배우지 않은 물건은 안 보여도 없다고 할 수 없다. 정상으로도, 빈자리로도 기록하지 않는다
                 insp.error_code = MODEL_CLASS_UNKNOWN
                 note_zone(zone.id, "UNVERIFIABLE")
+                objects_seen |= _pairs("UNVERIFIABLE", unknown)
                 if worst_global_verdict == "NORMAL":
                     worst_global_verdict = "UNVERIFIABLE"
                 continue
@@ -733,6 +738,7 @@ def ingest_frame_and_evaluate(
                     observed = AMBIGUOUS
             verdict = verdict_of(observed)[0]
             note_zone(zone.id, verdict)
+            objects_seen |= _pairs(verdict, ctx.target_classes if verdict == "NORMAL" else _object_classes(verdict, res, matched_obj, ctx.target_classes).split(","))
             if _VERDICT_RANK.get(verdict, 1) > _VERDICT_RANK.get(worst_global_verdict, 1):
                 worst_global_verdict = verdict
 
@@ -800,6 +806,7 @@ def ingest_frame_and_evaluate(
 
     insp.inspection_verdict = worst_global_verdict
     insp.zone_verdicts_json = zone_verdicts
+    insp.object_verdicts = _joined(objects_seen)
     overlay_bytes = render_overlay(
         stored_raw_bytes,
         [{"name": z.name, "polygon_json": z.polygon_json, "is_priority_safety": z.is_priority_safety} for z in zones],
@@ -883,6 +890,16 @@ def open_unseen_event(db: Session, *, zone: Zone, insp: Inspection, verdict: str
     if newly_alerted:
         keep_evidence(db, insp.id)
     return ev
+
+
+def _pairs(verdict: str, names: Iterable[str]) -> set[str]:
+    """그 물건의 판정과, 판정과 상관없이 찾을 때 쓰는 물건 이름."""
+    clean = {n.strip().lower() for n in names if n.strip()}
+    return {f"{verdict}:{n}" for n in clean} | {f":{n}" for n in clean}
+
+
+def _joined(pairs: set[str]) -> str:
+    return f",{','.join(sorted(pairs))}," if pairs else ""
 
 
 def _object_classes(verdict: str, res: ZoneResult, obj: ObjectProfile | None, targets: Iterable[str]) -> str:

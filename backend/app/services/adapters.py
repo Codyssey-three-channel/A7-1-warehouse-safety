@@ -690,6 +690,8 @@ def _local_filter_keys(table: str, question: str = "") -> list[str]:
     if not table:
         return []
     keys = listed_filters(table) | ({"zone_id"} if table == "zones" and _names("구역", question) else set())
+    if table == "inspections" and _object_hint(question):
+        keys = keys | {"object_class"}
     return [k for k in QUERY_PLAN_JSON_SCHEMA["properties"]["filters"]["properties"] if k in keys]
 
 
@@ -823,6 +825,22 @@ def _zone_hint(question: str) -> str:
     return f"\nHint: use table zones; {hint}."
 
 
+def _object_hint(question: str) -> str:
+    """물건 이름으로 점검 기록을 묻는 질문의 도움말 (#98). 늘 적으면 다른 질문의 답이 달라져서 그런 질문에만 붙인다.
+
+    "점검"이나 "기록", 카메라 이름이 있으면 점검 기록을 찾는다 (통합 명세 5.6절). "점검 불가"는 상태 이름이라 세지 않는다.
+    """
+    text = re.sub(r"사람(?=도|처럼|한테|에게)", "", question.replace(" ", ""))  # "처음 보는 사람도 알게"
+    if "알림" in text or not any(n.replace(" ", "") in text for names in OBJECT_NAMES.values() for n in names):
+        return ""
+    if not _names("카메라", question) and not re.search(r"점검(?!불가)|기록", text):
+        return ""
+    return (
+        "\nHint: the question asks for inspections about one object. Use table inspections, which also accepts object_class. "
+        "observation_status is about the whole photo, so for an object that is missing (부재, 없음) use inspection_verdict=ABSENCE_CANDIDATE."
+    )
+
+
 def _several_hint(several: set[str]) -> str:
     return f"\nHint: the question may ask for several values of {', '.join(sorted(several))}. If so, give an array of all of them." if several else ""
 
@@ -830,7 +848,7 @@ def _several_hint(several: set[str]) -> str:
 def _local_hints(question: str) -> str:
     """로컬 LLM에는 구역 하나나 여러 값을 묻는 질문에만 도움말을 더한다. 다른 질문의 글은 앞서 학습한 자료와 글자까지 같다."""
     zone = _zone_hint(question)
-    return (zone if "one zone" in zone else "") + _several_hint(_asked_several(question))
+    return (zone if "one zone" in zone else "") + _object_hint(question) + _several_hint(_asked_several(question))
 
 
 def _example(question: str, table: str, filters: dict[str, Any], summary: str, limit: int = 50, unknown: tuple[str, ...] = (), reject: bool = False) -> str:
@@ -1035,7 +1053,7 @@ class LocalLLMAdapter:
 
     def _api_query_plan(self, prompt: str, terms: list[tuple[str, str]]) -> tuple[dict[str, Any], str]:
         several = _asked_several(prompt)  # 늘 허용하면 다른 질문의 답이 나빠져서 그런 질문에만 붙인다 (docs/llm_connection.md 5절)
-        system_msg = f"{_query_system_msg(terms)} JSON Schema: {json.dumps(_api_plan_schema(several), ensure_ascii=False)}{_zone_hint(prompt)}{_several_hint(several)}"
+        system_msg = f"{_query_system_msg(terms)} JSON Schema: {json.dumps(_api_plan_schema(several), ensure_ascii=False)}{_zone_hint(prompt)}{_object_hint(prompt)}{_several_hint(several)}"
         last_err: Exception | None = None
         for _ in range(max(1, self.settings.llm_max_retries + 1)):
             try:
