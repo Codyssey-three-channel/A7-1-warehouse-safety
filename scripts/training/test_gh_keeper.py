@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -27,6 +28,10 @@ elif a[:2] == ["release", "upload"]:
     n = root / "next"; i = int(n.read_text()) if n.exists() else 1; n.write_text(str(i + 1))
     f = Path(a[3])
     if (root / "cut").exists() and f.name.endswith("_saved.json"): fail("cut")
+    if (root / "cut_score").exists() and f.name.endswith("_score.json"): fail("cut")
+    for old in (root / a[2]).glob(f"*@{{f.name}}"):
+        if "--clobber" not in a: fail("already exists")
+        old.unlink()
     shutil.copyfile(f, root / a[2] / f"{{i}}@{{f.name}}")
 elif a[:3] == ["api", "-X", "DELETE"]:
     next(root.glob(f"*/{{a[3].split('/')[-1]}}@*")).unlink()
@@ -84,6 +89,35 @@ class KeeperTests(unittest.TestCase):
         self.assertIn("3번", self.keeper("b").restore())
         self.assertEqual((self.tmp / "b/run/best/model").read_text(), "3")
 
+    def test_scored_models_are_never_deleted(self) -> None:
+        keeper = k.GhKeeper("t", "제목", "설명", self.tmp / "a", "run/last", ["run/last"], steps="run/steps")
+        for step in ("00200", "00399", "00600"):
+            folder = self.tmp / f"a/run/steps/{step}"
+            folder.mkdir(parents=True)
+            (folder / "adapter_model.safetensors").write_text(step, encoding="utf-8")
+            if step == "00399":
+                keeper.try_save()  # 점수를 아직 적지 않은 폴더는 올리지 않는다
+                self.assertFalse([n for n in self.names() if "00399" in n])
+            (folder / "score.json").write_text("{}", encoding="utf-8")
+            self.write("a", step)
+            self.assertTrue(keeper.try_save())
+        steps = [n for n in self.names() if n.startswith("step")]
+        self.assertEqual(steps, [f"step{s}_{f}" for s in ("00200", "00399", "00600") for f in ("adapter_model.safetensors", "score.json")])
+        self.assertEqual({n[:5] for n in self.names() if not n.startswith("step")}, {"00002", "00003"})
+        self.assertIn("3번", self.keeper("b").restore())  # 되찾을 때 섞이지 않는다
+
+    def test_scored_model_cut_in_the_middle_is_sent_again(self) -> None:
+        keeper = k.GhKeeper("t", "제목", "설명", self.tmp / "a", "run/last", ["run/last"], steps="run/steps")
+        folder = self.tmp / "a/run/steps/00200"
+        folder.mkdir(parents=True)
+        for name in ("adapter_model.safetensors", "score.json"):
+            (folder / name).write_text(name, encoding="utf-8")
+        (self.remote / "cut_score").touch()
+        self.assertFalse(keeper.try_save())
+        (self.remote / "cut_score").unlink()
+        self.assertTrue(keeper.try_save())
+        self.assertEqual(self.names(), ["step00200_adapter_model.safetensors", "step00200_score.json"])
+
     def test_upload_cut_in_the_middle_is_not_used(self) -> None:
         self.write("a", "1")
         first = self.keeper("a")
@@ -121,6 +155,23 @@ class KeeperTests(unittest.TestCase):
         (self.remote / "offline").touch()
         with self.assertRaises(RuntimeError):
             self.keeper("a").restore()
+
+    def test_same_computer_uses_whichever_learned_more(self) -> None:
+        def keeper(name: str, steps: int) -> k.GhKeeper:
+            self.write(name, f"{name}{steps}")
+            log = self.tmp / name / "run/train_log.json"
+            log.write_text(json.dumps({"losses": [0.0] * steps}), encoding="utf-8")
+            os.utime(log, (1, 1))
+            return k.GhKeeper("t", "제목", "설명", self.tmp / name, "run/last", ["run/last", "run/train_log.json"])
+
+        keeper("a", 240).save()
+        self.assertIn("1번", keeper("behind", 100).restore())
+        self.assertEqual((self.tmp / "behind/run/last").read_text(), "a240")
+        self.assertEqual(keeper("ahead", 260).restore(), "이 컴퓨터")
+        self.assertEqual((self.tmp / "ahead/run/last").read_text(), "ahead260")
+        behind = keeper("offline", 100)
+        (self.remote / "offline").touch()
+        self.assertEqual(behind.restore(), "이 컴퓨터")
 
     def test_last_state_is_uploaded_when_training_ends(self) -> None:
         self.write("a", "1")
