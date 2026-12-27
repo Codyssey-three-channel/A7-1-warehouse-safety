@@ -76,6 +76,17 @@ def test_other_face_or_empty_floor_is_not_found(look):
     assert add_registered([], scene(seed=3), [(NAME, look)]) == []
 
 
+def test_identical_items_are_all_counted(look):
+    """똑같은 물건이 여러 개면 보이는 만큼 찾는다 (이슈 89)."""
+    spots = [(80, 200), (420, 330), (760, 220), (1050, 400)]
+    for n in (2, 4):
+        found = add_registered([], scene(*[(face(1), at, 5 * i, 1.0) for i, at in enumerate(spots[:n])], seed=3), [(NAME, look)])
+        assert len(found) == n
+        assert np.abs(np.sort([d["bbox_xyxy"][0] for d in found]) - [x for x, _ in spots[:n]]).max() < 15
+    # 여러 면을 등록해도 한 물건을 두 번 세지 않는다
+    assert len(add_registered([], scene((face(1), SPOT, 0, 1.0), seed=3), [(NAME, look), (NAME, cut_out(scene((face(1), SPOT, 3, 1.0)), square()))])) == 1
+
+
 def test_registered_name_joins_what_the_model_found(look):
     shot = scene((face(1), SPOT, 0, 1.0), seed=3)
     at = lambda name, box: {"class_name": name, "confidence": 0.7, "bbox_xyxy": box, "mask_polygon": None}  # noqa: E731
@@ -146,6 +157,17 @@ def test_unseen_unlearned_item_is_never_called_missing(db, model, look):  # noqa
     last = db.scalar(select(Inspection).where(Inspection.camera_id == rig.cam.id).order_by(Inspection.captured_at.desc()))
     assert (last.inspection_verdict, last.error_code) == ("UNVERIFIABLE", "MODEL_CLASS_UNKNOWN")
     assert rig.events() == []
+
+
+def test_too_many_unlearned_items_alert_but_enough_is_not_proven(db, model, look):  # noqa: F811
+    """센 수는 적어도 이만큼이다. 최대를 넘으면 알리고, 넘지 않으면 더 있을 수 있어 점검 불가다."""
+    rig = Rig(db, rule_type="ABSENCE_WATCH")
+    rig.rule.target_classes_json = [NAME]
+    rig.zone.polygon_json = [[0, 0], [1280, 0], [1280, 720], [0, 720]]
+    add_look(db, rig, look, expected_qty=1, max_qty=2)
+    items = [(face(1), at, 0, 1.0) for at in ((80, 300), (420, 300), (760, 300))]
+    assert shoot(rig, scene(*items, seed=3))["verdict"] == "OVER_QUANTITY"
+    assert shoot(rig, scene(*items[:2], seed=3))["verdict"] == "UNVERIFIABLE"
 
 
 def test_unlearned_item_carried_out_of_its_place(db, model, look):  # noqa: F811

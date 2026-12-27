@@ -9,6 +9,12 @@ import { AlertBadge, AuthImage, StatusBadge } from '../components/Common';
 
 const MAX_PHOTOS = 6;
 const MAX_BOXES = 20;
+/** 질문 조회 결과가 무엇을 센 것인지. "몇 대"를 물어도 점검 기록이 나올 수 있다. */
+const FOUND: Record<string, (n: number) => string> = {
+  events: (n) => `알림 ${n}건을 보여 줍니다.`,
+  inspections: (n) => `점검 기록 ${n}건을 보여 줍니다. 점검할 때마다 한 건씩 쌓이므로 물건의 수가 아닙니다.`,
+  zones: (n) => `구역 ${n}곳을 보여 줍니다.`,
+};
 
 type Box = [number, number, number, number];
 type Boxes = Record<string, Box[]>;
@@ -588,6 +594,7 @@ export function AssistantPage() {
           {queryRes.applied_plan && (
             <pre className="rounded bg-slate-900 text-slate-100 p-3 text-[11px] overflow-x-auto">{JSON.stringify(queryRes.applied_plan, null, 2)}</pre>
           )}
+          {queryRes.rows?.length > 0 && FOUND[queryRes.applied_plan?.table] && <p className="font-semibold text-slate-800">{FOUND[queryRes.applied_plan.table](queryRes.rows.length)}</p>}
           {queryRes.rows?.length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-t border-slate-200">

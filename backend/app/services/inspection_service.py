@@ -738,7 +738,7 @@ def ingest_frame_and_evaluate(
                     observed = AMBIGUOUS
             verdict = verdict_of(observed)[0]
             note_zone(zone.id, verdict)
-            objects_seen |= _pairs(verdict, ctx.target_classes if verdict == "NORMAL" else _object_classes(verdict, res, matched_obj, ctx.target_classes).split(","))
+            objects_seen |= _pairs(verdict, [*ctx.target_classes, *(d["class_name"] for d in res.items if d.get("found_by") == FOUND_BY)] if verdict == "NORMAL" else _object_classes(verdict, res, matched_obj, ctx.target_classes).split(","))
             if _VERDICT_RANK.get(verdict, 1) > _VERDICT_RANK.get(worst_global_verdict, 1):
                 worst_global_verdict = verdict
 
