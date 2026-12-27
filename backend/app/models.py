@@ -368,6 +368,8 @@ class Inspection(Base):
     raw_detections_json: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # 구역 id -> 그 구역의 판정. inspection_verdict는 이 가운데 가장 심한 것이다
     zone_verdicts_json: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # ",ABSENCE_CANDIDATE:fire_extinguisher,:fire_extinguisher,". 물건마다의 판정과 이 사진에서 본 물건. 비어 있으면(NULL) 적기 전의 기록이다
+    object_verdicts: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
