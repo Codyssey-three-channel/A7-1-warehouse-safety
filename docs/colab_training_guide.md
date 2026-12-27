@@ -145,7 +145,7 @@ python scripts/dataset/to_coco.py --data <디스크>/all_photos/dataset.yaml --o
 
 ### Qwen을 Kaggle에서
 
-코랩의 무료 시간을 다 썼을 때 쓴다. **[노트북 파일](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/blob/main/scripts/training/kaggle/qwen_v6_kaggle.ipynb)**을 내려받아 Kaggle의 **File → Import Notebook**으로 올린다. 로그인과 저장하는 곳은 코랩 것과 같아서, 코랩에서 하던 곳부터 이어진다.
+코랩의 무료 시간을 다 썼을 때 쓴다. **[노트북 파일](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/blob/main/scripts/training/kaggle/qwen_v6_kaggle.ipynb)**을 내려받아 Kaggle의 **File → Import Notebook**으로 올린다. 로그인과 저장하는 곳은 코랩 것과 같아서, 코랩에서 하던 곳부터 이어진다. 저장본이 여러 곳에 있으면 **가장 많이 배운 것부터** 한다. GPU 두 개에 질문을 나눠 계산해 한 단계가 23초쯤이다(하나로는 45초).
 
 1. 전화번호를 인증한 Kaggle 계정이 있어야 한다. **Settings**에서 Accelerator를 **GPU T4 x2**, Internet을 **On**으로 한다
 2. **Save Version → Save & Run All (Commit)**. 화면을 닫아도 돈다
