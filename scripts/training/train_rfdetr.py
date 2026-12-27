@@ -4,6 +4,7 @@
   시간 재기: train_rfdetr.py --data <COCO 폴더> --output runs/rfdetr_try --epochs 1
   학습:      train_rfdetr.py --data <COCO 폴더> --output runs/rfdetr
   이어서:    train_rfdetr.py --data <COCO 폴더> --output runs/rfdetr --resume
+  더 가르치기: train_rfdetr.py --data <COCO 폴더> --output runs/rfdetr_more --start <우리 모델.pth> --lr 0.00005
 """
 # 참고한 원본 (표: docs/code_origins.md)
 # - 세 저장소를 합치면서 새로 만들었다.
@@ -30,6 +31,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, default=2, help="PC 메모리가 모자라면 0")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--start", type=Path, help="이 모델에서 시작한다. 적지 않으면 COCO로 미리 학습한 가중치에서 시작한다")
+    parser.add_argument("--lr", type=float, default=1e-4, help="학습률. 우리 모델을 더 가르칠 때는 낮춘다")
     parser.add_argument("--resume", action="store_true", help="같은 --output의 last.ckpt에서 이어서 한다")
     args = parser.parse_args(argv)
 
@@ -50,10 +53,12 @@ def main(argv: list[str] | None = None) -> int:
         return 3
 
     started = time.monotonic()
-    model = rfdetr.RFDETRSmall(gradient_checkpointing=args.save_memory)  # COCO로 미리 학습한 가중치에서 시작한다
+    start = {"pretrain_weights": str(args.start.resolve(strict=True))} if args.start else {}
+    model = rfdetr.RFDETRSmall(gradient_checkpointing=args.save_memory, **start)
     model.train(
         dataset_dir=str(data), output_dir=str(out), epochs=args.epochs, device=args.device, seed=args.seed,
         batch_size=args.batch, grad_accum_steps=max(1, 16 // args.batch),  # 한 번에 고치는 단위를 16장으로 맞춘다
+        lr=args.lr, lr_encoder=args.lr * 1.5,  # rfdetr의 기본 비율
         num_workers=args.workers, early_stopping=True, early_stopping_patience=args.patience,
         tensorboard=False, **({"resume": str(last)} if args.resume else {}),
     )

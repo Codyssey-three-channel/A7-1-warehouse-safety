@@ -126,7 +126,51 @@ python scripts/dataset/to_coco.py --data <디스크>/all_photos/dataset.yaml --o
 
 **지킬 것:** SSD의 사진을 다른 사람에게 넘기지 않는다. AI-Hub는 받은 사람만 쓰게 하므로, 다른 팀원이 쓰려면 각자 신청해서 받는다([까닭](kaggle_training_guide.md#1-ai-hub-사진은-kaggle에-올리지-않는다)).
 
-## 4. 확인한 것과 못 한 것
+## 4. GitHub에 저장하며 이어서 학습하기
+
+**GPU가 있는 아무 컴퓨터에서나 같은 명령으로 이어서 한다.** GitHub CLI(`gh`)로 비공개 저장소 `A7-1-models`에서 저장본을 받고, 학습하는 동안 40분마다 새 저장본을 올린다. 멈추거나 컴퓨터를 옮기면 같은 명령을 다시 한다.
+
+| | Qwen | RF-DETR |
+|---|---|---|
+| 시작하는 모델 | 처음 모델 `Qwen/Qwen3.5-4B` ([이슈 65](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/65)에서 정함) | 창고 사진으로 배운 6번째 에폭 |
+| 학습 자료 | v6 질문 3,187개. 저장소의 프로그램이 만든다 | 3절의 `all_photos`. 창고 사진에 말통, 소화기, 나무상자, 손수레를 섞은 것 |
+| 돌릴 곳 | 코랩, 또는 어떤 GPU든 | SSD를 꽂은 GPU PC나 **국내** GPU 서버. **코랩은 안 된다** (AI-Hub 사진) |
+| 저장본이 있는 릴리스 | `training-qwen4b-v6` | `training-rfdetr-all-photos` |
+
+**Qwen을 코랩에서: [노트북 열기](https://colab.research.google.com/github/Codyssey-three-channel/A7-1-warehouse-safety/blob/main/scripts/training/colab/qwen_v6_github.ipynb)**. 1절의 노트북과 하는 일이 같고 구글 드라이브 대신 GitHub에 저장한다. **둘 중 하나만 쓴다.** 1절의 것으로 이미 시작했으면 그대로 끝낸다.
+
+코랩에는 토큰이 있어야 한다. GitHub의 [토큰 만들기](https://github.com/settings/personal-access-tokens/new)에서 이렇게 만들어 코랩 왼쪽의 열쇠 단추(보안 비밀)에 `GH_TOKEN`으로 넣는다. **노트북의 칸이나 채팅에는 적지 않는다.**
+
+- Resource owner: `Codyssey-three-channel`, Expiration: 30일
+- Repository access: Only select repositories → `A7-1-models` 하나만
+- Permissions: Contents → Read and write
+
+**GPU PC나 서버에서** (저장소 폴더, 파이썬 3.11 이상. 먼저 `gh auth login`)
+
+```bash
+python -m pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu126
+```
+
+```bash
+python -m pip install -r scripts/training/requirements-compare.txt
+```
+
+```bash
+python scripts/training/gh_train.py rfdetr --disk <SSD>
+```
+
+- GPU 메모리가 모자라면 `--batch 2`를 붙인다. 이어서 할 때도 똑같이 붙인다.
+- 최대 12에폭이고 4번 동안 나아지지 않으면 먼저 멈춘다. 에폭은 창고 검증 4,840장과 공개 검증 51장을 함께 써서 고른다. 창고 검증에는 말통이 없어, 그것만 쓰면 새 물건을 배우기 전의 모델이 뽑힌다.
+- 끝나면 전과 후를 다섯 묶음으로 잰다. **`runs/rfdetr_all/scores/warehouse/scores.md`에서 사람과 상자를 전보다 많이 놓치면 바꾸지 않는다.** 이 909장은 학습에 없던 촬영분이다.
+- Qwen을 코랩이 아닌 곳에서 하려면 `backend/requirements.txt`와 `scripts/training/qwen/requirements.txt`를 설치하고 `gh_train.py qwen`을 한다. RF-DETR과는 다른 가상 환경을 쓴다.
+
+**지킬 것**
+
+- **한 번에 한 컴퓨터에서만 돌린다.** 둘이 함께 돌리면 저장본이 서로 섞인다.
+- 올리는 것은 모델과 학습 기록뿐이다. 사진과 라벨은 올리지 않는다. 저장소가 비공개가 아니면 시작하지 않는다.
+- 남이 주인인 해외 서버(vast.ai 등)에는 `gh`로 로그인하지 않는다. 그런 곳에서는 1절처럼 GitHub 없이 한다.
+
+## 5. 확인한 것과 못 한 것
 
 | 확인한 것 (2026-12-27, GPU 없는 리눅스) | 결과 |
 |---|---|

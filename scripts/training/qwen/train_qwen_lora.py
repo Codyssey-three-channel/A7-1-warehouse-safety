@@ -83,6 +83,15 @@ def lr_at(step: int, total: int, base: float) -> float:
     return base * (step + 1) / warm if step < warm else base * 0.5 * (1 + math.cos(math.pi * (step - warm) / max(1, total - warm)))
 
 
+def same_setup(before: dict[str, Any], now: dict[str, Any]) -> bool:
+    """이어서 해도 되는 설정인지 본다. 바탕 모델의 폴더 위치와 GPU가 정하는 소수 형식은 컴퓨터를 옮기면 달라지므로 보지 않는다."""
+
+    def key(setup: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in setup.items() if k != "dtype"} | {"model": setup["model"].replace("\\", "/").rstrip("/").split("/")[-1]}
+
+    return key(before) == key(now)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", required=True, help="Qwen/Qwen3.5-4B, Qwen/Qwen3.5-9B 또는 받은 폴더")
@@ -151,13 +160,14 @@ def main(argv: list[str] | None = None) -> int:
     names = [n for n, p in model.named_parameters() if p.requires_grad]
     if resume.exists():
         state = torch.load(resume, map_location="cpu", weights_only=True)
-        if state["setup"] != json.dumps(setup, sort_keys=True):
+        if not same_setup(json.loads(state["setup"]), setup):
             raise SystemExit(f"{resume}은 다른 설정이나 자료로 학습한 것이다. --out을 새 폴더로 바꾼다")
         with torch.no_grad():
             for name, p in zip(names, params):
                 p.copy_(state["lora"][name])
         optimizer.load_state_dict(state["optimizer"])
-        scaler.load_state_dict(state["scaler"])
+        if state["scaler"] and scaler.is_enabled():  # bf16으로 하던 것을 fp16 GPU로 옮기면 비어 있다
+            scaler.load_state_dict(state["scaler"])
         step, best, log["evals"], log["losses"] = state["step"], state["best"], state["evals"], state["losses"]
         print(f"{step}단계부터 이어서 한다", flush=True)
 
