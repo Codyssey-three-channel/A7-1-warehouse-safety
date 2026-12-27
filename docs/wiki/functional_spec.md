@@ -81,7 +81,7 @@
 
 **남은 것**
 
-- 실제 카메라 하루치에서 모델을 건너뛴 비율을 본다 ([이슈 92](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/92))
+- 실제 카메라 하루치에서 모델을 건너뛴 비율은 현장에 설치할 때 `GET /api/v1/inspections/detection-reuse`로 본다. 지금은 3D 영상으로만 쟀다 ([이슈 92](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/92))
 
 **구현한 곳:** [`edge_agent.py`](../../edge/edge_agent.py), [`events_approvals.py`](../../backend/app/api/events_approvals.py), [`camera_moved.py`](../../backend/app/services/camera_moved.py), [`virtual_nvr.py`](../../scripts/demo/virtual_nvr.py)
 
@@ -475,8 +475,7 @@
 
 **남은 것**
 
-- 자동 삭제가 되는지 얼마나 자주 확인할지 사업장이 정한다 ([법령 참고표](../legal_reference_table.md#3-보관-기간의-근거-b3))
-- 사진을 지운 기록의 법령 해석을 안전 담당자나 멘토가 확인한다 ([이슈 75](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/75))
+- 도입하는 회사의 안전 담당자가 운영을 시작하기 전에 보관 기간과 사진을 지운 기록의 법령 해석을 확인한다 ([법령 참고표](../legal_reference_table.md#3-보관-기간의-근거-b3)). 자동 삭제는 월 1회 확인하고, 사업장이 다르게 정할 수 있다
 
 **구현한 곳:** [`deps.py`](../../backend/app/api/deps.py), [`security.py`](../../backend/app/core/security.py), [`record_retention.py`](../../backend/app/services/record_retention.py), [`sites.py`](../../backend/app/services/sites.py)
 

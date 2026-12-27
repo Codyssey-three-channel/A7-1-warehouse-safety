@@ -61,20 +61,14 @@ v4부터 새 질문 100개와 닮은 문장을 뺐고, 자키를 대차의 다�
 PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py --join <train.jsonl과 val.jsonl이 있는 폴더> --out data/processed/llm_qwen_joined
 ```
 
-**주제별 질문은 평가에 쓴다** (2026-12-26, giyeop 작성자). 학습은 v6 한 번으로 끝내기로 해서([이슈 65](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/65)) 다음 학습 자료(v7)는 만들지 않는다. 전에는 학습용 질문의 틀을 셋이 하나씩 만들기로 적혀 있었다.
+**주제별 학습 질문은 더 만들지 않는다** (2026-12-26, giyeop 작성자). 학습은 v6 한 번으로 끝내기로 해서([이슈 65](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/65)) 다음 학습 자료(v7)는 만들지 않는다. 전에는 학습용 질문의 틀을 셋이 하나씩 만들기로 적혀 있었다. giyeop이 만든 구역과 물건 틀 4종류, 400개([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81))는 남겨 두고 지금은 쓰지 않는다.
 
-| 주제 | 맡은 사람 | 상태 |
-|---|---|---|
-| 알림과 점검 기록 | cheol ([이슈 82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82)) | **평가용 질문 30개를 직접 쓴다.** 아직 없음 |
-| 거절할 질문과 현장 용어 | cho ([이슈 83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83)) | 만들지 않는다. 거절 문항이 이미 넉넉하다 |
-| 구역과 물건 | giyeop ([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81)) | 학습용 틀 4종류, 400개를 만들어 두었다. 지금은 쓰지 않는다 |
+**대신 처음 쓰는 현장 사람의 질문 30개로 제품을 써 본다** (2026-12-27, giyeop 작성자. cheol이 모은다, [이슈 82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82)). 이 시스템을 만들지 않은 사람이 현장에서 어떻게 물을지를 보는 QA다. `v2`와 v6을 고르는 시험이 아니다.
 
-평가용 30개는 이렇게 다룬다.
-
-- 사람이 직접 쓴다. AI로 쓰지 않고, 있는 평가 문항을 보고 베끼지 않는다. 틀로 찍으면 말투가 비슷해 점수가 실제보다 높게 나온다.
-- 쓴 사람은 질문과 뜻만 적는다. 정답 형식으로 옮긴 뒤 다른 사람이 맞는지 본다.
-- **학습에 쓰지 않는다.** v6 학습 자료와 닮은 질문은 학습 자료를 고치지 않고 평가에서 뺀다. 그래야 v6 파일이 그대로다.
-- v6을 재기 전에 모은다. `v2`와 v6을 같은 30개로 재고, 다른 문항과 섞지 않고 따로 적는다.
+- "아침에 출근해서 밤사이 일이 궁금하다" 같은 상황 10가지에서 3개쯤씩 쓴다. 주제를 나누지 않고, 제품이 답할 수 없는 질문도 넣는다.
+- 되도록 팀 밖의 사람에게 상황만 읽어 주고 받아 적는다. AI로 쓰지 않고, 있는 평가 문항을 보고 베끼지 않는다.
+- 지금 쓰는 GPT와 Qwen `v2`, v6에 모두 물어보고, 사람이 답마다 셋 중 하나를 고른다: 알고 싶은 것이 나왔다, 모른다고 하거나 되물었다, **엉뚱한 것을 맞는 답처럼 보여 줬다**. 마지막 것부터 고친다.
+- **학습에 쓰지 않는다.** 고치는 데 쓴 질문은 다음부터 새 시험 문제로 세지 않는다. 모델을 고르는 점수에 넣지 않고 옆에 따로 적는다.
 
 **만들어 둔 구역과 물건 틀**은 `scripts/training/qwen/question_topics.py`에 있고 `--topics`로 고른다. 적지 않으면 v6과 글자까지 같은 파일이 나온다. 나중에 다시 학습하게 되면 쓴다.
 
