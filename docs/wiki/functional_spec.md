@@ -18,7 +18,7 @@
 | F-06 | 애매한 사진을 원본으로 다시 보기 | giyeop | 됨 | [이슈 7](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/7) |
 | F-07 | 알림의 상태와 종결 | giyeop | 됨 | [이슈 8](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/8) |
 | F-08 | 이탈, 사용 중, 수량 | giyeop | 확인 필요 | [이슈 9](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/9) |
-| F-09 | 안전 알림, 재알림, 상급자 알림 | giyeop | 확인 필요 | [이슈 10](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/10) |
+| F-09 | 안전 알림, 재알림, 상급자 알림 | giyeop | 됨 | [이슈 10](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/10) |
 | F-10 | 보고서 | cho | 됨 | [이슈 11](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/11) |
 | F-11 | 교육과 개선 기록 | giyeop | 됨 | [이슈 12](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/12) |
 | F-12 | 질문 조회와 용어 사전 | cho | 됨 | [이슈 13](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/13) |
@@ -26,7 +26,7 @@
 | F-14 | 로그인, 권한, 기록 보관 | giyeop | 확인 필요 | [이슈 15](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/15) |
 | F-15 | 전자결재 | giyeop | 됨 | [이슈 16](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/16) |
 | F-16 | 등록한 모습으로 물건 찾기 | giyeop | 확인 필요 | [이슈 89](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/89) |
-| F-17 | 영상 파일로 점검하기 | giyeop | 확인 필요 | [이슈 93](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/93) |
+| F-17 | 영상 파일로 점검하기 | giyeop | 됨 | [이슈 93](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/93) |
 
 ## F-01 구역과 섹터 관리
 
@@ -77,11 +77,11 @@
 
 - [x] 모의 카메라를 끊으면 '점검 불가'가 남고 다시 이어지면 중복 없이 들어온다
 - [x] 카메라를 옮기거나 돌린 사진은 알아채고, 사람이 지나가거나 어두워진 것은 움직임으로 보지 않는다
-- [ ] **핸드폰 카메라**의 사진이 정한 간격마다 들어온다. 실제 NVR은 현장에 도입할 때 본다
+- [x] **핸드폰 카메라**의 사진이 정한 간격마다 들어온다(2026-12-26, [이슈 34](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/34)). 실제 NVR은 현장에 도입할 때 본다
 
 **남은 것**
 
-- 핸드폰 연결은 [이슈 34](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/34)에서 한다
+- 실제 카메라 하루치에서 모델을 건너뛴 비율을 본다 ([이슈 92](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/92))
 
 **구현한 곳:** [`edge_agent.py`](../../edge/edge_agent.py), [`events_approvals.py`](../../backend/app/api/events_approvals.py), [`camera_moved.py`](../../backend/app/services/camera_moved.py), [`virtual_nvr.py`](../../scripts/demo/virtual_nvr.py)
 
@@ -290,7 +290,7 @@
 
 ## F-09 안전 알림, 재알림, 상급자 알림
 
-**담당:** giyeop 작성자 · **상태:** 확인 필요 (코드와 자동 시험은 있지만 실제 장비, 서비스, 사진으로 확인하지 못했다) · **통합 명세:** A1, A4, A6, A7, B4, B9
+**담당:** giyeop 작성자 · **상태:** 됨 (실제 디스코드로 시험 글을 받았다) · **통합 명세:** A1, A4, A6, A7, B4, B9
 
 주의, 확인 필요, 우선 확인의 세 단계로 알리고, 처리되지 않으면 다시 알린다.
 
@@ -300,18 +300,19 @@
 - '우선 확인'은 확인할 때까지 5분마다, 나머지는 30분마다 3번까지 다시 알린다
 - '우선 확인'을 3번 다시 알려도 그대로면 상급자에게 알리고, 그 뒤 30분마다 다시 알린다
 - 확인만 하고 1시간 동안 조치가 없으면 다시 연다
-- 중요 구역이 10분 가려지거나 90초 끊기면 '확인 필요'로 알린다
+- 중요 구역이 10분 가려지거나 90초 끊기면 '확인 필요'로 알린다. 가려짐과 끊김은 다른 알림이다
+- 렌즈가 일부만 가려져 화면이 거의 보이지 않아도 볼 수 없음으로 본다
 - 메신저와 메일은 글자만 보낸다
 - 구역 담당자는 맡은 구역의 알림만 처리한다. 담당자가 없는 구역은 모든 구역 담당자가 처리한다
 
 **끝난 기준**
 
 - [x] 정한 횟수를 채우기 전에는 알림이 없다
-- [ ] **메신저**로 받는다. 메일은 시험 서버로 확인했고, 회사 메일은 도입할 때 연결한다
+- [x] **메신저**로 받는다. 디스코드로 시험 글을 받았다(2026-12-26). 메일은 시험 서버로 확인했고, 회사 메일은 도입할 때 연결한다
 
 **남은 것**
 
-- 실제 발송은 [할 일] A7, 횟수는 [할 일] A1·A4 이슈에서 확인한다
+- 알림 횟수가 맞는지는 [이슈 39](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/39)에서 본다
 
 **구현한 곳:** [`alert_confirm.py`](../../backend/app/services/alert_confirm.py), [`reminders.py`](../../backend/app/services/reminders.py), [`unseen.py`](../../backend/app/services/unseen.py), [`adapters.py`](../../backend/app/services/adapters.py)
 
@@ -554,7 +555,7 @@
 
 ## F-17 영상 파일로 점검하기
 
-**담당:** giyeop 작성자 · **상태:** 확인 필요 (3D로 만든 영상으로만 확인했다) · **통합 명세:** A14, [5.13절](../team_spec_2026-12-22.md#513-영상-파일로-점검하기-a14)
+**담당:** giyeop 작성자 · **상태:** 됨 (3D 영상과 핸드폰 원본 영상으로 확인했다) · **통합 명세:** A14, [5.13절](../team_spec_2026-12-22.md#513-영상-파일로-점검하기-a14)
 
 영상을 올리면 일정한 간격으로 사진을 뽑아 카메라 사진과 똑같이 점검하고 알린다.
 
@@ -569,7 +570,7 @@
 
 - [x] 상자를 놓는 영상에서 놓은 뒤의 사진부터 막힘으로 나오고 알림이 한 건 난다
 - [x] 같은 영상을 같은 시각으로 다시 올려도 두 번 세지 않는다
-- [ ] 핸드폰으로 찍은 영상으로 확인한다
+- [x] 핸드폰으로 찍은 영상으로 확인한다. 인터넷에 공개된 iPhone 17 원본 영상(CC0)을 화면에서 올려 확인했다(2026-12-26)
 
 **구현한 곳:** [`video_check.py`](../../backend/app/services/video_check.py), [`events_approvals.py`](../../backend/app/api/events_approvals.py), [`VideoCheck.tsx`](../../frontend/src/components/VideoCheck.tsx)
 

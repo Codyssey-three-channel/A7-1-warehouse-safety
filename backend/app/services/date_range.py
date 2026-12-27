@@ -39,7 +39,12 @@ _RULES: tuple[tuple[str, str], ...] = (
     ("two_weeks_ago", r"지지난\s*주"), ("this_week", r"이번\s*주|금주"), ("last_week", rf"{_LAST}\s*주"),
     ("this_month", r"이번\s*달|이달|금월"), ("last_month", rf"{_LAST}\s*달"),
     ("this_year", _THIS_YEAR), ("last_year", _LAST_YEAR),
+    ("overnight", r"(?<![가-힣])(?:밤새|간밤|지난\s*밤|어젯밤)"),
+    # 숫자 없는 "최근"과 "요 며칠"은 7일. "가장 최근", "최근순", "최근 것부터"는 기간이 아니라 순서다
+    ("lately", r"(?<![가-힣])(?<!가장\s)(?<!제일\s)(?:최근(?!\s*(?:순|것|거|꺼))(?:\s*며칠)?|요\s*며칠|요즘|요새)"),
 )
+# "최근 알림 20건"의 "최근"은 최신순으로 20건이라는 뜻이다. "3개 부족"처럼 개수를 따지는 말은 아니다
+_NEWEST = re.compile(r"(?:\d+|(?<![가-힣])(?:한|두|세|네|다섯|열))\s*(?:건|개)(?!월|\s*(?:이상|이하|부족|모자|초과|넘))|(?<![가-힣])하나만")
 _DATE = re.compile("|".join(f"(?P<r{i}>{re.sub(r'[?]P<[a-z]>', '?:', p)})" for i, (_, p) in enumerate(_RULES)))
 # 날짜 바로 뒤에 붙은 시각. 새벽 0~6시, 오전 0~12시, 아침 6~12시, 오후 12~24시, 저녁 18~24시로 본다
 _PARTS = {"새벽": (0, 6), "오전": (0, 12), "아침": (6, 12), "오후": (12, 24), "저녁": (18, 24)}
@@ -162,6 +167,11 @@ def _read(kind: str, g: dict[str, str | None], now: dt.datetime) -> Span:
             back = (today.weekday() - k) % 7
             day = today - (back or 7 * last) * one
         return days(day, day + one)
+    if kind == "overnight":  # 어제 저녁 6시부터 오늘 아침 6시까지
+        midnight = days(today, today)[0]
+        return midnight - dt.timedelta(hours=6), midnight + dt.timedelta(hours=6)
+    if kind == "lately":
+        return days(today - 6 * one, today + one)
     if kind == "weekend":
         saturday = monday + (5 - 7 * last) * one
         return days(saturday, saturday + 2 * one)
@@ -205,6 +215,8 @@ def read_period(question: str, now: dt.datetime | None = None) -> Period:
     for m in _DATE.finditer(text):
         i = next(i for i in range(len(_RULES)) if m.group(f"r{i}") is not None)
         kind, pattern = _RULES[i]
+        if kind == "lately" and _NEWEST.search(text):
+            continue
         used.append(m.span())
         try:
             span = _read(kind, re.search(pattern, m.group(0)).groupdict(), now)
@@ -217,6 +229,14 @@ def read_period(question: str, now: dt.datetime | None = None) -> Period:
             span, end, part = at, clock.end(), clock["p"]
             used[-1] = (m.start(), end)
         found.append((m.start(), end, span, kind, part))
+    # "최근에 지난주", "어제 밤새"처럼 다른 날짜가 함께 있으면 그 날짜를 따른다
+    if any(f[3] not in ("lately", "overnight") for f in found):
+        for f in [f for f in found if f[3] in ("lately", "overnight")]:
+            found.remove(f)
+            if f[3] == "overnight":  # "최근"은 덧붙인 말이지만 "밤새"는 빠지면 뜻이 달라져 알린다
+                used.remove(f[:2])
+                out.not_applied.append(text[f[0]:f[1]])
+                text = text[: f[0]] + "\0" * (f[1] - f[0]) + text[f[1] :]
     if found:
         _combine(text, found, used, out)
     blank = text

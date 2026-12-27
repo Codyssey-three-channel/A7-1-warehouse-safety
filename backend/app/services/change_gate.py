@@ -24,6 +24,9 @@ from PIL import Image
 _WIDTH = 320  # 비교 해상도(가로). 최소 탐지 면적 400px²(20x20 @1280)이 5px로 남는다.
 _MAX_SHIFT_PX = 2  # 보정할 카메라 흔들림 한계(비교 해상도 기준). 넘으면 카메라 이동으로 본다.
 _BLOB_GAP = 3  # 이 거리 안의 달라진 화소는 한 물건으로 묶는다
+_TILES = (6, 8)  # 일부만 가려졌는지 볼 때 화면을 나누는 칸 (세로, 가로)
+_FLAT = 1.5  # 칸의 세부 무늬가 이보다 작으면 아무것도 보이지 않는 칸이다
+_MAX_FLAT_SHARE = 0.75  # 그런 칸이 이만큼이면 볼 수 없는 사진이다. 근거: docs/change_gate_and_zone_accuracy.md
 _WINDOW = 5  # 이 크기 안의 평균 차이를 본다: 센서 잡음은 줄고 작은 물체는 남는다.
 
 # 채널별 '변화 1.0'에 해당하는 차이. 근거: docs/change_gate_and_zone_accuracy.md
@@ -94,6 +97,14 @@ class _Frame:
     green: np.ndarray
 
 
+def _flat_share(detail: np.ndarray) -> float:
+    """무늬가 거의 없는 칸의 비율. 일부만 가려진 화면은 빛이 샌 자리의 무늬 때문에 평균만으로는 걸러지지 않는다."""
+    (rows, cols), (h, w) = _TILES, detail.shape
+    th, tw = h // rows, w // cols
+    tiles = detail[: th * rows, : tw * cols].reshape(rows, th, cols, tw).mean(axis=(1, 3))
+    return float((tiles < _FLAT).mean())
+
+
 @lru_cache(maxsize=32)  # 기준 프레임은 여러 번 쓰인다. 한 장 약 1MB.
 def _load(data: bytes, ignore: tuple[tuple[float, float, float, float], ...] = ()) -> _Frame:
     img = Image.open(io.BytesIO(data))
@@ -108,8 +119,8 @@ def _load(data: bytes, ignore: tuple[tuple[float, float, float, float], ...] = (
     # 어둡거나 하얗게 날아간 화면에서는 물체가 와도 차이가 작다 -> 재사용 금지
     # 가까운 물건에 가려진 화면은 명암이 은은하게 남아도 세부 무늬가 없다. 시각이 찍히는 위아래 끝은 빼고 본다
     # (실제 사진 231장은 1.27 이상, 가려진 화면은 0.6)
-    detail = np.abs(gray - _blur(gray, 6))[int(h * 0.08) : int(h * 0.92)].mean()
-    usable = bool(25 <= gray.mean() <= 235 and gray.std() >= 5 and detail >= 1.0)
+    detail = np.abs(gray - _blur(gray, 6))[int(h * 0.08) : int(h * 0.92)]
+    usable = bool(25 <= gray.mean() <= 235 and gray.std() >= 5 and detail.mean() >= 1.0 and _flat_share(detail) < _MAX_FLAT_SHARE)
     total += 30.0
     light = np.log(total)
     return _Frame(size, usable, light, light - _blur(light, 6), (rgb[..., 0] + 10) / total, (rgb[..., 1] + 10) / total)
