@@ -77,7 +77,7 @@ class StepTests(unittest.TestCase):
         data, runs = self.base / "data", self.base / "runs"
         data.mkdir()
         (data / "train.jsonl").write_text("{}\n" * 17, encoding="utf-8")
-        for p in (mock.patch.object(cq, "DATA", data), mock.patch.object(cq, "RUNS", runs), mock.patch.object(cq, "check_data"), mock.patch.object(cq, "drop_fast")):
+        for p in (mock.patch.object(cq, "DATA", data), mock.patch.object(cq, "RUNS", runs), mock.patch.object(cq, "check_data"), mock.patch.object(cq, "drop_fast"), mock.patch.object(cq, "add_fast")):
             p.start()
             self.addCleanup(p.stop)
         self.runs = runs
@@ -114,6 +114,11 @@ class StepTests(unittest.TestCase):
             self.assertEqual(cq.trial(self.drive), 0)
         self.assertEqual((self.picked()["bits"], self.picked()["fast"]), (4, False))
         cq.drop_fast.assert_called_once()
+
+    def test_fast_package_comes_back_on_the_next_try(self) -> None:
+        with self.fake({16: [1.0] * 5 + [0.5] * 5}):
+            cq.trial(self.drive)
+        cq.add_fast.assert_called_once()
 
     def test_neither_works(self) -> None:
         with self.fake({16: None, 4: [0.5] * 5 + [1.0] * 5}):

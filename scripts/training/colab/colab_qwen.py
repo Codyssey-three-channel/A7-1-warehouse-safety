@@ -129,8 +129,17 @@ def run_qwen(*args: Any) -> int:
 
 
 def drop_fast() -> None:
-    """빠른 계산 패키지를 뺀다. 없으면 transformers가 느린 기본 계산으로 돈다. 윈도우 PC에서도 그렇게 학습했다."""
-    subprocess.run(["uv", "pip", "uninstall", "--python", sys.executable, "flash-linear-attention"], check=True)
+    """빠른 계산 패키지를 뺀다. 없으면 transformers가 느린 기본 계산으로 돈다. 윈도우 PC에서도 그렇게 학습했다.
+
+    계산은 fla-core에 들어 있어, flash-linear-attention만 빼면 그대로 빠른 계산으로 돈다.
+    """
+    subprocess.run(["uv", "pip", "uninstall", "--python", sys.executable, "flash-linear-attention", "fla-core"], check=True)
+
+
+def add_fast() -> None:
+    """빠른 계산 패키지를 넣는다. 이미 있으면 바로 끝난다. 전에 다 안 되어 drop_fast로 뺀 컴퓨터에서 다시 할 때 필요하다."""
+    wanted = [x.split(";")[0].strip() for x in (ROOT / "scripts/training/qwen/requirements.txt").read_text(encoding="utf-8").splitlines() if x.startswith("flash-linear-attention")]
+    subprocess.run(["uv", "pip", "install", "-q", "--python", sys.executable, *wanted], check=True)
 
 
 def trial(drive: Path) -> int:
@@ -140,6 +149,7 @@ def trial(drive: Path) -> int:
     if chosen.exists():
         print(f"이미 골랐다: {chosen.read_text(encoding='utf-8')}\n바로 train을 한다")
         return 0
+    add_fast()
     for fast, bits in ((True, 16), (True, 4), (False, 16), (False, 4)):
         name = f"{bits}비트, {'빠른' if fast else '기본'} 계산"
         if (fast, bits) == (False, 16):

@@ -111,6 +111,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-checkpointing", action="store_true", help="메모리가 넉넉하면 빨라진다")
     a = ap.parse_args(argv)
 
+    # transformers가 GPU를 보면 계산 부품을 허깅페이스에서 따로 받으려 한다. 아래처럼 인터넷을 끄면 거기서 멈춘다.
+    # 끄더라도 설치해 둔 flash-linear-attention은 그대로 쓴다
+    os.environ.setdefault("USE_HUB_KERNELS", "NO")
     if Path(a.model).is_dir():
         # 바탕 모델을 이미 받았으면 인터넷이 필요 없다. bitsandbytes가 일부 CPU(AVX512-BF16)에서
         # 불러오는 순간 계산 부품을 따로 받으려 하는데, 막힌 망에서는 거기서 멈춘다. 그것도 막는다
