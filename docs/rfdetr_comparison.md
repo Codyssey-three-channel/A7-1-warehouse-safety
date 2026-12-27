@@ -1,6 +1,6 @@
 # YOLO26s와 RF-DETR 비교
 
-- **지금 상태:** **RF-DETR 학습이 10번째 에폭의 중간에서 멈췄고 학습 PC를 더 쓸 수 없다**(2026-12-27). 저장본으로 [어떻게 이어 가는지](colab_training_guide.md#2-rf-detr은-어떻게-하나)를 적었다. 909장 채점은 아직이다([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)).
+- **지금 상태:** **RF-DETR 학습이 10번째 에폭의 중간에서 멈췄고 학습 PC를 더 쓸 수 없다**(2026-12-27). 저장본으로 [어떻게 이어 가는지](colab_training_guide.md#2-rf-detr은-어떻게-하나)를 적었다. 학습에 없던 909장으로 채점했다: 사람은 두 모델 모두 거의 다 찾고, 손수레는 RF-DETR이 덜 놓친다. 새 물건을 더 가르친 RF-DETR은 초록색 상자를 거의 찾지 못하게 됐다. 표는 이슈에 있다([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)).
 - 쓸 모델은 아직 정하지 않았다. 그때까지 YOLO26s를 임시로 쓰고, 이 비교를 보고 정한다([학습 결과](training_results_2026-12-23.md)).
 
 ## 1. 구조가 다른데 비교해도 되나
