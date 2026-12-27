@@ -1,0 +1,144 @@
+"""GitHub에 저장본 올리고 되찾기. 폴더를 릴리스처럼 쓰는 가짜 gh로 시험한다."""
+from __future__ import annotations
+
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE / "qwen")]
+import gh_keeper as k  # noqa: E402
+
+FAKE = """#!{python}
+import hashlib, json, os, shutil, sys
+from pathlib import Path
+root, a = Path(os.environ["FAKE_GH"]), sys.argv[1:]
+def fail(text):
+    sys.stderr.write(text); sys.exit(1)
+if (root / "offline").exists(): fail("connection refused")
+if a[:2] == ["release", "create"]:
+    (root / a[2]).mkdir()
+elif a[:2] == ["release", "upload"]:
+    n = root / "next"; i = int(n.read_text()) if n.exists() else 1; n.write_text(str(i + 1))
+    f = Path(a[3])
+    if (root / "cut").exists() and f.name.endswith("_saved.json"): fail("cut")
+    shutil.copyfile(f, root / a[2] / f"{{i}}@{{f.name}}")
+elif a[:3] == ["api", "-X", "DELETE"]:
+    next(root.glob(f"*/{{a[3].split('/')[-1]}}@*")).unlink()
+elif "/releases/tags/" in a[1]:
+    d = root / a[1].split("/")[-1]
+    if not d.is_dir(): fail("gh: Not Found (HTTP 404)")
+    print(json.dumps({{"assets": [{{"id": int(p.name.split("@")[0]), "name": p.name.split("@")[1], "size": p.stat().st_size, "digest": "sha256:" + hashlib.sha256(p.read_bytes()).hexdigest()}} for p in d.iterdir()]}}))
+elif "/releases/assets/" in a[1]:
+    sys.stdout.buffer.write(next(root.glob(f"*/{{a[1].split('/')[-1]}}@*")).read_bytes())
+else:
+    print(json.dumps({{"private": not (root / "public").exists(), "permissions": {{"push": True}}}}))
+"""
+
+
+def install_fake(folder: Path) -> dict[str, str]:
+    (folder / "bin").mkdir(parents=True)
+    (folder / "gh").mkdir()
+    program = folder / "bin/gh"
+    program.write_text(FAKE.format(python=sys.executable), encoding="utf-8")
+    program.chmod(0o755)
+    return {"PATH": f"{folder / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_GH": str(folder / "gh")}
+
+
+@unittest.skipIf(os.name == "nt", "가짜 gh는 리눅스와 맥에서만 돈다")
+class KeeperTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        for patch in (mock.patch.dict(os.environ, install_fake(self.tmp)), mock.patch.object(k.time, "sleep"), contextlib.redirect_stdout(io.StringIO())):
+            patch.__enter__()
+            self.addCleanup(patch.__exit__, None, None, None)
+        self.remote = self.tmp / "gh"
+
+    def keeper(self, name: str) -> k.GhKeeper:
+        return k.GhKeeper("t", "제목", "설명", self.tmp / name, "run/last", ["run/last", "run/best/*"])
+
+    def write(self, name: str, text: str) -> None:
+        for file in ("run/last", "run/best/model"):
+            path = self.tmp / name / file
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            os.utime(path, (1, 1))
+
+    def names(self) -> list[str]:
+        return sorted(p.name.split("@")[1] for p in (self.remote / "t").iterdir())
+
+    def test_another_computer_continues_from_the_newest(self) -> None:
+        first = self.keeper("a")
+        for text in ("1", "2", "3"):
+            self.write("a", text)
+            first.save()
+        self.assertIsNone(first.save())  # 바뀐 것이 없으면 올리지 않는다
+        self.assertEqual({n[:5] for n in self.names()}, {"00002", "00003"})
+        self.assertIn("3번", self.keeper("b").restore())
+        self.assertEqual((self.tmp / "b/run/best/model").read_text(), "3")
+
+    def test_upload_cut_in_the_middle_is_not_used(self) -> None:
+        self.write("a", "1")
+        first = self.keeper("a")
+        first.save()
+        self.write("a", "2")
+        (self.remote / "cut").touch()
+        self.assertFalse(first.try_save())
+        (self.remote / "cut").unlink()
+        self.assertIn("1번", self.keeper("b").restore())
+        self.assertTrue(first.try_save())
+        self.assertIn("3번", self.keeper("c").restore())
+        self.assertEqual({n[:5] for n in self.names()}, {"00001", "00003"})  # 반쯤 올라간 2번은 지운다
+
+    def test_broken_set_falls_back_and_all_broken_stops(self) -> None:
+        first = self.keeper("a")
+        for text in ("1", "2"):
+            self.write("a", text)
+            first.save()
+        for number, expect in (("00002", "1번"), ("00001", None)):
+            next((self.remote / "t").glob(f"*@{number}_run__last")).write_text("x")
+            if expect:
+                self.assertIn(expect, self.keeper("b").restore())
+            else:
+                with self.assertRaises(SystemExit):
+                    self.keeper("c").restore()
+
+    def test_nothing_saved_and_public_repository(self) -> None:
+        self.assertIsNone(self.keeper("a").restore())
+        k.check_gh()
+        (self.remote / "public").touch()
+        with self.assertRaises(SystemExit):
+            k.check_gh()
+
+    def test_offline_does_not_look_like_a_fresh_start(self) -> None:
+        (self.remote / "offline").touch()
+        with self.assertRaises(RuntimeError):
+            self.keeper("a").restore()
+
+    def test_last_state_is_uploaded_when_training_ends(self) -> None:
+        self.write("a", "1")
+        self.assertEqual(self.keeper("a").run([sys.executable, "-c", "raise SystemExit(7)"], self.tmp), 7)
+        self.assertIn("00001_saved.json", self.names())
+
+
+class SameSetupTests(unittest.TestCase):
+    def test_folder_and_dtype_may_change_but_data_may_not(self) -> None:
+        from train_qwen_lora import same_setup
+
+        old = {"model": "C:\\A7\\models\\Qwen3.5-4B", "dtype": "torch.bfloat16", "bits": 8, "data_sha256": {"train": "a"}}
+        self.assertTrue(same_setup(old, old | {"model": "/content/a7/models/Qwen3.5-4B", "dtype": "torch.float16"}))
+        self.assertFalse(same_setup(old, old | {"data_sha256": {"train": "b"}}))
+        self.assertFalse(same_setup(old, old | {"bits": 16}))
+        self.assertFalse(same_setup(old, old | {"start_sha256": "a"}))  # 다른 모델에서 시작한 저장본과 섞이지 않는다
+        self.assertFalse(same_setup(old, old | {"model": "/content/Qwen3.5-9B"}))
+
+
+if __name__ == "__main__":
+    unittest.main()

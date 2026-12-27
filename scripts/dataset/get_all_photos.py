@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""학습 사진을 외장 SSD에 모두 받아 자료 하나로 합친다. 팀이 모은 사진(말통, 소화기, 나무상자, 손수레)과 AI-Hub 창고 사진이다.
+
+  python scripts/dataset/get_all_photos.py --disk /Volumes/A7 --selection <학습 재현 자료.zip>
+
+멈추면 같은 명령을 다시 실행한다. 다 받은 것은 건너뛴다. 끝나면 <디스크>/all_photos/dataset.yaml 하나로 학습한다.
+다른 컴퓨터에 꽂았을 때도 같은 명령을 한 번 실행한다. 사진을 확인하고 바뀐 경로를 고친다.
+
+--skip-aihub   팀 사진만 먼저 받는다
+--old          전에 쓰던 filtered_dataset이 있으면 AI-Hub에서 다시 받지 않고 옮긴다
+--refresh      팀 사진을 새로 받는다 (저장소에 사진이 늘었을 때)
+
+AI-Hub 사진은 국내의 컴퓨터에서만 쓴다. 이 디스크를 코랩, Kaggle, 구글 드라이브에 올리거나 다른 사람에게 넘기지 않는다.
+"""
+# 참고한 원본 (표: docs/code_origins.md)
+# - 새로 만들었다. 창고 사진은 aihub_disk.py, 합치기는 add_open_photos.py가 한다.
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+import zipfile
+from pathlib import Path, PurePosixPath
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import add_open_photos  # noqa: E402
+import aihub_disk  # noqa: E402
+
+REPO = "Codyssey-three-channel/A7-1-models"
+SORDI = "synthetic-sordi-extinguisher-cart-2026-12-25"
+MODELS_ZIP, SORDI_ZIP = "A7-1-models-main.zip", f"{SORDI}.zip"
+WANTED = re.compile(r"photos-.+|synthetic-.+-(train|eval)-.+")  # 시험분(pilot)은 train과 겹쳐서 뺀다
+MADE_LISTS = ("dataset.yaml", "open_val.yaml", "train.txt", "val.txt", "open_val.txt")
+
+
+def gh_download(name: str, target: Path) -> bool:
+    """GitHub CLI에 로그인돼 있으면 비공개 저장소에서 바로 받는다."""
+    if not shutil.which("gh"):
+        return False
+    path, header = f"repos/{REPO}/zipball/main", []
+    if name == SORDI_ZIP:
+        found = subprocess.run(["gh", "api", f"repos/{REPO}/releases/tags/{SORDI}"], capture_output=True, encoding="utf-8")
+        if found.returncode:
+            return False
+        path = next((f"repos/{REPO}/releases/assets/{a['id']}" for a in json.loads(found.stdout)["assets"] if a["name"] == name), "")
+        if not path:
+            return False
+        header = ["-H", "Accept: application/octet-stream"]
+    print(f"GitHub에서 {name}을 받는다. 몇 분 걸린다", flush=True)
+    part = target.with_name(target.name + ".part")
+    with part.open("wb") as f:
+        code = subprocess.run(["gh", "api", path, *header], stdout=f).returncode
+    if code or not zipfile.is_zipfile(part):
+        part.unlink()
+        return False
+    part.replace(target)
+    return True
+
+
+def find_download(name: str, downloads: Path) -> Path | None:
+    """받아 둔 zip. 사파리는 받으면서 압축을 풀기 때문에 풀린 폴더도 본다."""
+    for folder in (downloads, Path.home() / "Downloads"):
+        if zipfile.is_zipfile(folder / name):
+            return folder / name
+        if (folder / Path(name).stem).is_dir():
+            return folder / Path(name).stem
+    return None
+
+
+def fetch(name: str, downloads: Path) -> Path:
+    found = find_download(name, downloads)
+    if found:
+        return found
+    downloads.mkdir(parents=True, exist_ok=True)
+    if gh_download(name, downloads / name):
+        return downloads / name
+    page = f"https://github.com/{REPO}/releases/tag/{SORDI}" if name == SORDI_ZIP else f"https://github.com/{REPO} 에서 Code → Download ZIP"
+    raise SystemExit(f"{name}이 없다. 브라우저로 받아 {downloads}에 넣은 뒤 같은 명령을 다시 실행한다\n  {page}")
+
+
+def photo_folders(source: Path) -> dict[str, list[tuple[PurePosixPath, object]]]:
+    """zip이나 풀린 폴더에서 사진 폴더별로 (폴더 안의 경로, 읽을 것)을 모은다."""
+    out: dict[str, list[tuple[PurePosixPath, object]]] = {}
+    if source.is_dir():
+        items = [(PurePosixPath(source.name, *p.relative_to(source).parts), p) for p in source.rglob("*") if p.is_file()]
+    else:
+        with zipfile.ZipFile(source) as z:
+            items = [(PurePosixPath(i.filename), i) for i in z.infolist() if not i.is_dir()]
+    for path, item in items:
+        parts = path.parts
+        at = 0 if parts[0] == SORDI else 1  # 저장소 zip은 맨 바깥에 폴더가 하나 더 있다
+        if len(parts) < at + 2 or path.name.startswith("._"):
+            continue
+        name = parts[at]
+        if name != SORDI and not WANTED.fullmatch(name) or at and name == SORDI:
+            continue
+        if path.is_absolute() or any(x == ".." or "\\" in x or ":" in x for x in parts):
+            raise SystemExit(f"이상한 경로가 들어 있다: {path}")
+        out.setdefault(name, []).append((PurePosixPath(*parts[at + 1:]), item))
+    return out
+
+
+def verify(folder: Path) -> dict[str, int]:
+    """사진이 기록(photos.jsonl)과 같은지 본다. {나눔: 장수}"""
+    counts: dict[str, int] = {}
+    for line in (folder / "photos.jsonl").read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        image = folder / row["split"] / "images" / row["file"]
+        if not image.is_file() or not (folder / row["split"] / "labels" / f"{image.stem}.txt").is_file():
+            raise ValueError(f"사진이나 라벨이 없다: {folder.name}/{row['file']}")
+        if hashlib.sha256(image.read_bytes()).hexdigest() != row["sha256"]:
+            raise ValueError(f"사진이 기록과 다르다: {folder.name}/{row['file']}")
+        counts[row["split"]] = counts.get(row["split"], 0) + 1
+    return counts
+
+
+def unpack(source: Path, team: Path) -> list[str]:
+    """사진 폴더만 푼다. 다른 이름으로 풀고 확인이 끝나면 이름을 바꾸므로 멈춰도 반쯤 풀린 폴더가 남지 않는다."""
+    folders = photo_folders(source)
+    archive = zipfile.ZipFile(source) if source.is_file() else None
+    for name, entries in sorted(folders.items()):
+        part, done = team / f"{name}.part", team / name
+        shutil.rmtree(part, ignore_errors=True)
+        for inside, item in entries:
+            target = part.joinpath(*inside.parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with (archive.open(item) if archive else item.open("rb")) as src, target.open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+        verify(part)
+        if done.exists():
+            shutil.rmtree(done)
+        part.rename(done)
+    if archive:
+        archive.close()
+    return sorted(folders)
+
+
+def team_photos(disk: Path, refresh: bool = False) -> list[Path]:
+    team, downloads, record = disk / "team_photos", disk / "downloads", disk / "team_photos" / "folders.json"
+    if refresh:
+        (downloads / MODELS_ZIP).unlink(missing_ok=True)
+        record.unlink(missing_ok=True)
+    if record.exists():
+        try:
+            names = json.loads(record.read_text(encoding="utf-8"))
+            for name in names:
+                verify(team / name)
+            return [team / name for name in names]
+        except (OSError, ValueError) as e:
+            print(f"팀 사진을 다시 푼다: {e}", flush=True)
+            record.unlink()
+    sources = [fetch(name, downloads) for name in (MODELS_ZIP, SORDI_ZIP)]
+    team.mkdir(parents=True, exist_ok=True)
+    names = [name for source in sources for name in unpack(source, team)]
+    if SORDI not in names or not any(n.startswith("photos-") for n in names):
+        raise SystemExit(f"사진 폴더가 모자란다: {names}. 받은 zip이 맞는지 본다")
+    record.write_text(json.dumps(names), encoding="utf-8")
+    return [team / name for name in names]
+
+
+def selection_folder(given: Path | None, disk: Path) -> Path:
+    """학습 재현 자료의 dataset 폴더. zip이면 디스크에 풀어 두어 다음에는 적지 않아도 된다."""
+    kept = disk / "selection"
+    if (kept / "integrity.json").exists():
+        return kept
+    if given is None:
+        raise SystemExit("--selection에 학습 재현 자료(zip이나 그 안의 dataset 폴더)를 적는다. 지난 학습과 같은 사진을 고르는 데 쓴다")
+    if given.is_dir():
+        for folder in (given, given / "dataset"):
+            if (folder / "integrity.json").exists():
+                return folder.resolve()
+        raise SystemExit(f"{given}에 integrity.json이 없다. 재현 자료의 dataset 폴더를 적는다")
+    if not zipfile.is_zipfile(given):
+        raise SystemExit(f"zip 파일이 아니거나 없다: {given}")
+    part = disk / "selection.part"
+    shutil.rmtree(part, ignore_errors=True)
+    with zipfile.ZipFile(given) as z:
+        root = next((n[: -len("integrity.json")] for n in z.namelist() if n.endswith("dataset/integrity.json")), None)
+        if root is None:
+            raise SystemExit(f"{given.name} 안에 dataset/integrity.json이 없다. 학습 재현 자료가 맞는지 본다")
+        for info in z.infolist():
+            if info.is_dir() or not info.filename.startswith(root):
+                continue
+            inside = PurePosixPath(info.filename[len(root):])
+            if inside.is_absolute() or any(x == ".." or "\\" in x or ":" in x for x in inside.parts):
+                raise SystemExit(f"이상한 경로가 들어 있다: {info.filename}")
+            target = part.joinpath(*inside.parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(info) as src, target.open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+    part.rename(kept)
+    return kept
+
+
+def merge(disk: Path, warehouse: Path, folders: list[Path], repeat: int) -> Path:
+    """사진을 복사하지 않고 목록만 합친다. 학습과 검증의 창고 사진은 지난 학습과 같다. 합성이 30%를 넘으면 멈춘다."""
+    base, out = disk / "warehouse_lists", disk / "all_photos"
+    base.mkdir(exist_ok=True)
+    for split in ("train", "val"):
+        images = [aihub_disk.files(warehouse, r)[0] for r in aihub_disk.rows(warehouse) if r["split"] == split]
+        (base / f"{split}.txt").write_text("".join(f"{p.as_posix()}\n" for p in sorted(images)), encoding="utf-8")
+    shutil.copyfile(warehouse / "dataset.yaml", base / "dataset.yaml")
+    if out.exists():
+        for name in MADE_LISTS:
+            (out / name).unlink(missing_ok=True)
+        for junk in out.glob("._*"):
+            junk.unlink()
+        if any(out.iterdir()):
+            raise SystemExit(f"{out}에 다른 파일이 있다. 다른 곳으로 옮긴 뒤 다시 한다")
+        out.rmdir()
+    public = [f for f in folders if f.name.startswith("photos-")]
+    made = [f for f in folders if f.name.startswith("synthetic-") and "-eval-" not in f.name]
+    add_open_photos.main(["--base", str(base), "--photos", *map(str, public), "--synthetic", *map(str, made), "--repeat", str(repeat), "--output", str(out)])
+    return out / "dataset.yaml"
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--disk", type=Path, required=True, help="외장 SSD의 폴더")
+    ap.add_argument("--selection", type=Path, help="학습 재현 자료 zip, 또는 그 안의 dataset 폴더")
+    ap.add_argument("--old", type=Path, help="전에 쓰던 filtered_dataset 폴더")
+    ap.add_argument("--skip-aihub", action="store_true")
+    ap.add_argument("--refresh", action="store_true")
+    ap.add_argument("--repeat", type=int, default=10, help="공개 사진을 몇 번씩 보여 줄지")
+    ap.add_argument("--quick", action="store_true", help="창고 사진의 내용은 다시 확인하지 않는다")
+    a = ap.parse_args(argv)
+    try:  # 몇 시간 받은 뒤에 멈추지 않게 먼저 본다
+        import PIL  # noqa: F401
+        import yaml  # noqa: F401
+    except ImportError as e:
+        raise SystemExit(f"{e.name}이 없다. 먼저 실행한다: python -m pip install pillow pyyaml")
+    if not a.disk.is_dir():
+        raise SystemExit(f"디스크를 찾지 못했다: {a.disk}")
+    disk = a.disk.resolve()
+    warehouse = disk / "filtered_dataset"
+    ready = (warehouse / "manifest_records.jsonl").exists()
+    selection = None if ready or a.old or a.skip_aihub else selection_folder(a.selection, disk)
+
+    print("1/3 팀이 모은 사진", flush=True)
+    folders = team_photos(disk, a.refresh)
+    for folder in folders:
+        print(f"  {folder.name}: {verify(folder)}")
+    if a.skip_aihub:
+        print(f"팀 사진만 받았다: {disk / 'team_photos'}")
+        return 0
+    print("2/3 AI-Hub 창고 사진", flush=True)
+    if not ready:
+        if a.old:
+            aihub_disk.copy(a.old.resolve(strict=True), warehouse)
+        else:
+            aihub_disk.get(disk, selection, warehouse)
+    aihub_disk.check(warehouse, a.quick)
+    print("3/3 합치기", flush=True)
+    print(f"끝났다. 학습에 쓸 파일: {merge(disk, warehouse, folders, a.repeat)}")
+    return 0
+
+
+if __name__ == "__main__":
+    if sys.version_info < (3, 11):
+        sys.exit("파이썬 3.11 이상이 필요하다")
+    sys.exit(main())
