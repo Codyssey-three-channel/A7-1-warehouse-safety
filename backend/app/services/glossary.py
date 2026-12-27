@@ -91,6 +91,25 @@ def use_object_names(plan: dict) -> None:
         plan["unknown_terms"] = [t for t in reported if t not in known]
 
 
+_NAMES = "|".join(r"\s*".join(map(re.escape, n.split())) for n in sorted((n for names in OBJECT_NAMES.values() for n in names), key=len, reverse=True))
+_JOINED = re.compile(rf"(?:{_NAMES})(?:\s*(?:이랑|랑|와|과|하고|이나|나|및|또는|,)\s*(?:{_NAMES}))+(?!\s*(?:말고|빼고|제외))")
+
+
+def add_joined_objects(plan: dict, question: str) -> None:
+    """"소화기랑 말통"처럼 이어서 말한 물건을 LLM이 하나만 조건으로 적으면 나머지도 더한다. 물건 조건이 없으면 두지 않는다."""
+    filters = plan.get("filters")
+    given = filters.get("object_class") if isinstance(filters, dict) else None
+    if not given:
+        return
+    classes = list(given) if isinstance(given, list) else [given]
+    for joined in _JOINED.findall(question):
+        said = list(dict.fromkeys(_CLASS_OF[norm(n)] for n in re.findall(_NAMES, joined)))
+        if any(c in classes for c in said):
+            classes += [c for c in said if c not in classes]
+    if len(classes) > 1:
+        filters["object_class"] = classes
+
+
 def split_other_objects(plan: dict, question: str, explained: Iterable[str] = ()) -> None:
     """팔레트를 나무상자로, 드럼통을 말통으로, 자키를 대차로 바꿔 조회하지 않는다. 모르는 말로 돌려 사용자에게 묻는다."""
     filters = plan.get("filters")
