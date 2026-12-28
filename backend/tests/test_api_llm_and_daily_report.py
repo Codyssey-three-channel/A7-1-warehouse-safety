@@ -15,7 +15,7 @@ from app.core.security import utcnow
 from app.models import Event, Zone
 from app.services import adapters
 from app.services.adapters import LocalLLMAdapter
-from app.services.llm_query import Aliases
+from app.services.llm_query import Aliases, fix_never_stored
 from tests.conftest import get_demo_user_headers
 from tests.test_alert_confirm import db  # noqa: F401
 
@@ -183,3 +183,53 @@ def test_local_llm_also_gets_aliases_so_the_zone_filter_matches(api, db, monkeyp
     assert sent[0].endswith("User: 구역1 알림 보여줘")
     assert r["valid"] and r["applied_plan"]["filters"] == {"zone_id": zone.id}
     assert r["egress_bytes"] == 0
+
+
+@pytest.mark.parametrize(
+    ("table", "filters", "want"),
+    [
+        # 함께 저장되지 않는 조건을 묶으면 기록이 있어도 늘 0건이다
+        ("inspections", {"inspection_verdict": "NEEDS_REVIEW", "observation_status": "DETECTED"}, ("inspections", {"inspection_verdict": "NEEDS_REVIEW"})),
+        ("inspections", {"inspection_verdict": "INSPECTION_UNAVAILABLE", "observation_status": ["DETECTED", "AMBIGUOUS"]}, ("inspections", {"inspection_verdict": "INSPECTION_UNAVAILABLE"})),
+        ("events", {"inspection_verdict": "NORMAL", "object_class": "jerrycan"}, ("inspections", {"inspection_verdict": "NORMAL", "object_class": "jerrycan"})),
+        # 맞는 조건과, 점검 기록으로 옮길 수 없는 조건은 그대로 둔다
+        ("inspections", {"inspection_verdict": "NEEDS_REVIEW", "observation_status": "AMBIGUOUS"}, None),
+        ("inspections", {"inspection_verdict": "BOUNDARY", "observation_status": "AMBIGUOUS"}, None),
+        ("inspections", {"inspection_verdict": ["NEEDS_REVIEW", "NORMAL"], "observation_status": "DETECTED"}, None),
+        ("events", {"inspection_verdict": "NORMAL", "alert_level": "PRIORITY"}, None),
+    ],
+)
+def test_conditions_that_are_never_stored_together_are_fixed(table, filters, want):
+    plan = {"reject": False, "table": table, "filters": dict(filters), "summary_ko": "조회"}
+    fix_never_stored(plan)
+    assert (plan["table"], plan["filters"]) == (want or (table, filters))
+    assert ("(" in plan["summary_ko"]) == bool(want)  # 바꾼 것은 화면에 알린다
+
+
+def test_totals_count_every_match_and_show_where_and_what(api, db):  # noqa: F811
+    every = list(db.scalars(select(Event)))
+    a, b = list(db.scalars(select(Zone).order_by(Zone.id)))[:2]
+    src = every[0]
+    skip = {"id", "zone_id", "object_classes", "title"}
+    values = {c.key: getattr(src, c.key) for c in Event.__mapper__.column_attrs if c.key not in skip}
+    for zone, classes, n in ((a, ",jerrycan,hand_cart,", 7), (b, ",jerrycan,", 2), (b, "", 1)):
+        db.add_all([Event(**values, zone_id=zone.id, object_classes=classes, title="시험") for _ in range(n)])
+    db.commit()
+    api.plan = {**api.plan, "limit": 3}
+    r = api.ask("알림 몇 건이야").json()
+    assert len(r["rows"]) == r["row_count"] == 3 and r["totals"]["count"] == len(every) + 10
+    api.plan = {**api.plan, "filters": {"object_class": "jerrycan"}}
+    totals = api.ask("말통 알림이 제일 많은 곳").json()["totals"]
+    seeded = sum(",jerrycan," in (e.object_classes or "") for e in every)
+    assert totals["count"] == 9 + seeded and totals["objects"][0] == {"name": "말통", "count": 9 + seeded}
+    assert totals["zones"][0]["name"] == a.name and len(totals["zones"]) <= 3
+    api.plan = {**api.plan, "table": "zones", "filters": {}}
+    assert api.ask("구역 목록").json()["totals"] is None
+
+
+def test_question_without_a_target_is_explained_not_blocked(api):
+    api.plan = {**api.plan, "table": ""}
+    r = api.ask("이제 뭐부터 하면 될까?").json()
+    assert not r["valid"] and r["unclear"] and "알아듣지 못했습니다" in r["error"] and "보안" not in r["error"]
+    api.plan = {**api.plan, "reject": True}
+    assert "unclear" not in api.ask("직원 명단").json()

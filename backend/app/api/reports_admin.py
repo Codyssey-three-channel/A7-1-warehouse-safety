@@ -50,7 +50,7 @@ from app.services.pdf_builder import find_korean_ttf
 from app.services.record_retention import purge_old_records
 from app.services import glossary
 from app.services.pubsub import broker
-from app.services.llm_query import Aliases, OwnObjects, validate_and_execute_plan
+from app.services.llm_query import Aliases, OwnObjects, fix_never_stored, validate_and_execute_plan
 
 router = APIRouter()
 KST = ZoneInfo("Asia/Seoul")
@@ -407,6 +407,7 @@ def llm_query(
     glossary.add_joined_objects(plan, asked)
     plan = own.restore(plan)
     glossary.drop_date_words(plan, period.words)
+    fix_never_stored(plan)
     unknown = [] if plan.get("reject") is True else glossary.record_unknown(db, ctx.site_id, body.prompt, plan.get("unknown_terms"))
     if unknown and not body.skip_unknown:
         result = {"valid": False, "error": f"사전에 없는 말이 있어 조회하지 않았습니다: {', '.join(unknown)}", "applied_plan": None, "rows": []}

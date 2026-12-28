@@ -200,6 +200,49 @@ def _without_date_excuse(summary: str, words: str) -> str:
     return " ".join(p.strip() for p in kept if p.strip())
 
 
+# 점검 기록에서 이 판정은 이 관측 상태와만 함께 저장된다 (inspection_service.py). 다른 상태와 묶어 찾으면 기록이 있어도 늘 0건이다
+_ONLY_WITH = {"INSPECTION_UNAVAILABLE": "NOT_DETECTED", "NEEDS_REVIEW": "AMBIGUOUS"}
+
+
+def fix_never_stored(plan: dict[str, Any]) -> None:
+    """저장되는 일이 없는 조건을 고친다. 판정을 남기고 관측 상태를 뺀다. 알림에는 "정상"이 없으므로 점검 기록에서 찾는다."""
+    filters = plan.get("filters")
+    if plan.get("reject") is True or not isinstance(filters, dict):
+        return
+    verdict, note = filters.get("inspection_verdict"), ""
+    if plan.get("table") == "events" and verdict == "NORMAL" and set(filters) <= ALLOWED_TABLES["inspections"]["filters"]:
+        plan["table"], note = "inspections", "알림에는 정상이 없어 점검 기록에서 찾음"
+    elif plan.get("table") == "inspections" and isinstance(verdict, str) and verdict in _ONLY_WITH:
+        if _ONLY_WITH[verdict] not in as_list(filters.get("observation_status", _ONLY_WITH[verdict])):
+            del filters["observation_status"]
+            note = "함께 저장되지 않는 관측 상태 조건은 뺌"
+    if note:
+        plan["summary_ko"] = f"{plan.get('summary_ko') or ''} ({note})".strip()
+
+
+def _event_totals(db: Session, view: str, where: str, params: dict[str, Any], times: list[Any]) -> dict[str, Any]:
+    """목록은 100건까지만 보여 주므로 전체 건수와, 어느 구역과 물건이 많은지를 따로 센다."""
+
+    def count_by(column: str) -> list[tuple[Any, int]]:
+        sql = text(f"SELECT {column}, COUNT(*) FROM {view} WHERE {where} GROUP BY {column}").bindparams(*times)
+        return [(k, int(n)) for k, n in db.execute(sql, params).all()]
+
+    def top(counts: dict[str, int]) -> list[dict[str, Any]]:
+        return [{"name": k, "count": n} for k, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))[:3]]
+
+    names = {k: v for k, v in db.execute(text("SELECT id, name FROM v_llm_zones WHERE site_id = :site_id"), {"site_id": params["site_id"]}).all()}
+    zones: dict[str, int] = {}
+    for zone_id, n in count_by("zone_id"):
+        name = names.get(zone_id, zone_id)
+        zones[name] = zones.get(name, 0) + n
+    objects: dict[str, int] = {}
+    for classes, n in count_by("object_classes"):
+        for cls in {c for c in (classes or "").split(",") if c}:  # 한 알림에 물건이 여럿이면 저마다 센다
+            label = OBJECT_NAMES[cls][0] if cls in OBJECT_NAMES else cls
+            objects[label] = objects.get(label, 0) + n
+    return {"count": sum(zones.values()), "zones": top(zones), "objects": top(objects)}
+
+
 def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict[str, Any], period: Period | None = None, own_objects: Collection[str] = ()) -> dict[str, Any]:
     low_prompt = prompt.lower()
     if any(kw in low_prompt for kw in FORBIDDEN_KEYWORDS):
@@ -219,7 +262,15 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
             "rows": [],
         }
 
-    table = str(plan.get("table", "")).lower()
+    table = str(plan.get("table") or "").lower()
+    if not table:  # 거절한 것이 아니라 무엇을 찾을지 고르지 못한 답이다. 막은 것처럼 보이지 않게 한다
+        return {
+            "valid": False,
+            "unclear": True,
+            "error": "무엇을 찾을지 알아듣지 못했습니다. 알림, 구역, 점검 기록 가운데 하나를 넣어 다시 물어 주세요. 예: \"아직 처리 안 된 알림\", \"지난주 소화기 알림\", \"오늘 카메라 점검 불가 기록\"",
+            "applied_plan": None,
+            "rows": [],
+        }
     if table not in ALLOWED_TABLES:
         return {
             "valid": False,
@@ -362,5 +413,6 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
             "summary_ko": summary.strip(),
         },
         "row_count": len(rows),
+        "totals": _event_totals(db, view_name, " AND ".join(where_clauses), {k: v for k, v in params.items() if k != "limit"}, times) if table == "events" else None,
         "rows": rows,
     }

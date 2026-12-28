@@ -295,7 +295,7 @@ def ask_service(prompt: str) -> dict[str, Any]:
     from app.services import glossary
     from app.services.adapters import LocalLLMAdapter, use_status_words
     from app.services.date_range import read_period
-    from app.services.llm_query import Aliases
+    from app.services.llm_query import Aliases, fix_never_stored
 
     aliases = Aliases(SERVICE_NAMES)
     began = time.perf_counter()
@@ -311,6 +311,7 @@ def ask_service(prompt: str) -> dict[str, Any]:
     glossary.split_other_objects(plan, prompt)
     glossary.add_joined_objects(plan, prompt)
     glossary.drop_date_words(plan, read_period(aliases.hide(prompt)).words)
+    fix_never_stored(plan)
     if isinstance(plan.get("unknown_terms"), list):  # 서버는 질문에 없는 말(별칭)을 묻지 않는다
         plan["unknown_terms"] = [t for t in plan["unknown_terms"] if isinstance(t, str) and glossary.norm(t) in glossary.norm(prompt)]
     return {"plan": plan, "model": model, "latency_ms": (time.perf_counter() - began) * 1000.0}

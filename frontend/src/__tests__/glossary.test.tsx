@@ -46,3 +46,24 @@ it('점검 기록이 나오면 물건의 수가 아니라고 알려 준다', asy
   fireEvent.click(screen.getByText('실행'));
   expect(await screen.findByText('점검 기록 2건을 보여 줍니다. 점검할 때마다 한 건씩 쌓이므로 물건의 수가 아닙니다.')).toBeTruthy();
 });
+
+it('목록보다 많은 알림은 전체 건수와 많은 곳을 함께 보여 준다', async () => {
+  apiFetch.mockImplementation(async (path: string) => path === '/llm/query'
+    ? { valid: true, rows: [{ id: '1' }, { id: '2' }], unknown_terms: [], used_terms: [], applied_plan: { table: 'events', summary_ko: '알림' }, totals: { count: 12, zones: [{ name: '비상구', count: 9 }, { name: '통로', count: 3 }], objects: [{ name: '말통', count: 5 }] } }
+    : { terms: [], gaps: [] });
+  render(<MemoryRouter><AssistantPage /></MemoryRouter>);
+  fireEvent.click(screen.getByText('실행'));
+  expect(await screen.findByText('알림 모두 12건 가운데 최근 2건을 보여 줍니다.')).toBeTruthy();
+  expect(screen.getByText('많이 난 구역: 비상구 9건, 통로 3건')).toBeTruthy();
+  expect(screen.getByText('많이 나온 물건: 말통 5건')).toBeTruthy();
+});
+
+it('무엇을 찾을지 모르는 질문은 막은 것처럼 보이지 않는다', async () => {
+  apiFetch.mockImplementation(async (path: string) => path === '/llm/query'
+    ? { valid: false, unclear: true, error: '무엇을 찾을지 알아듣지 못했습니다.', rows: [], unknown_terms: [], applied_plan: null }
+    : { terms: [], gaps: [] });
+  render(<MemoryRouter><AssistantPage /></MemoryRouter>);
+  fireEvent.click(screen.getByText('실행'));
+  expect(await screen.findByText('질문을 알아듣지 못함')).toBeTruthy();
+  expect(screen.queryByText('보안 정책 차단')).toBeNull();
+});
