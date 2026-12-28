@@ -45,8 +45,8 @@ class PackTests(unittest.TestCase):
         out = self.base / "new_items.zip"
         pack.main(["--models", str(self.models), "--sordi", str(self.sordi), "--output", str(out)])
         info = colab_yolo.unpack(out, self.base / "work")
-        self.assertEqual(info["counts"], {"train": 6 * 3 + 4, "open_val": 3, "judge": 2, "crate": 2, "cart": 2})
-        self.assertAlmostEqual(info["synthetic_share"], 4 / 22, places=3)
+        self.assertEqual(info["counts"], {"train": 6 * 3 + 5, "open_val": 3, "judge": 2, "crate": 2, "cart": 2})
+        self.assertAlmostEqual(info["synthetic_share"], 5 / 23, places=3)
         with zipfile.ZipFile(out) as z:
             lists = {n: set(z.read(f"{n}.txt").decode().split()) for n in info["counts"]}
             names = set(z.namelist())
