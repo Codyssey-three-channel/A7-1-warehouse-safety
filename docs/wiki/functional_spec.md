@@ -339,7 +339,10 @@
 - 걸침은 위반으로 세지 않고 따로 적는다
 - 정상률은 점검 불가, 걸침, 미리 입력한 사용 중·수리 중을 빼고 계산한다
 - 끝나지 않은 알림은 재알림 횟수와 함께 남긴다
-- 사진은 공식 PDF에만, 얼굴을 가린 사본으로 넣는다
+- 사진은 공식 PDF에만, 얼굴을 가린 사본으로 넣는다. 최대 6장이다
+- 자동으로 못 가린 얼굴은 보고서를 올리는 사람이 **얼굴 위를 끌어 네모를 그려** 직접 가린다. 한 장에 20곳까지다. 원본 사진은 바꾸지 않는다
+- "얼굴이 보이지 않는 것을 확인했습니다"에 체크해야 결재에 올릴 수 있다. 새로 가리면 체크가 풀려 다시 확인한다
+- 결재하는 사람도 PDF에 들어갈 사진을 보고, 얼굴이 보이면 반려한다
 - 매일 아침 8시에 미처리 목록을 현장 관리자에게 메일로 보낸다
 
 **끝난 기준**
@@ -347,14 +350,11 @@
 - [x] 화면, CSV, 공식본의 숫자가 같다
 - [x] 실제 사진 400장으로 얼굴이 가려지는 비율을 쟀다 ([94.6%](../face_blur_check.md))
 - [x] 공개 사진과 합성 영상이 들어간 PDF에서 얼굴이 가려진다. 현장 사진은 따로 재지 않고 통과로 정했다(2026-12-24)
-
-**남은 것**
-
-- 자동으로 놓친 얼굴은 보고서를 올리는 사람이 직접 가린다
+- [x] 직접 그린 네모가 PDF에 들어가는 사진에도 가려진다. 네모가 잘못됐거나 확인에 체크하지 않으면 올릴 수 없다
 
 **구현한 곳:** [`reports_admin.py`](../../backend/app/api/reports_admin.py), [`pdf_builder.py`](../../backend/app/services/pdf_builder.py), [`inspection_service.py`](../../backend/app/services/inspection_service.py)
 
-**시험:** [`test_api_llm_and_daily_report.py`](../../backend/tests/test_api_llm_and_daily_report.py), [`test_llm_reports_admin.py`](../../backend/tests/test_llm_reports_admin.py)
+**시험:** [`test_api_llm_and_daily_report.py`](../../backend/tests/test_api_llm_and_daily_report.py), [`test_llm_reports_admin.py`](../../backend/tests/test_llm_reports_admin.py), [`test_faces.py`](../../backend/tests/test_faces.py), [`test_team_decisions.py`](../../backend/tests/test_team_decisions.py), [`admin_screens.test.tsx`](../../frontend/src/__tests__/admin_screens.test.tsx)
 
 **원본에서 참고한 곳**
 
