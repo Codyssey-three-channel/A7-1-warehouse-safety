@@ -8,7 +8,6 @@ import {
   Camera,
   CheckSquare,
   FileBarChart2,
-  FireExtinguisher,
   GraduationCap,
   LayoutDashboard,
   LogOut,
@@ -145,7 +144,6 @@ export default function Layout() {
       visible: hasAnyRole('SITE_ADMIN', 'FIELD_MANAGER', 'SAFETY_OFFICER', 'ZONE_ASSIGNEE'),
     },
     { to: '/alerts', label: '안전 알림 목록', icon: AlertTriangle, badge: priorityCount, visible: true },
-    { to: '/extinguishers', label: '소화기 상태·탐지 비교', icon: FireExtinguisher, visible: true },
     { to: '/approvals', label: '전자결재함 (F-15)', icon: CheckSquare, badge: inboxCount, visible: true },
     {
       to: '/approvals/admin',

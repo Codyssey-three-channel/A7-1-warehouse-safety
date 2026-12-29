@@ -7,7 +7,6 @@ import { RuntimeProvider } from './lib/runtime';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
-import ExtinguishersPage from './pages/ExtinguishersPage';
 import { ZoneCreatePage } from './pages/ZoneEditors';
 import { CalibrationPage, RegisterObjectPage, SectorDetailPage } from './pages/SectorPages';
 import { AlertDetailPage, AlertListPage } from './pages/AlertPages';
@@ -34,7 +33,6 @@ export default function App() {
             }
           >
             <Route index element={<DashboardPage />} />
-            <Route path="extinguishers" element={<ExtinguishersPage />} />
             <Route path="sectors/:zoneId" element={<SectorDetailPage />} />
             <Route path="cameras/:cameraId/calibration" element={<CalibrationPage />} />
             <Route path="zones/:zoneId/register" element={<RegisterObjectPage />} />
