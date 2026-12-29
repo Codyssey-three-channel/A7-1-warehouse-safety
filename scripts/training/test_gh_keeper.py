@@ -191,5 +191,30 @@ class SameSetupTests(unittest.TestCase):
         self.assertFalse(same_setup(old, old | {"model": "/content/Qwen3.5-9B"}))
 
 
+class YoloTests(unittest.TestCase):
+    def test_saved_names_are_plain_letters_and_photos_stay_home(self) -> None:
+        """릴리스는 한글 파일 이름을 바꿔 버려 되찾지 못한다. 사진과 zip은 올리지 않는다."""
+        import gh_train
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(gh_train, "RUNS", Path(tmp)), mock.patch.object(gh_train, "yolo_pack", lambda base: base / "new_items.zip"):
+            base = Path(tmp) / "yolo_new_items"
+            for name in ("new_items.zip", "work/photos/a.jpg", "out/saved/last.pt", "out/saved/best.pt", "out/scores.md", "out/yolo26s_new_items_best.pt"):
+                (base / name).parent.mkdir(parents=True, exist_ok=True)
+                (base / name).write_bytes(b"x")
+            seen = {}
+
+            def run(keeper, command, cwd):
+                seen["command"], seen["trigger"] = command, keeper.trigger
+                seen["files"] = sorted(f.relative_to(base).as_posix() for p in keeper.patterns for f in base.glob(p))
+                return 0
+
+            with mock.patch.object(k.GhKeeper, "run", run), mock.patch.object(k.GhKeeper, "restore", lambda keeper: None), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(gh_train.yolo(10, 16, "cuda"), 0)
+        self.assertEqual(seen["files"], ["out/saved/best.pt", "out/saved/last.pt", "out/scores.md", "out/yolo26s_new_items_best.pt"])
+        self.assertTrue(all(f.isascii() for f in seen["files"]))
+        self.assertEqual(seen["trigger"], base / "out/saved/last.pt")
+        self.assertIn(str(base / "out"), seen["command"])
+
+
 if __name__ == "__main__":
     unittest.main()
