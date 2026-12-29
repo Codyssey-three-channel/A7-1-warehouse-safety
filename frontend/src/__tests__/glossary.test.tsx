@@ -76,3 +76,22 @@ it('찾은 것이 없으면 빈 화면으로 두지 않는다', async () => {
   fireEvent.click(screen.getByText('실행'));
   expect(await screen.findByText(/찾은 것이 없습니다/)).toBeTruthy();
 });
+
+it('급한 순으로 고른 목록은 최근이라고 하지 않는다', async () => {
+  apiFetch.mockImplementation(async (path: string) => path === '/llm/query'
+    ? { valid: true, rows: [{ id: '1' }, { id: '2' }], unknown_terms: [], used_terms: [], applied_plan: { table: 'events', order: 'urgent', summary_ko: '알림' }, totals: { count: 12, zones: [], objects: [] } }
+    : { terms: [], gaps: [] });
+  render(<MemoryRouter><AssistantPage /></MemoryRouter>);
+  fireEvent.click(screen.getByText('실행'));
+  expect(await screen.findByText('알림 모두 12건 가운데 급한 것부터 2건을 보여 줍니다.')).toBeTruthy();
+});
+
+it('기간 밖에 남은 알림이 있으면 찾은 것이 없다고 하지 않는다', async () => {
+  apiFetch.mockImplementation(async (path: string) => path === '/llm/query'
+    ? { valid: true, rows: [], open_outside_period: 3, unknown_terms: [], used_terms: [], applied_plan: { table: 'events', summary_ko: '알림' }, totals: { count: 0, zones: [], objects: [] } }
+    : { terms: [], gaps: [] });
+  render(<MemoryRouter><AssistantPage /></MemoryRouter>);
+  fireEvent.click(screen.getByText('실행'));
+  expect(await screen.findByText('이 기간 밖에 처리가 끝나지 않은 알림이 3건 있습니다.')).toBeTruthy();
+  expect(screen.queryByText(/찾은 것이 없습니다/)).toBeNull();
+});

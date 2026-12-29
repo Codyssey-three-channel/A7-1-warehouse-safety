@@ -221,15 +221,32 @@ def fix_never_stored(plan: dict[str, Any]) -> None:
 
 
 # "다 괜찮아?"처럼 안심해도 되는지 묻는 말. 정상 기록만 보여 주면 문제가 있어도 없어 보인다
+# "괜찮은 소화기", "클린룸"처럼 뒤의 말을 꾸미거나 다른 말의 일부인 것은 뺀다
 _ALL_WELL = re.compile(
-    r"(?:괜찮|(?:이상|문제|별\s*일)\s*없(?!던|는|은)|클린|깨끗|멀쩡|제자리|제대로|정상(?:이|인|적)|잘\s*(?:켜|되|돼|돌|작동|있|나오|보이))[^.!?]*(?:지|나|가|까|아|어|야|요|니|죠)\s*[?.!]*\s*$"
+    r"(?:괜찮(?!은(?!\s*(?:가|거|건|것|지|편)))|(?:이상|문제|별\s*일)(?:은|는|이|도)?\s*없(?!던|는|은)|클린(?!룸)|깨끗|멀쩡|제자리|제대로(?!\s*된)"
+    r"|정상(?:이|인(?=\s*(?:가|거|건|것|지))|적(?!인\s))|잘\s*(?:켜|되|돼|돌|작동|있|나오|나와|보이))[^.!?]*(?:지|나|가|까|아|어|야|요|니|죠)\s*[?.!]*\s*$"
+    r"|잘\s*나와\s*[?.!]*\s*$"  # "잘 나와?"는 끝이 위의 어미가 아니다
 )
-# "뭐부터 할까?"처럼 무엇이 급한지 묻는 말
-_WHAT_FIRST = re.compile(r"(?:뭐|뭘|무엇|무얼|어디|어느\s*(?:것|곳|구역))\s*(?:부터|를?\s*먼저)|우선\s*순위\s*(?:별|대로|순)|급한\s*(?:것|거|순|일)")
-# 허락이나 처리를 바라는 말과, 개수나 목록을 달라는 말은 그대로 둔다
-_OTHER_ASK = re.compile(r"도\s*(?:괜찮|되|돼)|처리\s*해(?:\s*(?:줘|주|라)|\s*[.!]*$)|바꾸|바꿔|수정|삭제|지워|변경|종결|몇|기록|목록|비율|점검해")
+# "뭐부터 할까?"처럼 무엇이 급한지 묻는 말. "뭐부터 배워야 해?"처럼 할 일이 아닌 것은 뺀다
+_WHAT_FIRST = re.compile(
+    r"(?:뭐|뭘|무엇|무얼|어디|어느\s*(?:것|곳|구역))\s*(?:부터|[을를]?\s*먼저)\s*(?:$|[?.!]|하|해|할|한|볼|봐|보|갈|가|처리|확인|챙|점검|손|치우|치워|고치|고쳐|살피|살펴|살필|돌)"
+    r"|우선\s*순위(?:\s*(?:별|대로|순)|\s*[을를]?\s*(?:알려|보여|정해|뭐|$|[?.!]))|급한\s*(?:것|거|순|일)"
+)
+# 허락이나 처리를 바라는 말, 개수나 목록을 달라는 말, 현장 상태가 아닌 것을 묻는 말은 그대로 둔다.
+# 허락은 "꺼도", "해도"처럼 동작에 붙은 "도"다. "지금도", "카메라도"는 허락이 아니다
+_OTHER_ASK = re.compile(
+    r"[아어해여워와켜꺼써가서쳐져춰둬놔봐내겨려셔돼되껴펴혀뤄빼깨매대세떼]도\s*(?:괜찮|되|돼)|처리\s*해(?:\s*(?:줘|주|라)|\s*[.!]*$)"
+    r"|바꾸|바꿔|수정|삭제|지워|변경|종결|몇|기록|목록|비율|점검해|얼마|방법|어디서|구매|구입|추천"
+)
 _SHORT = 25  # 띄어쓰기를 뺀 글자 수. 긴 질문에는 다른 사정이 섞여 있어 LLM의 답을 그대로 쓴다
 _NOT_DONE = ["ALERT_OPEN", "ACKNOWLEDGED", "IN_PROGRESS", "POST_ACTION_PENDING"]
+# 카메라 상태를 묻는 말. "카메라1 소화기 제자리 있어?"의 카메라는 어디를 말하는 것이라 알림을 찾는다
+_CAMERA_STATE = re.compile(
+    r"카메라\s*\d*\s*(?:들)?\s*(?:은|는|이|가|도)?\s*(?:(?:화면|렌즈|연결|상태)(?:은|는|이|가|도)?\s*)?(?:(?:다|모두|전부|지금|계속)\s*)*"
+    r"(?:잘|제대로|정상|괜찮|(?:이상|문제)(?:은|는|이|도)?\s*없|멀쩡|깨끗|켜|꺼|작동|나오|나와|보이|돌)"
+)
+_CAMERA_WORDS = re.compile(r"켜|찍|화면|렌즈|녹화|촬영")  # 카메라라고 하지 않아도 카메라를 말하는 것
+_THINGS = re.compile("|".join(["물건", "적재", *(r"\s*".join(n.split()) for names in OBJECT_NAMES.values() for n in names)]))
 
 
 def answer_everyday(plan: dict[str, Any], question: str, has_period: bool) -> None:
@@ -237,6 +254,8 @@ def answer_everyday(plan: dict[str, Any], question: str, has_period: bool) -> No
 
     조건을 서버가 정하고 읽기만 하므로 LLM이 거절했어도 조회한다. 구역, 카메라, 물건 조건과 모르는 말은 그대로 둔다.
     """
+    for key in ("urgent_first", "count_open_outside"):  # 서버만 정한다. LLM이 보내면 기간 조건이 사라질 수 있다
+        plan.pop(key, None)
     if _OTHER_ASK.search(question) or len("".join(question.split())) > _SHORT:
         return
     well, first = _ALL_WELL.search(question), _WHAT_FIRST.search(question)
@@ -244,7 +263,9 @@ def answer_everyday(plan: dict[str, Any], question: str, has_period: bool) -> No
         return
     given = plan.get("filters")
     given = given if isinstance(given, dict) else {}
-    camera = bool(well) and ("카메라" in question or "camera_id" in given or "is_available" in given)
+    camera = bool(well) and "object_class" not in given and not _THINGS.search(question) and bool(
+        _CAMERA_STATE.search(question) or (("camera_id" in given or "is_available" in given) and _CAMERA_WORDS.search(question))
+    )
     keep = ("zone_id", "camera_id") if camera else ("zone_id", "object_class")
     filters: dict[str, Any] = {k: given[k] for k in keep if k in given}
     if camera:
@@ -254,7 +275,12 @@ def answer_everyday(plan: dict[str, Any], question: str, has_period: bool) -> No
         table, summary = "events", "아직 처리가 끝나지 않은 알림을 급한 것부터" if first or not has_period else "그때 생긴 알림"
         if first or not has_period:  # "밤새 괜찮았어?"는 이미 처리한 것까지 보여 준다
             filters["action_status"] = list(_NOT_DONE)
-    plan.update(reject=False, table=table, filters=filters, limit=50, summary_ko=summary, urgent_first=not camera and "action_status" in filters)
+        if "camera_id" in given:
+            summary += " (카메라 조건은 알림에 적용하지 못해 모든 카메라의 알림)"
+    urgent = not camera and "action_status" in filters
+    plan.update(reject=False, table=table, filters=filters, limit=50, summary_ko=summary, urgent_first=urgent)
+    if not camera and not urgent:  # 그때 것만 보여 주므로, 그 밖에 남은 알림은 건수를 알린다
+        plan["count_open_outside"] = True
 
 
 def _event_totals(db: Session, view: str, where: str, params: dict[str, Any], times: list[Any]) -> dict[str, Any]:
@@ -396,8 +422,23 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
         if db.execute(text(f"SELECT 1 FROM {view_name} WHERE {others} LIMIT 1").bindparams(*times), {k: v for k, v in params.items() if k != "limit" and not k.startswith("f_object_class_")}).first():
             summary += " (물건 이름을 적기 전의 오래된 점검 기록은 빠져 있음)"
 
+    open_outside = None
+    if table == "events" and plan.get("count_open_outside") and times:
+        # 기간 조건만 뒤집어, 같은 구역·물건의 처리가 끝나지 않은 알림이 그 밖에 몇 건인지 센다
+        in_period = [c for c in where_clauses if c.endswith((" :t_from", " :t_to"))]
+        others = [c for c in where_clauses if c not in in_period]
+        open_names = {f"open_{i}": x for i, x in enumerate(_NOT_DONE)}
+        others.append(f"action_status IN ({', '.join(':' + n for n in open_names)})")
+        others.append(f"NOT ({' AND '.join(in_period)})")
+        count_sql = text(f"SELECT COUNT(*) FROM {view_name} WHERE {' AND '.join(others)}").bindparams(*times)
+        open_outside = int(db.execute(count_sql, {**{k: v for k, v in params.items() if k != "limit"}, **open_names}).scalar_one())
+        if open_outside:
+            summary += f" (이 기간 밖의 처리가 끝나지 않은 알림 {open_outside}건)"
+
     order = f"{spec['time'][0]} DESC" if "time" in spec else "name"  # "최근 20건"이 정말 최근 것이 되게 한다
+    sort = "newest" if "time" in spec else "name"  # 화면이 "최근"과 "급한 것부터"를 가려 적는다
     if table == "events" and plan.get("urgent_first"):  # 급한 것부터, 같으면 오래 기다린 것부터
+        sort = "urgent"
         order = "CASE alert_level WHEN 'PRIORITY' THEN 0 WHEN 'NEEDS_REVIEW' THEN 1 ELSE 2 END, opened_at"
     sql = text(f"SELECT {select_cols} FROM {view_name} WHERE {' AND '.join(where_clauses)} ORDER BY {order} LIMIT :limit").bindparams(*times)
     rows_raw = list(db.execute(sql, params).mappings().all())
@@ -449,9 +490,11 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
             "filters": sanitized_filters,
             "period": applied_period,
             "limit": limit,
+            "order": sort,
             "summary_ko": summary.strip(),
         },
         "row_count": len(rows),
+        "open_outside_period": open_outside,
         "totals": _event_totals(db, view_name, " AND ".join(where_clauses), {k: v for k, v in params.items() if k != "limit"}, times) if table == "events" else None,
         "rows": rows,
     }

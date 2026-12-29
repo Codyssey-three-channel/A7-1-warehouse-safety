@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -214,6 +215,16 @@ class YoloTests(unittest.TestCase):
         self.assertTrue(all(f.isascii() for f in seen["files"]))
         self.assertEqual(seen["trigger"], base / "out/saved/last.pt")
         self.assertIn(str(base / "out"), seen["command"])
+
+    def test_pack_module_is_really_importable(self) -> None:
+        """yolo_pack 안의 import는 위 시험에서 가려진다. 새 파이썬에서 실제로 불러 본다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            done = Path(tmp) / "new_items.zip"
+            done.write_bytes(b"x")  # 이미 묶은 것이 있으면 받지 않고 돌아온다
+            code = "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import gh_train; print(gh_train.yolo_pack(Path(sys.argv[2]))); print(sys.modules['pack_new_items'].__file__)"
+            got = subprocess.run([sys.executable, "-c", code, str(HERE), tmp], cwd=tmp, capture_output=True, text=True)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(got.stdout.split(), [str(done), str(HERE / "colab/pack_new_items.py")])
 
 
 if __name__ == "__main__":

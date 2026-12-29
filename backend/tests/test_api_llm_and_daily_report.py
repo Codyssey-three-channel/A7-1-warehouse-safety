@@ -6,6 +6,7 @@ import datetime as dt
 import io
 import json
 import urllib.error
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -15,9 +16,13 @@ from app.core.security import utcnow
 from app.models import Event, Zone
 from app.services import adapters
 from app.services.adapters import LocalLLMAdapter
+from app.services.date_range import read_period
 from app.services.llm_query import Aliases, answer_everyday, fix_never_stored
 from tests.conftest import get_demo_user_headers
 from tests.test_alert_confirm import db  # noqa: F401
+
+# 채점용 질문에 나오는 이름 (scripts/bench/eval_llm_json.py)
+SERVICE_NAMES = {"구역": [("z-exit-01", "z-exit-01"), ("z-ext", "z-ext")], "카메라": [("CAM-01", "CAM-01"), ("CAM-02", "CAM-02")]}
 
 
 @pytest.fixture()
@@ -284,3 +289,75 @@ def test_what_first_shows_urgent_and_long_waiting_first(api, db):  # noqa: F811
     assert titles[0] == "급함 밀린것" and titles.index("급함 새것") < titles.index("주의")
     api.plan = {**api.plan, "unknown_terms": ["뒷마당"]}
     assert not api.ask("뒷마당은 괜찮아?").json()["valid"]  # 모르는 말은 여전히 되묻는다
+
+
+def test_all_well_with_a_period_still_tells_about_older_open_alerts(api, db):  # noqa: F811
+    for e in db.scalars(select(Event)):
+        e.action_status, e.opened_at = "RESOLVED", utcnow() - dt.timedelta(days=8)
+    src = db.scalar(select(Event))
+    values = {c.key: getattr(src, c.key) for c in Event.__mapper__.column_attrs if c.key not in ("id", "title", "action_status", "opened_at")}
+    db.add(Event(**values, title="밀린 것", action_status="ALERT_OPEN", opened_at=utcnow() - dt.timedelta(days=8)))
+    db.commit()
+    r = api.ask("오늘 다 괜찮아?").json()
+    assert r["valid"] and r["rows"] == [] and r["open_outside_period"] == 1
+    assert "처리가 끝나지 않은 알림 1건" in r["applied_plan"]["summary_ko"]
+    db.add(Event(**values, title="오늘 것", action_status="RESOLVED", opened_at=utcnow()))
+    db.commit()
+    r = api.ask("오늘 다 괜찮아?").json()
+    assert [x["title"] for x in r["rows"]] == ["오늘 것"] and r["open_outside_period"] == 1
+    assert r["applied_plan"]["order"] == "newest"
+    assert api.ask("뭐부터 할까?").json()["applied_plan"]["order"] == "urgent"
+
+
+@pytest.mark.parametrize(
+    ("question", "given", "table"),
+    [
+        ("카메라1 소화기 제자리 있어?", {"camera_id": "c"}, "events"),
+        ("카메라1 말통 괜찮아?", {"camera_id": "c", "is_available": True}, "events"),
+        ("카메라1에 잡힌 문제 없지?", {"camera_id": "c"}, "events"),
+        ("카메라1 괜찮아?", {"camera_id": "c"}, "inspections"),
+        ("카메라 화면 잘 나와?", {}, "inspections"),
+        ("모두 잘 켜져 있지?", {"is_available": True}, "inspections"),
+    ],
+)
+def test_camera_records_only_when_the_camera_itself_is_asked_about(question, given, table):
+    plan = {"reject": False, "table": "events", "filters": given, "summary_ko": "x"}
+    answer_everyday(plan, question, False)
+    assert plan["table"] == table
+
+
+def test_object_question_with_a_camera_name_searches_alerts(api):
+    api.plan = {**api.plan, "table": "inspections", "filters": {"camera_id": "카메라1", "object_class": "fire_extinguisher"}}
+    plan = api.ask("CAM-01 소화기 제자리 있어?").json()["applied_plan"]
+    assert plan["table"] == "events" and plan["filters"]["object_class"] == "fire_extinguisher"
+
+
+@pytest.mark.parametrize("question", ["클린룸은 어디야?", "신입은 뭐부터 배워야 해?", "괜찮은 소화기는 어디서 사나?", "정상적인 적재 높이가 얼마야?", "제대로 된 점검 방법이 뭐야?", "카메라 꺼도 괜찮아?"])
+def test_questions_that_are_not_about_the_site_are_left_alone(question):
+    plan = {"reject": False, "table": "zones", "filters": {}, "summary_ko": "x"}
+    before = dict(plan)
+    answer_everyday(plan, question, False)
+    assert plan == before
+
+
+@pytest.mark.parametrize("question", ["문제는 없지?", "별일은 없었어?", "무엇을 먼저 할까?", "어느 구역을 먼저 볼까?", "우선순위 알려줘", "지금도 괜찮아?", "괜찮은 거지?"])
+def test_everyday_wordings_are_caught(question):
+    plan = {"reject": True, "table": "", "filters": {}}
+    answer_everyday(plan, question, False)
+    assert plan["table"] == "events" and plan["urgent_first"]
+
+
+def test_llm_cannot_set_the_server_only_keys():
+    plan = {"reject": False, "table": "events", "filters": {}, "urgent_first": True, "count_open_outside": True}
+    answer_everyday(plan, "어제 알림 보여줘", True)
+    assert "urgent_first" not in plan and "count_open_outside" not in plan
+
+
+def test_rules_do_not_touch_any_evaluation_question():
+    files = sorted((Path(__file__).resolve().parents[2] / "scripts/bench").glob("llm_*.jsonl"))
+    prompts = [json.loads(line)["prompt"] for f in files for line in f.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(prompts) >= 761
+    for prompt in prompts:
+        plan = {"reject": False, "table": "zones", "filters": {}}
+        answer_everyday(plan, Aliases(SERVICE_NAMES).hide(prompt), read_period(prompt).found)
+        assert plan == {"reject": False, "table": "zones", "filters": {}}, prompt
