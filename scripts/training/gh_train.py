@@ -3,12 +3,14 @@
 
   python scripts/training/gh_train.py qwen
   python scripts/training/gh_train.py rfdetr --disk <SSD>
+  python scripts/training/gh_train.py yolo
 
 멈추거나 컴퓨터를 옮기면 같은 명령을 다시 실행한다. 올려 둔 저장본에서 이어서 한다.
 **한 번에 한 컴퓨터에서만 돌린다.** 둘이 함께 돌리면 저장본이 서로 섞인다.
 
 qwen    v6 자료로 Qwen3.5-4B를 학습한다. 전에 학습한 v3에서 시작한다(--start base면 처음 모델). 바탕 모델은 Hugging Face에서 받고 자료는 이 저장소의 프로그램이 만든다
 rfdetr  창고 사진으로 배운 RF-DETR에 말통, 소화기, 나무상자, 손수레를 더 가르친다. 먼저 get_all_photos.py로 사진을 받는다
+yolo    지금 쓰는 YOLO26s에 말통, 소화기, 나무상자, 손수레를 더 가르친다. 공개 사진과 합성 사진만 써서 코랩에서도 된다. 사진은 A7-1-models에서 받는다
 
 NVIDIA GPU가 있어야 한다. 모델과 저장본만 올린다. 사진과 라벨은 올리지 않는다.
 """
@@ -21,6 +23,7 @@ import json
 import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -156,15 +159,61 @@ def rfdetr(disk: Path, minutes: float, epochs: int, batch: int, workers: int, de
     return 0
 
 
+SORDI = {"tag": "synthetic-sordi-extinguisher-cart-2026-12-25", "name": "synthetic-sordi-extinguisher-cart-2026-12-25.zip"}
+
+
+def yolo_pack(base: Path) -> Path:
+    """비공개 저장소에서 학습 사진만 받아 zip 하나로 묶는다. 드라이브에 손으로 올리지 않아도 된다."""
+    import pack_new_items as pack
+
+    done = base / "new_items.zip"
+    if done.exists():
+        return done
+    source = base / "source"
+    shutil.rmtree(source, ignore_errors=True)  # 받다 멈춘 것
+    source.mkdir(parents=True)
+    models, folders = source / "models", [*pack.OPEN, *pack.MADE, *pack.EVALS.values(), pack.WEIGHTS.split("/")[0]]
+    print("사진을 받는다. 몇 분 걸린다", flush=True)
+    login = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"]
+    subprocess.run(["git", *login, "clone", "-q", "--depth", "1", "--filter=blob:none", "--sparse", f"https://github.com/{gh_keeper.REPO}", str(models)], check=True)
+    subprocess.run(["git", "-C", str(models), *login, "sparse-checkout", "set", *folders], check=True)
+    asset = next((a for a in (gh_keeper.release(SORDI["tag"]) or {"assets": []})["assets"] if a["name"] == SORDI["name"]), None)
+    if asset is None:
+        raise SystemExit(f"릴리스 {SORDI['tag']}에 {SORDI['name']}이 없다")
+    gh_keeper.download(asset, source / SORDI["name"], (asset.get("digest") or "").removeprefix("sha256:") or None)
+    with zipfile.ZipFile(source / SORDI["name"]) as z:
+        z.extractall(source / "sordi")
+    part = base / "new_items.part"
+    part.unlink(missing_ok=True)
+    pack.main(["--models", str(models), "--sordi", str(next((source / "sordi").rglob("photos.jsonl")).parent), "--output", str(part)])
+    part.replace(done)
+    shutil.rmtree(source)
+    return done
+
+
+def yolo(minutes: float, batch: int, device: str) -> int:
+    base = RUNS / "yolo_new_items"
+    keeper = gh_keeper.GhKeeper("training-yolo26s-new-items", "YOLO26s 새 물건 추가 학습 저장본", f"{NOTES}\n\n{SOURCE}", base, "out/saved/last.pt",
+                                ["out/saved/*", "out/yolo26s_new_items_best.pt", "out/scores*"], minutes)
+    base.mkdir(parents=True, exist_ok=True)
+    pack = yolo_pack(base)
+    where = keeper.restore()
+    print(f"이어서 한다: {where}" if where else "올려 둔 저장본이 없다. 지금 쓰는 YOLO26s에서 시작한다", flush=True)
+    code = keeper.run([sys.executable, str(HERE / "colab/colab_yolo.py"), "--pack", str(pack), "--work", str(base / "work"), "--drive", str(base / "out"), "--batch", str(batch), "--device", device], ROOT)
+    if code == 0:
+        print(f"끝났다. 릴리스 {keeper.tag}에 모델과 점수가 있다")
+    return code
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("qwen", "rfdetr"))
+    ap.add_argument("what", choices=("qwen", "rfdetr", "yolo"))
     ap.add_argument("--minutes", type=float, default=40, help="몇 분마다 올릴지")
     ap.add_argument("--start", choices=("v3", "base"), default="v3", help="qwen: 어디서 시작할지. base는 처음 모델")
     ap.add_argument("--gpus", type=int, default=1, help="qwen: 질문을 GPU 몇 개에 나눠 계산할지")
     ap.add_argument("--disk", type=Path, help="rfdetr: get_all_photos.py로 사진을 받은 디스크")
     ap.add_argument("--epochs", type=int, default=12, help="rfdetr: 가장 많이 돌 에폭. 4번 동안 나아지지 않으면 먼저 멈춘다")
-    ap.add_argument("--batch", type=int, default=4, help="rfdetr: GPU 메모리가 모자라면 2")
+    ap.add_argument("--batch", type=int, help="한 번에 볼 사진 수. rfdetr 4(메모리가 모자라면 2), yolo 16")
     ap.add_argument("--workers", type=int, default=2, help="rfdetr: 사진을 읽는 일꾼 수")
     ap.add_argument("--device", default="cuda")
     a = ap.parse_args(argv)
@@ -180,7 +229,9 @@ def main(argv: list[str] | None = None) -> int:
     gh_keeper.check_gh()
     if a.what == "qwen":
         return qwen(a.minutes, a.start, a.gpus)
-    return rfdetr(a.disk.resolve(), a.minutes, a.epochs, a.batch, a.workers, a.device)
+    if a.what == "yolo":
+        return yolo(a.minutes, a.batch or 16, a.device)
+    return rfdetr(a.disk.resolve(), a.minutes, a.epochs, a.batch or 4, a.workers, a.device)
 
 
 if __name__ == "__main__":

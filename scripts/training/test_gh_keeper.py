@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -189,6 +190,41 @@ class SameSetupTests(unittest.TestCase):
         self.assertFalse(same_setup(old, old | {"bits": 16}))
         self.assertFalse(same_setup(old, old | {"start_sha256": "a"}))  # 다른 모델에서 시작한 저장본과 섞이지 않는다
         self.assertFalse(same_setup(old, old | {"model": "/content/Qwen3.5-9B"}))
+
+
+class YoloTests(unittest.TestCase):
+    def test_saved_names_are_plain_letters_and_photos_stay_home(self) -> None:
+        """릴리스는 한글 파일 이름을 바꿔 버려 되찾지 못한다. 사진과 zip은 올리지 않는다."""
+        import gh_train
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(gh_train, "RUNS", Path(tmp)), mock.patch.object(gh_train, "yolo_pack", lambda base: base / "new_items.zip"):
+            base = Path(tmp) / "yolo_new_items"
+            for name in ("new_items.zip", "work/photos/a.jpg", "out/saved/last.pt", "out/saved/best.pt", "out/scores.md", "out/yolo26s_new_items_best.pt"):
+                (base / name).parent.mkdir(parents=True, exist_ok=True)
+                (base / name).write_bytes(b"x")
+            seen = {}
+
+            def run(keeper, command, cwd):
+                seen["command"], seen["trigger"] = command, keeper.trigger
+                seen["files"] = sorted(f.relative_to(base).as_posix() for p in keeper.patterns for f in base.glob(p))
+                return 0
+
+            with mock.patch.object(k.GhKeeper, "run", run), mock.patch.object(k.GhKeeper, "restore", lambda keeper: None), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(gh_train.yolo(10, 16, "cuda"), 0)
+        self.assertEqual(seen["files"], ["out/saved/best.pt", "out/saved/last.pt", "out/scores.md", "out/yolo26s_new_items_best.pt"])
+        self.assertTrue(all(f.isascii() for f in seen["files"]))
+        self.assertEqual(seen["trigger"], base / "out/saved/last.pt")
+        self.assertIn(str(base / "out"), seen["command"])
+
+    def test_pack_module_is_really_importable(self) -> None:
+        """yolo_pack 안의 import는 위 시험에서 가려진다. 새 파이썬에서 실제로 불러 본다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            done = Path(tmp) / "new_items.zip"
+            done.write_bytes(b"x")  # 이미 묶은 것이 있으면 받지 않고 돌아온다
+            code = "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import gh_train; print(gh_train.yolo_pack(Path(sys.argv[2]))); print(sys.modules['pack_new_items'].__file__)"
+            got = subprocess.run([sys.executable, "-c", code, str(HERE), tmp], cwd=tmp, capture_output=True, text=True)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(got.stdout.split(), [str(done), str(HERE / "colab/pack_new_items.py")])
 
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ def unpack(pack: Path, work: Path) -> dict:
 def train(work: Path, drive: Path, batch: int, device: str, extra: dict) -> Path:
     from ultralytics import YOLO
 
-    run, saved = work / "run", drive / "저장"
+    run, saved = work / "run", drive / "saved"
     weights = run / "weights"
     if not (weights / "last.pt").exists() and (saved / "last.pt").exists():
         for name in ("last.pt", "best.pt"):

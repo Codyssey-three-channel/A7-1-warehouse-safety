@@ -52,9 +52,9 @@ AI-Hub 사진으로 하던 원래 학습은 10번째 에폭의 중간에서 멈�
 
 **[YOLO26s 노트북 열기](https://colab.research.google.com/github/Codyssey-three-channel/A7-1-warehouse-safety/blob/main/scripts/training/colab/yolo26s_new_items.ipynb)**
 
-RF-DETR이 배운 것과 **같은 2,134장**(공개 사진 167장을 3번씩, 합성 1,633장)을 지금 쓰는 YOLO26s에 더 가르치고, 전과 후를 같은 사진 네 묶음으로 잰다. 사진은 비공개 저장소에서 zip 두 개를 받아 드라이브에 올리면 노트북이 `pack_new_items.py`로 묶는다.
+**2,494장**(공개 사진 167장을 3번씩, 합성 1,993장)을 지금 쓰는 YOLO26s에 더 가르치고, 전과 후를 같은 사진 네 묶음으로 잰다. RF-DETR이 배운 2,134장에 [나무 틀을 얹은 상자 360장](https://github.com/Codyssey-three-channel/A7-1-models/tree/main/synthetic-crate-frame-train-2026-12-28)을 더한 것이다(2026-12-29). **노트북을 모두 실행하고 GitHub 코드만 넣으면 된다.** 사진은 노트북이 비공개 저장소에서 받아 `pack_new_items.py`로 묶고, 모델과 점수는 릴리스 `training-yolo26s-new-items`에 올린다. 끊기면 똑같이 다시 해서 이어 간다.
 
-- 합성이 76.5%라 "합성은 30%까지"라는 규칙의 예외다. **두 모델이 같은 사진을 배우게 하려는 실험**이고, 서비스에 넣기 전에 AI-Hub 사진 909장으로 사람과 상자를 잊지 않았는지 잰다(3절).
+- 합성이 79.9%라 "합성은 30%까지"라는 규칙의 예외인 **실험**이다. RF-DETR은 나무 틀 360장을 배우지 않아, 나무상자 점수로 두 모델의 우열을 말하지 않는다. 서비스에 넣기 전에 AI-Hub 사진 909장으로 사람과 상자를 잊지 않았는지 잰다(3절).
 - **실제 말통 사진이 41장뿐인 것은 그대로다.** 대부분 물을 긷는 야외 사진이다. 핸드폰으로 위에서 내려다본 말통과 소화기 사진을 더하는 것이 가장 도움이 된다.
 
 ## 3. AI-Hub 사진을 외장 SSD에 담기

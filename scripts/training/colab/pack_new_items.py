@@ -3,7 +3,7 @@
 
   python scripts/training/colab/pack_new_items.py --models <A7-1-models 폴더> --sordi <받은 SORDI zip을 푼 폴더> --output new_items.zip
 
-RF-DETR 실험의 "나"와 "다"가 배운 것과 같은 2,134장이다(이슈 44). 공개 사진은 3번씩 센다.
+RF-DETR 실험의 "나"와 "다"가 배운 2,134장(이슈 44)에 나무 틀 상자 360장(이슈 82)을 더한 2,494장이다. 공개 사진은 3번씩 센다.
 AI-Hub 사진은 넣지 않는다. 사진이 기록(photos.jsonl)과 다르거나 평가용이 학습에 섞이면 멈춘다.
 """
 # 참고한 원본 (표: docs/code_origins.md)
@@ -22,7 +22,7 @@ from add_open_photos import check_photos  # noqa: E402
 
 NAMES = ["person", "cardboard_box", "wood_crate", "fire_extinguisher", "jerrycan", "hand_cart"]
 OPEN = ("photos-2026-12-24", "photos-pallet-crate-2026-12-24", "photos-jerrycan-crate-2026-12-24")
-MADE = ("synthetic-jerrycan-extinguisher-train-2026-12-25", "synthetic-crate-train-2026-12-26", "synthetic-cart-train-2026-12-26")
+MADE = ("synthetic-jerrycan-extinguisher-train-2026-12-25", "synthetic-crate-train-2026-12-26", "synthetic-cart-train-2026-12-26", "synthetic-crate-frame-train-2026-12-28")
 EVALS = {"judge": "synthetic-judge-eval-2026-12-25", "crate": "synthetic-crate-eval-2026-12-25", "cart": "synthetic-cart-eval-2026-12-26"}
 WEIGHTS = "yolo-2026-12-23/yolo26s_best_epoch67_run87.pt"
 OPEN_REPEAT = 3

@@ -10,8 +10,8 @@ import { AlertBadge, AuthImage, StatusBadge } from '../components/Common';
 const MAX_PHOTOS = 6;
 const MAX_BOXES = 20;
 /** 질문 조회 결과가 무엇을 센 것인지. "몇 대"를 물어도 점검 기록이 나올 수 있다. */
-const FOUND: Record<string, (n: number) => string> = {
-  events: (n) => `알림 ${n}건을 보여 줍니다.`,
+const FOUND: Record<string, (n: number, all?: number, order?: string) => string> = {
+  events: (n, all, order) => (all && all > n ? `알림 모두 ${all}건 가운데 ${order === 'urgent' ? '급한 것부터' : '최근'} ${n}건을 보여 줍니다.` : `알림 ${n}건을 보여 줍니다.`),
   inspections: (n) => `점검 기록 ${n}건을 보여 줍니다. 점검할 때마다 한 건씩 쌓이므로 물건의 수가 아닙니다.`,
   zones: (n) => `구역 ${n}곳을 보여 줍니다.`,
 };
@@ -578,12 +578,12 @@ export function AssistantPage() {
       {tab === 'query' && queryRes && (
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 text-xs">
           <div className="flex flex-wrap gap-2 items-center">
-            <span className={`rounded px-2 py-0.5 font-bold ${queryRes.valid ? 'bg-emerald-100 text-emerald-800' : unknown.length ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>
-              {queryRes.valid ? 'allowlist 검증 통과' : unknown.length ? '뜻을 모르는 말이 있음' : '보안 정책 차단'}
+            <span className={`rounded px-2 py-0.5 font-bold ${queryRes.valid ? 'bg-emerald-100 text-emerald-800' : unknown.length || queryRes.unclear ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>
+              {queryRes.valid ? 'allowlist 검증 통과' : unknown.length ? '뜻을 모르는 말이 있음' : queryRes.unclear ? '질문을 알아듣지 못함' : '보안 정책 차단'}
             </span>
             <span className="text-slate-500">모델: {queryRes.model_used} · egress: {queryRes.egress_bytes} bytes</span>
           </div>
-          {queryRes.error && <div className={`font-medium ${unknown.length ? 'text-amber-800' : 'text-red-700'}`}>{queryRes.error}</div>}
+          {queryRes.error && <div className={`font-medium ${unknown.length || queryRes.unclear ? 'text-amber-800' : 'text-red-700'}`}>{queryRes.error}</div>}
           {!queryRes.valid && unknown.map((term) => <TermForm key={term} term={term} saveLabel="사전에 추가하고 다시 조회" onSaved={() => ask()} />)}
           {!queryRes.valid && unknown.length > 0 && (
             <button onClick={() => ask(true)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700">이 말을 빼고 조회</button>
@@ -594,7 +594,12 @@ export function AssistantPage() {
           {queryRes.applied_plan && (
             <pre className="rounded bg-slate-900 text-slate-100 p-3 text-[11px] overflow-x-auto">{JSON.stringify(queryRes.applied_plan, null, 2)}</pre>
           )}
-          {queryRes.rows?.length > 0 && FOUND[queryRes.applied_plan?.table] && <p className="font-semibold text-slate-800">{FOUND[queryRes.applied_plan.table](queryRes.rows.length)}</p>}
+          {queryRes.rows?.length > 0 && FOUND[queryRes.applied_plan?.table] && <p className="font-semibold text-slate-800">{FOUND[queryRes.applied_plan.table](queryRes.rows.length, queryRes.totals?.count, queryRes.applied_plan.order)}</p>}
+          {queryRes.valid && queryRes.rows?.length === 0 && <p className="font-semibold text-slate-800">{queryRes.open_outside_period > 0 ? '이 기간에 생긴 알림은 없습니다.' : '찾은 것이 없습니다.'} 카메라가 보지 못한 곳의 일은 알 수 없습니다.</p>}
+          {queryRes.open_outside_period > 0 && <p className="font-semibold text-amber-800">이 기간 밖에 처리가 끝나지 않은 알림이 {queryRes.open_outside_period}건 있습니다.</p>}
+          {queryRes.totals?.count > 1 && ([['많이 난 구역', queryRes.totals.zones], ['많이 나온 물건', queryRes.totals.objects]] as [string, { name: string; count: number }[]][]).map(([label, top]) => top.length > 0 && (
+            <p key={label} className="text-slate-700">{label}: {top.map((t) => `${t.name} ${t.count}건`).join(', ')}</p>
+          ))}
           {queryRes.rows?.length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-t border-slate-200">
