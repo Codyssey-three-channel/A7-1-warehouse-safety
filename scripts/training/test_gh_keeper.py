@@ -193,13 +193,18 @@ class SameSetupTests(unittest.TestCase):
 
 
 class QwenTests(unittest.TestCase):
-    def test_v7_is_kept_apart_from_v6(self) -> None:
+    def test_versions_are_kept_apart(self) -> None:
+        for version in ("v7", "v8"):
+            with self.subTest(version):
+                self.check_version(version)
+
+    def check_version(self, version: str) -> None:
         import gh_train
 
         import colab_qwen
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(gh_train, "RUNS", Path(tmp)), mock.patch.object(gh_train, "fetch", lambda what, target: target):
-            work = Path(tmp) / "qwen_v7_work"
+            work = Path(tmp) / f"qwen_{version}_work"
             work.mkdir()
             (work / "setting.json").write_text('{"bits": 16, "fast": true}', encoding="utf-8")
             seen = {}
@@ -208,13 +213,14 @@ class QwenTests(unittest.TestCase):
                 seen.update(tag=keeper.tag, patterns=keeper.patterns, command=command)
                 return 0
 
-            with mock.patch.multiple(colab_qwen, run_qwen=lambda *a: 0, check_data=lambda: None, trial=lambda *a: 0), \
+            with mock.patch.dict("os.environ"), mock.patch.multiple(colab_qwen, DATA=None, run_qwen=lambda *a: 0, check_data=lambda: None, trial=lambda *a: 0), \
                     mock.patch.object(k.GhKeeper, "run", run), mock.patch.object(k.GhKeeper, "restore", lambda keeper: None), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(gh_train.qwen(10, "v3"), 0)
-        self.assertEqual(seen["tag"], "training-qwen4b-v7")
-        self.assertIn(str(Path(tmp) / "qwen4b_v7"), seen["command"])
+                self.assertEqual(gh_train.qwen(10, "v3", version=version), 0)
+                self.assertEqual(colab_qwen.DATA.name, f"llm_qwen_{version}")
+        self.assertEqual(seen["tag"], f"training-qwen4b-{version}")
+        self.assertIn(str(Path(tmp) / f"qwen4b_{version}"), seen["command"])
         self.assertIn("--start", seen["command"])  # v3에서 이어 가르친다
-        self.assertFalse([p for p in seen["patterns"] if "v6" in p])
+        self.assertFalse([p for p in seen["patterns"] if version not in p])
         with self.assertRaises(SystemExit):
             gh_train.qwen(10, "v3", version="v6")
 

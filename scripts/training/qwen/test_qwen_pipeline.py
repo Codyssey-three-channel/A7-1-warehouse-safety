@@ -188,6 +188,43 @@ class DatasetTests(unittest.TestCase):
         self.assertTrue(data.check_plan(plan))
 
 
+class CrossedTests(unittest.TestCase):
+    """v8: 뜻 x 용어 x 말투"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.rows, _ = data.build_v8(7, 0.1, EVALS)
+        cls.four: dict[str, list] = {}
+        for row in cls.rows:
+            if "meaning" in row:
+                cls.four.setdefault(row["meaning"], []).append(row)
+
+    def test_every_meaning_is_asked_four_ways_with_one_answer(self) -> None:
+        self.assertEqual(len(self.four), sum(max(1, round(n * 0.1)) for n in data.CROSS_COUNTS.values()))
+        for rows in self.four.values():
+            self.assertEqual(len({"".join(r["question"].split()) for r in rows}), 4)
+            self.assertEqual(len({json.dumps(json.loads(r["answer"]) | {"unknown_terms": []}) for r in rows}), 1, rows[0]["question"])
+
+    def test_four_ways_stay_on_one_side(self) -> None:
+        tr, val = data.split(self.rows, 7)
+        self.assertFalse({r["group"] for r in tr} & {r["group"] for r in val})
+        self.assertFalse({r.get("meaning") for r in tr} & {r["meaning"] for r in val if "meaning" in r})
+
+    def test_words_and_server_agree(self) -> None:
+        self.assertEqual(data.server_check(self.rows), [])
+        for row in self.rows:
+            plan = json.loads(row["answer"])
+            for word in plan["unknown_terms"]:
+                self.assertIn(word, row["question"])
+            if row["kind"] == "glossary":  # 뜻이 적힌 용어 하나가 질문에 있다. 띄어쓰기는 달라도 된다
+                self.assertEqual(sum(data.norm(t) in data.norm(row["question"]) for t, _, _ in row["terms"]), 1, row["question"])
+
+    def test_same_seed_and_no_evaluation_question(self) -> None:
+        self.assertEqual(self.rows, data.build_v8(7, 0.1, EVALS)[0])
+        evals = [data._grams(p) for p in EVALS]
+        self.assertFalse([r["question"] for r in self.rows if data.too_close(r["question"], evals)])
+
+
 class TrainTests(unittest.TestCase):
     def test_decisive_part_skips_only_the_summary(self) -> None:
         class CharTokenizer:  # 글자 하나가 토큰 하나

@@ -36,7 +36,8 @@ LLAMA_BIN = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_TAG
 LLAMA_BIN_SHA = "c18a6b8f911517735661d5e8715c7f9a6136fc80e50a36431556f114ad29d56d"
 LLAMA_SRC = f"https://github.com/ggml-org/llama.cpp/archive/refs/tags/{LLAMA_TAG}.zip"
 LLAMA_DIR = ROOT / "models" / f"llama.cpp-{LLAMA_TAG}"
-DATA = ROOT / "data/processed/llm_qwen_v7"
+VERSION = os.environ.get("A7_QWEN_VERSION", "v7")  # 학습 자료의 판. gh_train.py가 정한다
+DATA = ROOT / f"data/processed/llm_qwen_{VERSION}"
 
 
 def paths(size: str) -> dict[str, Path]:
@@ -144,7 +145,7 @@ def prepare(size: str) -> None:
     print(f"{need['repo']}를 받는다 ({need['gb']}GB). 받다 멈추면 같은 명령으로 이어서 받는다", flush=True)
     snapshot_download(need["repo"], revision=need["revision"], local_dir=paths(size)["model"])
     get_llama()
-    script("build_llm_dataset.py", "--out", DATA)
+    script("build_llm_dataset.py", "--version", VERSION, "--out", DATA)
 
 
 def to_ollama(size: str, out: Path, version: str, adapter: Path | None, llama: Path) -> None:
