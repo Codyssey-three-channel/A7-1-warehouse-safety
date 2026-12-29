@@ -1,5 +1,6 @@
-# 서버에서 학습한 YOLO 가중치를 돌릴 때만 설치한다 (Ultralytics는 AGPL-3.0). 학습 때와 같은 버전이다
+# 서버에서 학습한 RF-DETR 가중치를 돌릴 때만 설치한다. rfdetr(Apache-2.0)은 물건 찾기, ultralytics(AGPL-3.0)는 물건 등록의 윤곽 찾기(MobileSAM)에 쓴다
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch==2.8.0
 torchvision==0.23.0
+rfdetr==1.13.2
 ultralytics==8.4.253

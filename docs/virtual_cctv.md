@@ -1,6 +1,6 @@
 # 가상 NVR·CCTV로 하는 시연
 
-학습한 모델(YOLO26s, 에폭 67)이 **평가 데이터의 사진**을 실제 현장과 같은 길로 받아 판정하는 시연이다.
+학습한 모델(RF-DETR Small)이 **평가 데이터의 사진**을 실제 현장과 같은 길로 받아 판정하는 시연이다.
 
 ```
 평가 사진 → 가상 NVR(mediamtx, RTSP 채널 3개) → 엣지 에이전트 3개(10초마다 촬영) → 중앙 서버(학습한 모델) → 화면
@@ -28,7 +28,7 @@
 
 | 준비물 | 넣는 곳 |
 |---|---|
-| 모델 `yolo26s_best_epoch67_run87.pt` (비공개 저장소 [`A7-1-models`](https://github.com/Codyssey-three-channel/A7-1-models)) | 저장소의 `models/` |
+| 모델 `rfdetr_small_best_2026-12-29.pth` ([받는 법](training_results_2026-12-23.md#5-모델-넣는-법)) | 저장소의 `models/` |
 | 위 촬영분 3개의 사진 186장 | `data/raw/virtual_cctv/` (3절) |
 | mediamtx, ffmpeg | 맥은 아래 명령. 윈도우는 `winget install Gyan.FFmpeg`와 [mediamtx 내려받기](https://github.com/bluenviron/mediamtx/releases) 뒤 PATH에 추가 |
 
@@ -61,7 +61,7 @@ python scripts/demo/virtual_nvr.py --photos D:/A7-1-data/runs/comparison_2026122
 **1번: 중앙 서버**
 
 ```bash
-DEMO_VIRTUAL_CCTV=true DETECTOR_BACKEND=yolo26 DETECTOR_WEIGHTS_PATH=models/yolo26s_best_epoch67_run87.pt \
+DEMO_VIRTUAL_CCTV=true DETECTOR_BACKEND=rfdetr DETECTOR_WEIGHTS_PATH=models/rfdetr_small_best_2026-12-29.pth \
 FACE_BLUR_ENABLED=true DATABASE_URL=sqlite:///./data/virtual_cctv.db LOCAL_STORAGE_DIR=data/storage/virtual_cctv \
 PYTHONPATH=backend .venv/bin/uvicorn app.main:app --port 8000
 ```

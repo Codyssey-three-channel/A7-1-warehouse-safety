@@ -45,7 +45,7 @@ def _ensure_scenes(db: Session, site: Site, scenes: list[dict], facility: str, l
     """가상 카메라와 구역이 없으면 만든다. 모의 탐지기로는 화면을 실제로 볼 수 없어 켜지지 않는다."""
     if get_detector_adapter().model_id.startswith("mock"):
         raise RuntimeError(
-            f"{env_name}=true에는 학습한 모델이 필요합니다. DETECTOR_BACKEND=yolo26과 DETECTOR_WEIGHTS_PATH를 확인하고 "
+            f"{env_name}=true에는 학습한 모델이 필요합니다. DETECTOR_BACKEND=rfdetr과 DETECTOR_WEIGHTS_PATH를 확인하고 "
             "pip install -r backend/requirements-detector.txt를 실행하세요."
         )
     if db.get(Camera, scenes[0]["camera_id"]):

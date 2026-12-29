@@ -29,8 +29,8 @@ services:
       BOOTSTRAP_ADMIN_TOKEN: ${BOOTSTRAP_ADMIN_TOKEN:?BOOTSTRAP_ADMIN_TOKEN is required for initial admin setup}
       DATABASE_URL: postgresql+psycopg://app_rw:${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is required}@postgres:5432/safety_cv
       LLM_RO_DATABASE_URL: postgresql+psycopg://llm_ro:${POSTGRES_LLM_RO_PASSWORD:?POSTGRES_LLM_RO_PASSWORD is required}@postgres:5432/safety_cv
-      DETECTOR_BACKEND: ${DETECTOR_BACKEND:-yolo26}
-      DETECTOR_WEIGHTS_PATH: ${DETECTOR_WEIGHTS_PATH:-/models/yolo26s_best_epoch67_run87.pt}
+      DETECTOR_BACKEND: ${DETECTOR_BACKEND:-rfdetr}
+      DETECTOR_WEIGHTS_PATH: ${DETECTOR_WEIGHTS_PATH:-/models/rfdetr_small_best_2026-12-29.pth}
       LLM_BACKEND: ${LLM_BACKEND:-api}
       STORAGE_BACKEND: minio
       MINIO_BUCKET_EVIDENCE: ${MINIO_BUCKET_EVIDENCE:-evidence}
@@ -60,8 +60,8 @@ services:
       ENABLE_DEMO_SEED: "false"
       ENABLE_DEMO_ENDPOINTS: "false"
       ALLOW_MOCK_FALLBACK: "false"
-      DETECTOR_BACKEND: ${DETECTOR_BACKEND:-yolo26}
-      DETECTOR_WEIGHTS_PATH: ${DETECTOR_WEIGHTS_PATH:-/models/yolo26s_best_epoch67_run87.pt}
+      DETECTOR_BACKEND: ${DETECTOR_BACKEND:-rfdetr}
+      DETECTOR_WEIGHTS_PATH: ${DETECTOR_WEIGHTS_PATH:-/models/rfdetr_small_best_2026-12-29.pth}
     stop_grace_period: 30s
 
   # 카메라가 서버와 같은 망에 있을 때만 쓴다 (--profile edge). 현장 장비에 따로 둘 때는 edge/의 systemd 파일을 쓴다

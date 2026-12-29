@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """3D 평가 영상 16편을 하루치 기록으로 만들어 알림 횟수를 센다 (A1, A4, 이슈 39).
 
-  DETECTOR_WEIGHTS_PATH=models/yolo26s_best_epoch67_run87.pt \\
+  DETECTOR_WEIGHTS_PATH=models/rfdetr_small_best_2026-12-29.pth \\
     python scripts/demo/demo_day.py docs/assets/eval_videos --out data/demo_day
 
 - 카메라 16대가 00:00부터 23:59까지 30초마다 한 장씩 찍는다(카메라마다 2,880장).
@@ -225,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     if cache.exists():
         seen = json.loads(cache.read_text(encoding="utf-8"))
     else:
-        os.environ.setdefault("DETECTOR_BACKEND", "yolo26")
+        os.environ.setdefault("DETECTOR_BACKEND", "rfdetr")
         with get_context("spawn").Pool(1) as pool:
             seen = pool.apply(_watch, (a.videos, starts))
         cache.write_text(json.dumps(seen), encoding="utf-8")

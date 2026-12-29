@@ -130,12 +130,14 @@ RF-DETR과 견주는 학습에는 넣지 않는다. 두 모델이 같은 자료�
 
 ## 5. 모델 넣는 법
 
-1. 비공개 저장소 [`A7-1-models`](https://github.com/Codyssey-three-channel/A7-1-models)의 `yolo-2026-12-23` 폴더에서 `yolo26s_best_epoch67_run87.pt`를 받아 이 저장소의 `models/` 폴더에 넣는다. 이 폴더는 Git에 올라가지 않는다.
+**2026-12-30부터 RF-DETR만 쓴다**([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)).
+
+1. 비공개 저장소의 [릴리스](https://github.com/Codyssey-three-channel/A7-1-models/releases/tag/training-rfdetr-all-photos)에서 `00096_model__checkpoint_best_total.pth`(128MB)를 받는다. 이름을 `rfdetr_small_best_2026-12-29.pth`로 바꿔 이 저장소의 `models/` 폴더에 넣는다. 이 폴더는 Git에 올라가지 않는다.
 2. `.env.prod`를 확인한다. 예시 파일에 이미 적혀 있다.
 
    ```
-   DETECTOR_BACKEND=yolo26
-   DETECTOR_WEIGHTS_PATH=/models/yolo26s_best_epoch67_run87.pt
+   DETECTOR_BACKEND=rfdetr
+   DETECTOR_WEIGHTS_PATH=/models/rfdetr_small_best_2026-12-29.pth
    MODELS_DIR=./models
    ```
 
@@ -143,7 +145,8 @@ RF-DETR과 견주는 학습에는 넣지 않는다. 두 모델이 같은 자료�
 
 | 파일 | SHA-256 |
 |---|---|
-| `yolo26s_best_epoch67_run87.pt` | `7115bb4eb363e7ef41aaaa997ff1d31f0461b971fa74e26db73a0dae865dd391` |
+| `rfdetr_small_best_2026-12-29.pth` | `700d43c94e04d1ae974962f626ca3dff2c4ef9799aa1ccde52721970b0e8b120` |
+| `yolo26s_best_epoch67_run87.pt` (전에 쓰던 것) | `7115bb4eb363e7ef41aaaa997ff1d31f0461b971fa74e26db73a0dae865dd391` |
 | `yolo26s_last_epoch87_run87.pt` | `53a49964d1e72d035e776850931b95edef37372d6ce495fa89620524dbbb8958` |
 | `yolov8n_best_epoch98_run100.pt` | `bf480493a0623109872c7e7e2b4ccfdaa3c2ed84c735689ea74c35940c0b6045` |
 

@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends fonts-nanum && 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# 학습한 YOLO 가중치를 서버에서 돌릴 때만 켠다 (이미지가 커진다)
+# 학습한 RF-DETR 가중치를 서버에서 돌릴 때만 켠다 (이미지가 커진다)
 ARG WITH_DETECTOR=0
 COPY requirements-detector.txt .
 RUN if [ "$WITH_DETECTOR" = 1 ]; then \
@@ -18,7 +18,7 @@ RUN if [ "$WITH_DETECTOR" = 1 ]; then \
       && pip install --no-cache-dir -r requirements-detector.txt; \
     fi
 # 폐쇄망에서 추가 설치나 내려받기를 시도하지 않게 한다
-ENV YOLO_CONFIG_DIR=/tmp/ultralytics YOLO_AUTOINSTALL=false YOLO_OFFLINE=true
+ENV YOLO_CONFIG_DIR=/tmp/ultralytics YOLO_AUTOINSTALL=false YOLO_OFFLINE=true HF_HUB_OFFLINE=1 MPLCONFIGDIR=/tmp/matplotlib
 
 COPY alembic.ini ./alembic.ini
 COPY alembic ./alembic

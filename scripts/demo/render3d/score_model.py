@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """학습 모델이 3D 평가 영상을 어떻게 보는지 정답과 견준다. 서버와 같은 판정 코드를 쓴다.
 
-  DETECTOR_BACKEND=yolo26 DETECTOR_WEIGHTS_PATH=models/yolo26s_best_epoch67_run87.pt \\
+  DETECTOR_BACKEND=rfdetr DETECTOR_WEIGHTS_PATH=models/rfdetr_small_best_2026-12-29.pth \\
     python scripts/demo/render3d/score_model.py <영상 폴더> [--out 결과.json]
 
 영상마다 10초에 한 장씩 뽑아 두 방식으로 판정한다.

@@ -28,7 +28,7 @@ sys.path[:0] = [str(ROOT / "scripts" / "demo"), str(ROOT / "scripts" / "ops")]
 from setup_notify import FILE as NOTIFY, ca_env, read_values  # noqa: E402
 from virtual_nvr import port_is_open, server_is_up  # noqa: E402
 
-WEIGHTS = ROOT / "models" / "yolo26s_best_epoch67_run87.pt"
+WEIGHTS = ROOT / "models" / "rfdetr_small_best_2026-12-29.pth"
 DB = ROOT / "data" / "live_cameras.db"
 OUT = ROOT / "data" / "live_check"
 API, SCREEN = 8000, 5173
@@ -48,10 +48,10 @@ STEPS = """
 def problems() -> list[str]:
     """빠진 준비물과 고치는 명령."""
     out = []
-    if missing := [m for m in ("uvicorn", "cv2", "ultralytics") if importlib.util.find_spec(m) is None]:
+    if missing := [m for m in ("uvicorn", "cv2", "rfdetr") if importlib.util.find_spec(m) is None]:
         out.append(f"{', '.join(missing)}이(가) 없습니다: {PYTHON} -m pip install -r backend/requirements.txt -r backend/requirements-detector.txt")
     if not WEIGHTS.is_file():
-        out.append(f"모델이 없습니다. 비공개 저장소 A7-1-models의 yolo-2026-12-23에서 받아 {WEIGHTS.relative_to(ROOT)}에 넣으세요.")
+        out.append(f"모델이 없습니다. 비공개 저장소 A7-1-models의 릴리스 training-rfdetr-all-photos에서 00096_model__checkpoint_best_total.pth를 받아 이름을 바꿔 {WEIGHTS.relative_to(ROOT)}에 넣으세요.")
     if not shutil.which("npm"):
         out.append("npm이 없습니다: " + ("winget install OpenJS.NodeJS.LTS (설치한 뒤 창을 새로 연다)" if WINDOWS else "brew install node"))
     elif not (ROOT / "frontend" / "node_modules").is_dir():
@@ -63,7 +63,7 @@ def problems() -> list[str]:
 def server_env() -> dict[str, str]:
     return {
         **os.environ, **ca_env(), **read_values(NOTIFY),
-        "DEMO_LIVE_CAMERAS": "true", "DETECTOR_BACKEND": "yolo26", "DETECTOR_WEIGHTS_PATH": str(WEIGHTS),
+        "DEMO_LIVE_CAMERAS": "true", "DETECTOR_BACKEND": "rfdetr", "DETECTOR_WEIGHTS_PATH": str(WEIGHTS),
         "FACE_MODEL_PATH": str(ROOT / "models" / "face_detection_yunet_2023mar.onnx"), "DATABASE_URL": f"sqlite:///{DB}",
         "LOCAL_STORAGE_DIR": str(ROOT / "data" / "storage" / "live_cameras"), "PYTHONPATH": str(ROOT / "backend"), "PYTHONUTF8": "1",
     }
