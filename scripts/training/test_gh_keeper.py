@@ -192,6 +192,33 @@ class SameSetupTests(unittest.TestCase):
         self.assertFalse(same_setup(old, old | {"model": "/content/Qwen3.5-9B"}))
 
 
+class QwenTests(unittest.TestCase):
+    def test_v7_is_kept_apart_from_v6(self) -> None:
+        import gh_train
+
+        import colab_qwen
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(gh_train, "RUNS", Path(tmp)), mock.patch.object(gh_train, "fetch", lambda what, target: target):
+            work = Path(tmp) / "qwen_v7_work"
+            work.mkdir()
+            (work / "setting.json").write_text('{"bits": 16, "fast": true}', encoding="utf-8")
+            seen = {}
+
+            def run(keeper, command, cwd):
+                seen.update(tag=keeper.tag, patterns=keeper.patterns, command=command)
+                return 0
+
+            with mock.patch.multiple(colab_qwen, run_qwen=lambda *a: 0, check_data=lambda: None, trial=lambda *a: 0), \
+                    mock.patch.object(k.GhKeeper, "run", run), mock.patch.object(k.GhKeeper, "restore", lambda keeper: None), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(gh_train.qwen(10, "v3"), 0)
+        self.assertEqual(seen["tag"], "training-qwen4b-v7")
+        self.assertIn(str(Path(tmp) / "qwen4b_v7"), seen["command"])
+        self.assertIn("--start", seen["command"])  # v3에서 이어 가르친다
+        self.assertFalse([p for p in seen["patterns"] if "v6" in p])
+        with self.assertRaises(SystemExit):
+            gh_train.qwen(10, "v3", version="v6")
+
+
 class YoloTests(unittest.TestCase):
     def test_saved_names_are_plain_letters_and_photos_stay_home(self) -> None:
         """릴리스는 한글 파일 이름을 바꿔 버려 되찾지 못한다. 사진과 zip은 올리지 않는다."""

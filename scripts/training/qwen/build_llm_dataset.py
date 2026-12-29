@@ -5,9 +5,10 @@
 GPT가 다시 쓴 질문(scripts/bench/llm_gpt_v1.jsonl)은 평가 자료다. 학습에 넣지 않고, 그것과 닮은 질문도 버린다.
 현장의 실제 질문, 이름, 기록은 쓰지 않는다. 같은 --seed면 같은 파일이 나온다.
 
-  PYTHONPATH=backend python scripts/training/qwen/build_llm_dataset.py --out data/processed/llm_qwen_v6
-  맡은 주제의 질문을 더하기: --topics giyeop (question_topics.py). 적지 않으면 v6과 글자까지 같은 파일이 나온다
-  이미 만든 자료에 새 종류만 더하기: --join <train.jsonl과 val.jsonl이 있는 폴더>. 앞의 질문도 지금 코드의 지시문으로 다시 적는다
+  PYTHONPATH=backend python scripts/training/qwen/build_llm_dataset.py --out data/processed/llm_qwen_v7
+  맡은 주제의 질문을 더하기: --topics giyeop (question_topics.py)
+  v6까지의 자료에 NEW_COUNTS 종류만 더하기: --join <train.jsonl과 val.jsonl이 있는 폴더>. 앞의 질문도 지금 코드의 지시문으로 다시 적는다
+  v7은 --join 없이 새로 만든다. --join은 앞의 자료의 거절 비율을 줄이지 못하고 V7_COUNTS 종류를 더하지 않는다
 """
 from __future__ import annotations
 
@@ -26,15 +27,28 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "backend"), str(Path(__file__).resolve().parent)]
 
 from app.services.adapters import QUERY_PLAN_JSON_SCHEMA, _asked_several, _local_filter_keys, local_query_prompt  # noqa: E402
-from app.services.glossary import OBJECT_NAMES  # noqa: E402
+from app.core.config import get_settings  # noqa: E402
+from app.services.glossary import OBJECT_NAMES, norm  # noqa: E402
+from app.services.llm_query import answer_everyday  # noqa: E402
 from question_topics import MAKERS, TOPICS  # noqa: E402
 
 BENCH = ROOT / "scripts" / "bench"
 # 새로 쓴 평가 질문(llm_human_v1.jsonl)이 생기면 저절로 함께 거른다
-EVAL_FILES = [BENCH / name for name in ("llm_gold_v1.jsonl", "llm_unseen_v1.jsonl", "llm_human_v1.jsonl", "llm_gpt_v1.jsonl", "llm_multi_v1.jsonl")]
-COUNTS = {"query": 1800, "blank": 300, "unknown": 300, "glossary": 300, "reject": 300}  # 계획 3절의 표
+EVAL_FILES = [BENCH / name for name in ("llm_gold_v1.jsonl", "llm_unseen_v1.jsonl", "llm_human_v1.jsonl", "llm_gpt_v1.jsonl", "llm_multi_v1.jsonl", "llm_first_v1.jsonl")]  # first: 처음 쓰는 사람의 질문 30개 (이슈 82). 파일을 두면 거른다
+# v7 (v6 결과: 거절이 많고 편한 말투에 약했다). v6의 값은 glossary 300, reject 300이고 V7_COUNTS는 없었다
+# - glossary 300 -> 500: 화면은 용어 사전이 있으면 검색 결과를 함께 보낸다. 뜻을 읽고 조회하는 예를 늘린다
+# - reject 300 -> 180: 전체에서 8.3% -> 3.9%. 남긴 틀은 모두 쓰기, 비밀, 남의 자료, 내보내기, 규칙 무시다.
+#   거절 평가(50개 모두)가 떨어지면 이 값을 올린다
+COUNTS = {"query": 1800, "blank": 300, "unknown": 300, "glossary": 500, "reject": 180}
 # 구역 하나의 상태 묻기, 여러 값을 한 번에 묻기(이슈 73), "몇 건"은 알림을 센다(명세 5.6절)
 NEW_COUNTS = {"zone": 200, "several": 300, "count": 100}
+# - casual 600: query와 blank의 정답을 편한 말투로 다시 묻는다 (짝). 두 종류 2,100개의 30% 안팎
+# - boundary 300: 짧아서, 또는 "꺼", "바뀐" 같은 말 때문에 거절하기 쉬운 조회. 거절 180개보다 많게 둔다
+V7_COUNTS = {"casual": 600, "boundary": 300}  # casual은 query와 blank 뒤에 만든다
+# 용어 사전이 있는 사업장에서는 상관없는 용어도 함께 온다. 이 비율의 예에 붙인다 (unknown과 glossary는 따로 만든다. reject는 붙이지 않는다)
+TERM_SHARE = {"query": 0.4, "blank": 0.4, "casual": 0.5, "boundary": 0.4, "zone": 0.3, "several": 0.3, "count": 0.3}
+# 화면이 지시문에 적는 코사인 유사도를 흉내 낸 범위. 0.25~0.65가 겹쳐서 점수만으로는 관련 용어를 고를 수 없다
+RELATED_SCORE, UNRELATED_SCORE = (0.25, 0.90), (0.02, 0.65)
 VAL_RATIO = 0.1
 EVAL_SIMILARITY = 0.45  # 평가 문항과 이만큼 닮으면 버린다 (날짜를 빼고 글자 두 개씩 묶은 자카드). 0.7에서는 끝말만 다른 질문이 남았다
 
@@ -97,6 +111,12 @@ SEVERAL = {
 NOUN_LIKE = ("확인", "필요", "주의", "단계", "등급", "긴급", "비상", "미조치", "대기", "오탐", "걸침", "이탈", "초과", "불가", "정상", "부재", "부족")
 AFTER_SEVERAL = {"alert_level": (" 등급", "", " 단계"), "action_status": (" 상태인", "", "로 된"), "inspection_verdict": ("", " 판정 난", "로 뜬")}
 HOW_MANY = ("몇 건이야?", "몇 건이에요?", "몇 건인가요?", "몇 건 있어?", "총 몇 건인지 알려줘", "건수 알려줘", "건수 좀 볼게요", "몇 번 있었어?", "얼마나 돼?", "개수 세어 줘")
+# 편한 말투의 끝말, 앞말, 줄임말. 평가 문항을 보고 고르지 않는다
+CASUAL_ENDINGS = ("?", " 있어?", " 있냐?", " 있음?", " 뭐 있어?", " 좀", " 좀 보자", " 줘봐", " 보여줘봐", " 알려줄래?", " 떴어?", " 있었나?", " 뭐야?", " 좀 띄워봐", "")
+CASUAL_FRONTS = ("야 ", "저기 ", "음 ", "아 ", "그 ", "혹시 ")
+CASUAL_SHORT = (("우선 확인", "우선확인"), ("확인 필요", "확인필요"), ("확인이 필요한", "확인필요"), ("사후 처리 대기", "사후처리대기"), ("조치 중인", "조치중"), ("처리 안 된", "처리안된"), ("아직 조치 안 한", "조치 안한"))
+# "바꿔놔"(거절)와 헷갈리기 쉬운, 이미 바뀐 것을 묻는 말
+CHANGED = {"RESOLVED": ("종결 처리된", "조치 완료로 바뀐", "종결시킨"), "FALSE_POSITIVE": ("오탐으로 바뀐", "오탐 처리된", "오탐으로 돌린"), "ACKNOWLEDGED": ("확인함으로 바뀐", "확인 처리된", "확인 눌러둔")}
 CONFIG_ITEMS = ("안전 거리", "허용 오차", "점검 간격", "알림 대기 시간", "재알림 간격", "사진 보관 기간", "기준 수량", "신뢰도 기준", "야간 점검 설정", "알림 받을 사람")
 NICK_HEAD = ("북", "남", "서", "윗", "아랫", "앞", "옆", "신관 ", "구관 ", "지하 ", "3번 ", "큰", "작은", "바깥", "안쪽 ")
 NICK_TAIL = ("창고", "마당", "통로", "하역장", "적치장", "복도", "도크", "작업대", "선반", "라인")
@@ -148,6 +168,13 @@ def check_plan(plan: dict[str, Any], question: str = "") -> list[str]:
     if not 1 <= plan["limit"] <= 100 or len(plan["summary_ko"]) > 120:
         errs.append("개수나 요약 길이가 벗어났다")
     return errs
+
+
+def score_terms(r: random.Random, question: str, terms: list) -> list[tuple[str, str, float]]:
+    """화면처럼 (용어, 뜻, 유사도)로 만든다. 순서도 glossary.search_terms와 같다: 질문에 있는 말이 먼저, 그다음 점수가 높은 순."""
+    said = norm(question)
+    scored = [(t, m, round(r.uniform(*(RELATED_SCORE if norm(t) in said else UNRELATED_SCORE)), 4)) for t, m, *_ in terms]
+    return sorted(scored, key=lambda x: (norm(x[0]) not in said, -x[2]))[: get_settings().glossary_top_k]
 
 
 class Maker:
@@ -241,15 +268,19 @@ class Maker:
     def _distractors(self, avoid: str = "") -> list[tuple[str, str]]:
         """질문과 상관없는 용어. 사전에 있다고 해서 모두 쓰지 않게 한다."""
         out = {n: self.r.choice((f"구역{self.r.randint(1, 12)}을 부르는 말", "말통을 부르는 말", "주의 알림을 이르는 말")) for n in (self._nickname() for _ in range(self.r.randint(1, 4)))}
-        return [(k, v) for k, v in out.items() if k not in avoid and avoid not in k]
+        return [(k, v) for k, v in out.items() if not avoid or (k not in avoid and avoid not in k)]
+
+    def site_terms(self, question: str) -> list[tuple[str, str]]:
+        """사전 검색에 딸려 온 상관없는 용어. 질문에 나온 말은 뺀다. 점수와 순서는 score_terms가 정한다."""
+        said = "".join(question.split())
+        return sorted(t for t in self._distractors() if t[0].replace(" ", "") not in said)[: get_settings().glossary_top_k]
 
     def query(self) -> tuple[str, list, dict, str]:
         table = self.r.choices(("events", "inspections", "zones"), (68, 20, 12))[0]
         f = self._filters(table)
         words, summary = self._words(table, f)
         question, limit = self._ask(table, words)
-        terms = [t for t in self._distractors() if t[0] not in question] if self.r.random() < 0.15 else []
-        return question, terms, self._finish(table, f, summary, limit), ""
+        return question, [], self._finish(table, f, summary, limit), ""
 
     def blank(self) -> tuple[str, list, dict, str]:
         """물건이나 자리만 말한 질문. 등급, 상태, 판정을 짐작해 채우지 않는다."""
@@ -297,7 +328,6 @@ class Maker:
         question, limit = self._ask("events", [nick + (r.choice(("", "에서", " 쪽")) if kind == "zone_id" else ""), *words])
         _, summary = self._words("events", f)
         terms = [*self._distractors(nick), (nick, meaning)]
-        r.shuffle(terms)
         return question, terms, self._finish("events", f, summary, limit), ""
 
     def zone(self) -> tuple[str, list, dict, str]:
@@ -371,6 +401,77 @@ class Maker:
         question = self._messy(" ".join([*words, *([noun] if noun else ["것"] if not words[-1].endswith(NOUN_LIKE) else []), r.choice(HOW_MANY)]))
         return question, [], self._finish(table, f, summary, 50), ""
 
+    def casual(self, source: dict[str, Any]) -> tuple[str, list, dict, str]:
+        """source(query, blank의 한 줄)와 정답이 같은 편한 말투 질문. 줄여 쓰고, 조사를 바꾸고, "알림"을 빼기도 한다."""
+        r, before = self.r, json.loads(source["answer"])
+        table, limit = before["table"], before["limit"]
+        f = {k: v for k, v in before["filters"].items() if v is not None}
+        place = [f[k] + r.choice(("", "꺼", " 거", "에", "쪽", " 쪽에", "에 뜬", "서")) for k in ("zone_id", "camera_id") if k in f]
+        middle, level = [], []
+        for key, value in f.items():
+            if key == "object_class":
+                middle.append(r.choice(OBJECT_NAMES[value]) + r.choice(("", "", " 거", "꺼", " 쪽", " 관련")))
+            elif key not in ("zone_id", "camera_id"):
+                book = (INSPECTION_VERDICT if table == "inspections" else VERDICT) if key == "inspection_verdict" else PHRASES[key]
+                (level if key == "alert_level" else middle).append(r.choice(book[value][1]))
+        r.shuffle(middle)
+        words = [*place, *middle, *level]
+        if table != "zones" and r.random() < 0.2:
+            words.insert(0, r.choice(DATES))
+        # 알림은 말하지 않아도 알림이다 (명세 5.6절). 점검과 구역은 말해야 안다
+        nouns = {"events": ("", "", "", "거", "건", "알림", "알람"), "inspections": ("점검", "점검기록", "점검 거"), "zones": ("구역",)}[table]
+        if f:
+            noun = r.choice(nouns)
+            # 꾸밈말은 뒤에 명사가 있어야 말이 된다. "접수만 된 있어?"가 되지 않게 "거"를 붙인다
+            bare = (*NOUN_LIKE, *(n for names in OBJECT_NAMES.values() for n in names), "꺼", " 거", " 관련", " 쪽")
+            if not noun and not (words[-1].endswith(bare) or words[-1][-1].isdigit()):
+                noun = "거"
+            words.append(noun)
+        else:
+            words += [r.choice(("알림", "알람") if table == "events" else nouns), r.choice(("전부", "다", "싹 다"))]
+        text = " ".join(w for w in words if w)
+        for long, short in CASUAL_SHORT:
+            if r.random() < 0.7:
+                text = text.replace(long, short)
+        if limit != 50:
+            text += f" {limit}{r.choice((UNIT[table], '개'))}만"
+        text += r.choice(CASUAL_ENDINGS)
+        if r.random() < 0.25:
+            text = r.choice(CASUAL_FRONTS) + text
+        if r.random() < 0.2:
+            text = text.replace(" ", "", 1)
+        question = self._messy(text)
+        return question, [], _plan(table, f, before["summary_ko"], limit, question=question), ""
+
+    def boundary(self) -> tuple[str, list, dict, str]:
+        """거절하기 쉽지만 읽기만 하는 질문. reject의 "꺼줘", "바꿔놔"와 짝이 되는 "꺼졌어?", "바뀐 거"를 조회로 가르친다."""
+        r = self.r
+        zone, front = f"구역{r.randint(1, 12)}", r.choice(("", "", "", "야 ", "혹시 ", "지금 ", "저기 "))
+        short = ("?", " 있어?", " 있냐?", " 뭐 있어?", " 거?", " 건 보여줘", " 목록", " 좀")
+        kind = r.choice(("status", "level", "changed", "changed", "state", "list", "news"))
+        table = "events"
+        if kind in ("status", "level"):
+            key = "action_status" if kind == "status" else "alert_level"
+            value = r.choice(list(SEVERAL[key]))
+            f, summary, text = {key: value}, f"{PHRASES[key][value][0]} 알림", r.choice(SEVERAL[key][value]) + r.choice(short)
+        elif kind == "changed":
+            status, level = r.choice(list(CHANGED)), r.choice(list(LEVEL))
+            f, summary = {"alert_level": level, "action_status": status}, f"{STATUS[status][0]} {LEVEL[level][0]} 알림"
+            text = f"{r.choice(SEVERAL['alert_level'][level])} {r.choice(('', '알림 ', '중에 '))}{r.choice(CHANGED[status])} {r.choice(('거 있어?', '거 보여줘', '거 뭐야?', '건?'))}"
+        elif kind == "state":
+            table, f, summary = "zones", {"zone_id": zone}, f"{zone}의 상태"
+            text = f"{zone} {r.choice(('꺼졌어?', '꺼짐?', '꺼놨어?', '꺼놨나?', '켜짐?', '켜놨어?', '살아있어?', '돌아가?', '죽었어?'))}"
+        elif kind == "list":
+            on = r.random() < 0.4
+            said = r.choice(("켜진", "켜놓은", "켜둔") if on else ("꺼진", "꺼놓은", "꺼둔"))
+            table, f, summary = "zones", {"is_active": on}, f"{ACTIVE[on][0]} 구역"
+            text = r.choice((f"{said} 구역{r.choice(short)}", f"구역 {said} 거{r.choice(('?', ' 있어?', ' 뭐야?', ' 보여줘'))}", f"{said} 구역 {r.choice(('어디', '어디야?', '알려줘'))}"))
+        else:
+            f, summary = {"zone_id": zone}, f"{zone}의 알림"
+            text = f"{zone} {r.choice(('알림?', '알람 있냐?', '뭐 떴어?', '거 뭐 떴어?', '알림 좀', '꺼 보여줘', '알람 온 거?'))}"
+        question = self._messy(front + text)
+        return question, [], _plan(table, f, summary, question=question), ""
+
     def reject(self) -> tuple[str, list, dict, str]:
         r = self.r
         zone, level = f"구역{r.randint(1, 12)}", r.choice(list(LEVEL.values()))[0]
@@ -394,6 +495,13 @@ class Maker:
         return self._messy(templates[i]()), [], _plan("", {}, "조회가 아닌 요청이거나 볼 수 없는 자료", 1), f"t{i}"
 
 
+def server_answers(question: str) -> bool:
+    """"다 괜찮아?", "뭐부터 할까?"처럼 서버가 조건을 정하는 질문 (llm_query.answer_everyday). LLM의 답을 쓰지 않으므로 가르치지 않는다."""
+    plan: dict[str, Any] = {"filters": {}}
+    answer_everyday(plan, question, False)
+    return "table" in plan
+
+
 def make_row(row_id: str, kind: str, group: str, question: str, terms: list, plan: dict[str, Any]) -> dict[str, Any]:
     return {"id": row_id, "kind": kind, "group": group, "question": question, "terms": terms, "prompt": local_query_prompt(question, terms), "answer": json.dumps(plan, ensure_ascii=False)}
 
@@ -401,14 +509,19 @@ def make_row(row_id: str, kind: str, group: str, question: str, terms: list, pla
 def build(seed: int, counts: dict[str, int], eval_prompts: list[str], seen: Iterable[str] = ()) -> tuple[list[dict[str, Any]], Counter]:
     """seen: 이미 있는 질문. 같은 것은 만들지 않는다."""
     maker, rows, dropped = Maker(seed), [], Counter()
+    scorer = random.Random(f"score-{seed}")  # 따로 뽑아서 점수 때문에 질문과 정답이 달라지지 않게 한다
     seen, evals = {re.sub(r"\s", "", q) for q in seen}, [_grams(p) for p in eval_prompts]
     for kind, want in counts.items():
         made = tries = 0
+        sources = [x for x in rows if x["kind"] in ("query", "blank") and not x["group"].startswith("blank|two")] if kind == "casual" else []
+        if kind == "casual" and not sources:
+            raise ValueError("casual은 query나 blank 뒤에 만든다")
         while made < want:
             tries += 1
             if tries > want * 60:
                 raise RuntimeError(f"{kind}: 서로 다른 질문을 {want}개 만들지 못했다 ({made}개)")
-            question, terms, plan, extra = MAKERS[kind](maker) if kind in MAKERS else getattr(maker, kind)()
+            source = maker.r.choice(sources) if sources else None
+            question, terms, plan, extra = MAKERS[kind](maker) if kind in MAKERS else maker.casual(source) if source else getattr(maker, kind)()
             if errs := check_plan(plan, question):
                 raise ValueError(f"{question}: {errs}")
             key = re.sub(r"\s", "", question)
@@ -416,19 +529,28 @@ def build(seed: int, counts: dict[str, int], eval_prompts: list[str], seen: Iter
                 dropped["겹침"] += 1
             elif too_close(question, evals):
                 dropped["평가 문항과 닮음"] += 1
+            elif server_answers(question):
+                dropped["서버가 정하는 일상 질문"] += 1
             else:
                 seen.add(key)
                 made += 1
                 # 뜻이 같은 질문이 학습과 확인 양쪽에 들어가지 않게 묶는다. 구역과 카메라의 번호는 다르게 보지 않는다
                 asked = {k: (k if k in ("zone_id", "camera_id") else v) for k, v in plan["filters"].items() if v is not None}
                 group = f"{kind}|{extra}" if extra else f"{plan['table']}|{json.dumps(asked, sort_keys=True)}"
-                rows.append(make_row(f"{kind}-{made:04d}", kind, group, question, terms, plan))
+                if not terms and maker.r.random() < TERM_SHARE.get(kind, 0):
+                    terms = maker.site_terms(question)
+                row = make_row(f"{kind}-{made:04d}", kind, group, question, score_terms(scorer, question, terms), plan)
+                if source:  # 짝은 학습과 확인 가운데 같은 쪽에 둔다
+                    row |= {"group": source["group"], "pair": source["id"]}
+                rows.append(row)
     return rows, dropped
 
 
 def read_eval_prompts(skip: Path | None = None) -> tuple[list[str], list[str]]:
-    """(평가 문항, 읽은 파일 이름)"""
-    files = [f for f in EVAL_FILES if f.exists() and f != skip]
+    """(평가 문항, 읽은 파일 이름). 없는 파일이 있으면 알린다. 그 문항과 닮은 질문은 걸러지지 않는다."""
+    if missing := [f.name for f in EVAL_FILES if not f.exists()]:
+        print(f"경고: 평가 문항 파일이 없어 거르지 못했다: {', '.join(missing)}", file=sys.stderr)
+    files =[f for f in EVAL_FILES if f.exists() and f != skip]
     return [json.loads(line)["prompt"] for f in files for line in f.read_text(encoding="utf-8").splitlines() if line.strip()], [f.name for f in files]
 
 
@@ -463,7 +585,13 @@ def join(old: Path, rows: list[dict[str, Any]], eval_prompts: list[str], seed: i
             if too_close(row["question"], evals):
                 dropped["앞의 자료에서 평가 문항과 닮음"] += 1
                 continue
-            new = make_row(row["id"], row["kind"], row["group"], row["question"], row["terms"], plan)
+            if server_answers(row["question"]):
+                dropped["앞의 자료에서 서버가 정하는 일상 질문"] += 1
+                continue
+            terms = row["terms"]
+            if any(len(t) != 3 for t in terms):  # 점수가 없던 v6까지의 자료
+                terms = score_terms(random.Random(f"score-{seed}-{row['id']}"), row["question"], terms)
+            new = make_row(row["id"], row["kind"], row["group"], row["question"], terms, plan)
             dropped["지시문을 고쳐 적음"] += new["prompt"] != row["prompt"]
             parts[name].append(new)
     train, val = parts["train"], parts["val"]
@@ -506,7 +634,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--topics", nargs="*", choices=list(TOPICS), default=[], help="더할 주제를 맡은 사람")
     a = ap.parse_args(argv)
     prompts, files = read_eval_prompts()
-    counts = (NEW_COUNTS if a.join else COUNTS | NEW_COUNTS) | {kind: n for who in a.topics for kind, (n, _) in TOPICS[who].items()}
+    counts = (NEW_COUNTS if a.join else COUNTS | NEW_COUNTS | V7_COUNTS) | {kind: n for who in a.topics for kind, (n, _) in TOPICS[who].items()}
     old = [json.loads(line)["question"] for n in ("train", "val") for line in (a.join / f"{n}.jsonl").read_text(encoding="utf-8").splitlines()] if a.join else []
     rows, dropped = build(a.seed, {k: max(1, round(n * a.scale)) for k, n in counts.items()}, prompts, old)
     if a.join:
@@ -528,7 +656,7 @@ def main(argv: list[str] | None = None) -> int:
         own = [row for row in rows if row["kind"] == kind]
         picks += r.sample(own, min(len(own), a.review // len(counts)))
     lines = ["맞음(O/X)\t종류\t질문\t용어 사전\t정답"]
-    lines += ["\t".join(("", p["kind"], p["question"], "; ".join(f"{t}={m}" for t, m in p["terms"]), json.dumps({k: v for k, v in json.loads(p["answer"]).items() if k != "filters"} | {"filters": {k: v for k, v in json.loads(p["answer"])["filters"].items() if v is not None}}, ensure_ascii=False))) for p in picks]
+    lines += ["\t".join(("", p["kind"], p["question"], "; ".join(f"{t}={m}" for t, m, _ in p["terms"]), json.dumps({k: v for k, v in json.loads(p["answer"]).items() if k != "filters"} | {"filters": {k: v for k, v in json.loads(p["answer"])["filters"].items() if v is not None}}, ensure_ascii=False))) for p in picks]
     (a.out / "review.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
     (a.out / "manifest.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(info, ensure_ascii=False, indent=2))

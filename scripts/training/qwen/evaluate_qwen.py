@@ -53,7 +53,8 @@ def run_reworded(cases: list[dict[str, Any]]) -> dict[str, Any]:
     for case in cases:
         want = case["expected"]
         try:
-            plan, _ = LocalLLMAdapter().generate_query_plan(case["prompt"], [tuple(t) for t in case["terms"]])
+            # 옛 평가 파일의 terms에는 점수가 없다. 학습 자료와 같은 형식이 되게 중간값을 채운다 (v7)
+            plan, _ = LocalLLMAdapter().generate_query_plan(case["prompt"], [tuple(t) if len(t) > 2 else (*t, 0.5) for t in case["terms"]])
             use_object_names(plan)
             words = sorted(norm(t) for t in plan.get("unknown_terms") or [] if isinstance(t, str))
             if case["kind"] == "unknown":  # 되묻기는 말을 돌려줬는지만 본다

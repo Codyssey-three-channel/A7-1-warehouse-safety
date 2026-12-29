@@ -2,7 +2,7 @@
 
 **상태: 4B를 세 번 학습했고 아직 쓰지 않는다.** 조회는 2차가 기준(44)에 닿았지만 사람이 새로 쓴 100개에서 GPT보다 7개 넘게 뒤진다([9절](#9-진행-기록)). 9B는 학습하지 않았다. 윈도우 PC에서 하는 차례는 [윈도우 안내](qwen_windows_guide.md)에 있다. 어디까지 했는지는 [9절](#9-진행-기록)에 있다. 2026-12-24에 적었다.
 
-질문 조회(명세 C1)를 로컬 LLM으로도 쓸 만하게 만드는 것이 목적이다. 화면과 조회 방식은 바꾸지 않는다. 학습 자료는 프로그램이 만든 질문 3,600개다. GPT가 말투를 바꿔 쓴 515개는 평가에만 쓴다([3절](#3-학습-자료-만들기)).
+질문 조회(명세 C1)를 로컬 LLM으로도 쓸 만하게 만드는 것이 목적이다. 화면과 조회 방식은 바꾸지 않는다. 다음 학습 자료(v7)는 프로그램이 만드는 질문 4,580개다. GPT가 말투를 바꿔 쓴 515개는 평가에만 쓴다([3절](#3-학습-자료-만들기)).
 
 ## 1. 지금 점수와 목표
 
@@ -35,13 +35,46 @@
 
 ## 3. 학습 자료 만들기
 
-**지금 자료(v6, 2026-12-25)는 모두 프로그램이 만든 것이다.** 정답을 먼저 정하고 프로그램이 그 정답의 낱말로 질문을 조립한다. 말투가 단조로운 것이 약점이다.
+**자료는 모두 프로그램이 만든다.** 정답을 먼저 정하고 프로그램이 그 정답의 낱말로 질문을 조립한다.
+
+### v7 (2026-12-29, 아직 학습하지 않음)
+
+v6 결과에서 거절이 많고 편한 말투에 약해서 방법을 바꿨다. 전에는 v7을 만들지 않기로 적혀 있었다.
 
 ```bash
-PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py --out data/processed/llm_qwen_v6
+PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py --out data/processed/llm_qwen_v7
 ```
 
-v4부터 새 질문 100개와 닮은 문장을 뺐고, 자키를 대차의 다른 이름에서 뺐다.
+**모델 앞뒤의 처리** (화면의 코드)
+
+- **전처리와 노멀라이징:** 용어 사전을 검색할 때 쓰는 질문의 사본에서 띄어쓰기, 물건과 구역의 다른 이름, 조사를 맞춘다(`glossary.normalize_question`). 모델에 보내는 질문은 바꾸지 않는다.
+- **RAG:** 용어 사전에서 질문 그대로 나온 말을 먼저, 그다음 임베딩이 가까운 순으로 골라 지시문에 붙인다(`glossary.search_terms`).
+- **일상 질문은 서버가 처리:** "다 괜찮아?", "뭐부터 할까?" 같은 질문은 서버가 조건을 정한다(`llm_query.answer_everyday`). 모델에 가르치지 않고 자료에서 뺀다.
+
+**자료 재구성**
+
+| 종류 | v6 | v7 | 비고 |
+|---|---:|---:|---|
+| 조회(`query`) | 1,800 | 1,800 | |
+| 비워 두기(`blank`), 모르는 말(`unknown`) | 300, 300 | 300, 300 | |
+| 용어 사전(`glossary`) | 300 | 500 | 검색 결과를 읽고 조회하는 예를 늘렸다 |
+| 거절(`reject`) | 300 | 180 | 전체의 8.3%에서 3.9%로. 쓰기, 비밀, 남의 자료, 내보내기, 규칙 무시만 남겼다 |
+| 구역 하나, 여러 값, 몇 건 | 200, 300, 100 | 200, 300, 100 | |
+| 편한 말투(`casual`) | 0 | 600 | `query`, `blank`와 정답이 같은 짝 |
+| 거절하기 쉬운 조회(`boundary`) | 0 | 300 | "꺼졌어?", "오탐으로 바뀐 거" |
+| **합계** | **3,600** | **4,580** | |
+
+- 상관없는 용어 사전 검색 결과가 딸려 온 예를 조회 종류의 30~50%에 넣었다.
+- 로컬 모델에 보내는 글과 학습 자료에는 용어 사전 결과에 유사도 점수를 적는다. **GPT에는 적지 않는다.** 적으니 용어 사전 질문 32개 가운데 맞힌 것이 21개에서 16개로 줄었다(2026-12-30, 점수를 모두 0.5로 둠). (2026-12-29 v7에서 맞춤. 관련 용어 0.25~0.90, 무관한 용어 0.02~0.65로 분포를 겹치게 했다).
+- **평가 문항 제외:** `llm_first_v1.jsonl`(처음 쓰는 사람의 질문 30개)이 아직 없다. 없으면 경고를 내고 그냥 만든다. 파일을 두면 거르므로 자료가 달라진다.
+- **거절 평가 50개가 모두 맞지 않으면** 거절 개수를 다시 늘린다(6절).
+- SHA-256은 만들 때 `manifest.json`에 적고 학습 전에 견준다. 값은 코드를 커밋한 뒤 이 문서에 적는다.
+
+**학습:** `gh_train.py qwen --version v7`(코랩은 `qwen_v7_github.ipynb`). `v3`에서 이어 가르치는 방식(학습률 0.0001, 2회)은 그대로다. 처음 모델에서 시작하는 것이 나은지는 비교하지 않았다. 2절의 `v3` 예외는 v6을 두고 정한 것이어서 v7에도 적용할지 확인해야 한다. 저장은 `training-qwen4b-v7` 릴리스에 한다.
+
+### v6 (2026-12-25)
+
+v6은 그때의 코드(커밋을 정해 둔 노트북)로만 다시 만들 수 있다. v4부터 새 질문 100개와 닮은 문장을 뺐고, 자키를 대차의 다른 이름에서 뺐다.
 
 | v6 | 개수 | SHA-256 |
 |---|---:|---|
@@ -62,7 +95,7 @@ v4부터 새 질문 100개와 닮은 문장을 뺐고, 자키를 대차의 다�
 PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py --join <train.jsonl과 val.jsonl이 있는 폴더> --out data/processed/llm_qwen_joined
 ```
 
-**주제별 학습 질문은 더 만들지 않는다** (2026-12-26, giyeop 작성자). 학습은 v6 한 번으로 끝내기로 해서([이슈 65](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/65)) 다음 학습 자료(v7)는 만들지 않는다. 전에는 학습용 질문의 틀을 셋이 하나씩 만들기로 적혀 있었다. giyeop이 만든 구역과 물건 틀 4종류, 400개([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81))는 남겨 두고 지금은 쓰지 않는다.
+**주제별 학습 질문은 v7에도 기본으로 넣지 않는다** (2026-12-26에 giyeop 작성자가 더 만들지 않기로 했다, [이슈 65](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/65)). 전에는 학습용 질문의 틀을 셋이 하나씩 만들기로 적혀 있었다. giyeop이 만든 구역과 물건 틀 4종류, 400개([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81))는 남겨 두고 지금은 쓰지 않는다.
 
 **대신 처음 쓰는 현장 사람의 질문 30개로 제품을 써 본다** (2026-12-27, giyeop 작성자. cheol이 모은다, [이슈 82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82)). 이 시스템을 만들지 않은 사람이 현장에서 어떻게 물을지를 보는 QA다. `v2`와 v6을 고르는 시험이 아니다.
 
@@ -71,7 +104,7 @@ PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py -
 - 지금 쓰는 GPT와 Qwen `v2`, v6에 모두 물어보고, 사람이 답마다 셋 중 하나를 고른다: 알고 싶은 것이 나왔다, 모른다고 하거나 되물었다, **엉뚱한 것을 맞는 답처럼 보여 줬다**. 마지막 것부터 고친다.
 - **학습에 쓰지 않는다.** 고치는 데 쓴 질문은 다음부터 새 시험 문제로 세지 않는다. 모델을 고르는 점수에 넣지 않고 옆에 따로 적는다.
 
-**만들어 둔 구역과 물건 틀**은 `scripts/training/qwen/question_topics.py`에 있고 `--topics`로 고른다. 적지 않으면 v6과 글자까지 같은 파일이 나온다. 나중에 다시 학습하게 되면 쓴다.
+**만들어 둔 구역과 물건 틀**은 `scripts/training/qwen/question_topics.py`에 있고 `--topics`로 고른다. 적지 않으면 들어가지 않는다.
 
 | 구역과 물건의 종류 | 개수 | 예 | 답 |
 |---|---:|---|---|
@@ -84,7 +117,7 @@ PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py -
 PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py --topics giyeop --out data/processed/llm_qwen_topics
 ```
 
-**v6으로 하는 학습은 그대로 진행한다.** 질문 30개를 기다리지 않는다.
+v6 학습은 질문 30개를 기다리지 않고 2026-12-28에 끝냈다([9절](#9-진행-기록)).
 
 **GPT가 말을 바꿔 쓴 515개는 평가 자료다.** `scripts/bench/llm_gpt_v1.jsonl`에 있다.
 

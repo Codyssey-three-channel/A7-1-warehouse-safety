@@ -105,6 +105,8 @@ def test_examples_only_for_local_model_and_not_from_the_exam():
     from app.services.adapters import _query_system_msg
 
     local, api = _query_system_msg([], local=True), _query_system_msg([])
+    scored = [("뒷문", "3구역", 0.71)]  # 유사도 점수는 그 형식을 배운 로컬 모델에만 준다
+    assert "0.71" in _query_system_msg(scored, local=True) and "similarity" not in _query_system_msg(scored) and "3구역" in _query_system_msg(scored)
     assert "Examples:" in local and "Examples:" not in api
     bench = Path(__file__).resolve().parents[2] / "scripts" / "bench"
     asked = [json.loads(line)["prompt"] for f in ("llm_gold_v1.jsonl", "llm_unseen_v1.jsonl") for line in (bench / f).read_text(encoding="utf-8").splitlines() if line.strip()]
