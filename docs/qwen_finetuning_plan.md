@@ -60,7 +60,7 @@ PYTHONPATH=backend .venv/bin/python scripts/training/qwen/build_llm_dataset.py -
 - 물건 이름 평가 14개(`llm_object_v1.jsonl`)와 닮은 질문도 뺐다. v7은 이것을 거르지 않았다
 - SHA-256: `train.jsonl` `05eab1fa2765d579526b75fa5fa817a3cf5fd72d0e21c4e04298adf853b5ac44`, `val.jsonl` `f63e192419b4cbde33567f30940b6557092297e8a3720c1edea27608e78e2487`
 
-**학습:** `gh_train.py qwen --version v8`(캐글은 `qwen_v8_github.ipynb`). v7처럼 `v3`에서 시작해 학습률 0.0001로 자료를 두 번(1,146단계) 돈다. 200단계마다 채점하고 모델을 `training-qwen4b-v8` 릴리스에 남긴다. 확인 문항이 달라 v6, v7의 확인 점수와 견줄 수 없다. **평가 문항으로 `v6`보다 나을 때만 바꾼다.**
+**학습:** 캐글의 `qwen_v8.ipynb`(GitHub 로그인 없이 돌고, 끝난 뒤 Output에서 받아 올린다) 또는 `gh_train.py qwen --version v8`(도중에 백업한다). v7처럼 `v3`에서 시작해 학습률 0.0001로 자료를 두 번(1,146단계) 돈다. 200단계마다 채점하고 모델을 남긴다. 확인 문항이 달라 v6, v7의 확인 점수와 견줄 수 없다. **평가 문항으로 `v6`보다 나을 때만 바꾼다.**
 
 ### v7 (2026-12-29, `v6`보다 낫지 않아 쓰지 않는다)
 
