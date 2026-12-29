@@ -394,10 +394,14 @@ def llm_query(
     aliases = Aliases(names)
     own = OwnObjects(_own_object_names(db, ctx.site_id), aliases.hide(body.prompt))
     outside = aliases if external or embedder.backend == "api" else Aliases({})
-    terms = glossary.find_terms(db, ctx.site_id, body.prompt, embedder, outside.hide)
+    matches = glossary.search_terms(db, ctx.site_id, body.prompt, embedder, outside.hide)
+    terms = [m.row for m in matches]
     asked = own.hide(aliases.hide(body.prompt))
     try:
-        plan, model_used = adapter.generate_query_plan(asked, [(own.hide(aliases.hide(t.term)), own.hide(aliases.hide(t.meaning))) for t in terms])
+        plan, model_used = adapter.generate_query_plan(asked, [
+            (own.hide(aliases.hide(m.row.term)), own.hide(aliases.hide(m.row.meaning)), m.score)
+            for m in matches
+        ])
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     plan = aliases.restore(plan)

@@ -56,7 +56,7 @@ def _keep(row: dict[str, Any]) -> list[str]:
     """질문에 글자 그대로 남아야 하는 말: 별칭, 사전에 없는 말, 사전의 용어."""
     plan = json.loads(row["answer"])
     names = [v for k, v in plan["filters"].items() if k in ("zone_id", "camera_id") and v and v in row["question"]]
-    return names + plan["unknown_terms"] + [t for t, _ in row["terms"] if row["kind"] == "glossary" and t in row["question"]]
+    return names + plan["unknown_terms"] + [t for t, *_ in row["terms"] if row["kind"] == "glossary" and t in row["question"]]
 
 
 def same_answer(want: dict[str, Any], got: Any) -> bool:
