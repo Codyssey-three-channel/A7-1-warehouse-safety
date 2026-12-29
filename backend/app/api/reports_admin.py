@@ -42,7 +42,7 @@ from app.models import (
     ZoneRule,
 )
 from app.services.adapters import get_llm_adapter, get_storage_adapter, use_status_words
-from app.services.date_range import kst_days, read_period
+from app.services.date_range import Period, kst_days, read_period
 from app.services.faces import MAX_BOXES, check_boxes
 from app.services.approval_service import create_and_submit_request, write_audit
 from app.services.inspection_service import PhotoUnavailable, blurred_event_photo, compute_report_summary, run_retention_sweep, save_asset
@@ -50,7 +50,7 @@ from app.services.pdf_builder import find_korean_ttf
 from app.services.record_retention import purge_old_records
 from app.services import glossary
 from app.services.pubsub import broker
-from app.services.llm_query import Aliases, OwnObjects, fix_never_stored, validate_and_execute_plan
+from app.services.llm_query import Aliases, OwnObjects, answer_everyday, fix_never_stored, validate_and_execute_plan
 
 router = APIRouter()
 KST = ZoneInfo("Asia/Seoul")
@@ -408,6 +408,9 @@ def llm_query(
     plan = own.restore(plan)
     glossary.drop_date_words(plan, period.words)
     fix_never_stored(plan)
+    answer_everyday(plan, asked, period.found)
+    if plan.get("urgent_first"):
+        period = Period()  # "오늘 뭐부터 할까?"에서 어제부터 밀린 알림이 빠지지 않게 한다
     unknown = [] if plan.get("reject") is True else glossary.record_unknown(db, ctx.site_id, body.prompt, plan.get("unknown_terms"))
     if unknown and not body.skip_unknown:
         result = {"valid": False, "error": f"사전에 없는 말이 있어 조회하지 않았습니다: {', '.join(unknown)}", "applied_plan": None, "rows": []}

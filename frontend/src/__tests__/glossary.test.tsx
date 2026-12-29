@@ -67,3 +67,12 @@ it('무엇을 찾을지 모르는 질문은 막은 것처럼 보이지 않는다
   expect(await screen.findByText('질문을 알아듣지 못함')).toBeTruthy();
   expect(screen.queryByText('보안 정책 차단')).toBeNull();
 });
+
+it('찾은 것이 없으면 빈 화면으로 두지 않는다', async () => {
+  apiFetch.mockImplementation(async (path: string) => path === '/llm/query'
+    ? { valid: true, rows: [], unknown_terms: [], used_terms: [], applied_plan: { table: 'events', summary_ko: '알림' }, totals: { count: 0, zones: [], objects: [] } }
+    : { terms: [], gaps: [] });
+  render(<MemoryRouter><AssistantPage /></MemoryRouter>);
+  fireEvent.click(screen.getByText('실행'));
+  expect(await screen.findByText(/찾은 것이 없습니다/)).toBeTruthy();
+});

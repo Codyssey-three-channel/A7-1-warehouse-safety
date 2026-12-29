@@ -595,6 +595,7 @@ export function AssistantPage() {
             <pre className="rounded bg-slate-900 text-slate-100 p-3 text-[11px] overflow-x-auto">{JSON.stringify(queryRes.applied_plan, null, 2)}</pre>
           )}
           {queryRes.rows?.length > 0 && FOUND[queryRes.applied_plan?.table] && <p className="font-semibold text-slate-800">{FOUND[queryRes.applied_plan.table](queryRes.rows.length, queryRes.totals?.count)}</p>}
+          {queryRes.valid && queryRes.rows?.length === 0 && <p className="font-semibold text-slate-800">찾은 것이 없습니다. 카메라가 보지 못한 곳의 일은 알 수 없습니다.</p>}
           {queryRes.totals?.count > 1 && ([['많이 난 구역', queryRes.totals.zones], ['많이 나온 물건', queryRes.totals.objects]] as [string, { name: string; count: number }[]][]).map(([label, top]) => top.length > 0 && (
             <p key={label} className="text-slate-700">{label}: {top.map((t) => `${t.name} ${t.count}건`).join(', ')}</p>
           ))}

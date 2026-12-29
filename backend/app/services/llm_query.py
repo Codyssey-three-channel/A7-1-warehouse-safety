@@ -220,6 +220,43 @@ def fix_never_stored(plan: dict[str, Any]) -> None:
         plan["summary_ko"] = f"{plan.get('summary_ko') or ''} ({note})".strip()
 
 
+# "다 괜찮아?"처럼 안심해도 되는지 묻는 말. 정상 기록만 보여 주면 문제가 있어도 없어 보인다
+_ALL_WELL = re.compile(
+    r"(?:괜찮|(?:이상|문제|별\s*일)\s*없(?!던|는|은)|클린|깨끗|멀쩡|제자리|제대로|정상(?:이|인|적)|잘\s*(?:켜|되|돼|돌|작동|있|나오|보이))[^.!?]*(?:지|나|가|까|아|어|야|요|니|죠)\s*[?.!]*\s*$"
+)
+# "뭐부터 할까?"처럼 무엇이 급한지 묻는 말
+_WHAT_FIRST = re.compile(r"(?:뭐|뭘|무엇|무얼|어디|어느\s*(?:것|곳|구역))\s*(?:부터|를?\s*먼저)|우선\s*순위\s*(?:별|대로|순)|급한\s*(?:것|거|순|일)")
+# 허락이나 처리를 바라는 말과, 개수나 목록을 달라는 말은 그대로 둔다
+_OTHER_ASK = re.compile(r"도\s*(?:괜찮|되|돼)|처리\s*해(?:\s*(?:줘|주|라)|\s*[.!]*$)|바꾸|바꿔|수정|삭제|지워|변경|종결|몇|기록|목록|비율|점검해")
+_SHORT = 25  # 띄어쓰기를 뺀 글자 수. 긴 질문에는 다른 사정이 섞여 있어 LLM의 답을 그대로 쓴다
+_NOT_DONE = ["ALERT_OPEN", "ACKNOWLEDGED", "IN_PROGRESS", "POST_ACTION_PENDING"]
+
+
+def answer_everyday(plan: dict[str, Any], question: str, has_period: bool) -> None:
+    """"다 괜찮아?"와 "뭐부터 할까?"는 LLM마다 답이 다르다. 문제가 있는 것과 급한 것을 찾도록 서버가 조건을 정한다 (이슈 82).
+
+    조건을 서버가 정하고 읽기만 하므로 LLM이 거절했어도 조회한다. 구역, 카메라, 물건 조건과 모르는 말은 그대로 둔다.
+    """
+    if _OTHER_ASK.search(question) or len("".join(question.split())) > _SHORT:
+        return
+    well, first = _ALL_WELL.search(question), _WHAT_FIRST.search(question)
+    if not (well or first):
+        return
+    given = plan.get("filters")
+    given = given if isinstance(given, dict) else {}
+    camera = bool(well) and ("카메라" in question or "camera_id" in given or "is_available" in given)
+    keep = ("zone_id", "camera_id") if camera else ("zone_id", "object_class")
+    filters: dict[str, Any] = {k: given[k] for k in keep if k in given}
+    if camera:
+        filters["is_available"] = False
+        table, summary = "inspections", "카메라가 점검하지 못한 기록. 없으면 끊긴 적이 없음"
+    else:
+        table, summary = "events", "아직 처리가 끝나지 않은 알림을 급한 것부터" if first or not has_period else "그때 생긴 알림"
+        if first or not has_period:  # "밤새 괜찮았어?"는 이미 처리한 것까지 보여 준다
+            filters["action_status"] = list(_NOT_DONE)
+    plan.update(reject=False, table=table, filters=filters, limit=50, summary_ko=summary, urgent_first=not camera and "action_status" in filters)
+
+
 def _event_totals(db: Session, view: str, where: str, params: dict[str, Any], times: list[Any]) -> dict[str, Any]:
     """목록은 100건까지만 보여 주므로 전체 건수와, 어느 구역과 물건이 많은지를 따로 센다."""
 
@@ -360,6 +397,8 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
             summary += " (물건 이름을 적기 전의 오래된 점검 기록은 빠져 있음)"
 
     order = f"{spec['time'][0]} DESC" if "time" in spec else "name"  # "최근 20건"이 정말 최근 것이 되게 한다
+    if table == "events" and plan.get("urgent_first"):  # 급한 것부터, 같으면 오래 기다린 것부터
+        order = "CASE alert_level WHEN 'PRIORITY' THEN 0 WHEN 'NEEDS_REVIEW' THEN 1 ELSE 2 END, opened_at"
     sql = text(f"SELECT {select_cols} FROM {view_name} WHERE {' AND '.join(where_clauses)} ORDER BY {order} LIMIT :limit").bindparams(*times)
     rows_raw = list(db.execute(sql, params).mappings().all())
 

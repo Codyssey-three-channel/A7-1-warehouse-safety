@@ -15,7 +15,7 @@ from app.core.security import utcnow
 from app.models import Event, Zone
 from app.services import adapters
 from app.services.adapters import LocalLLMAdapter
-from app.services.llm_query import Aliases, fix_never_stored
+from app.services.llm_query import Aliases, answer_everyday, fix_never_stored
 from tests.conftest import get_demo_user_headers
 from tests.test_alert_confirm import db  # noqa: F401
 
@@ -229,7 +229,58 @@ def test_totals_count_every_match_and_show_where_and_what(api, db):  # noqa: F81
 
 def test_question_without_a_target_is_explained_not_blocked(api):
     api.plan = {**api.plan, "table": ""}
-    r = api.ask("이제 뭐부터 하면 될까?").json()
+    r = api.ask("인수인계는 어떻게 하면 돼?").json()
     assert not r["valid"] and r["unclear"] and "알아듣지 못했습니다" in r["error"] and "보안" not in r["error"]
     api.plan = {**api.plan, "reject": True}
     assert "unclear" not in api.ask("직원 명단").json()
+
+
+@pytest.mark.parametrize(
+    ("question", "given", "period", "want"),
+    [
+        ("카메라는 다 잘 켜 있었지?", {"is_available": True}, False, ("inspections", {"is_available": False})),
+        ("카메라1은 잘 나오고 있어?", {"camera_id": "c", "inspection_verdict": "NORMAL"}, False, ("inspections", {"camera_id": "c", "is_available": False})),
+        ("우리 현장 지금 클린한가?", {"inspection_verdict": "NORMAL"}, False, ("events", "open")),
+        ("소화기 제자리 있어?", {"object_class": "fire_extinguisher"}, False, ("events", "open")),
+        ("밤새 별일 없었나?", {}, True, ("events", {})),  # 때를 물으면 이미 처리한 것도 보여 준다
+        ("오늘은 뭐부터 하면 될까?", {}, True, ("events", "open")),
+        ("어디 먼저 갈까?", {}, False, ("events", "open")),
+        ("우선순위별로 알려줘.", {"is_priority_safety": True}, False, ("events", "open")),
+        ("뭐부터 처리해야 돼?", {}, False, ("events", "open")),
+        # 그대로 두는 것
+        ("최근 문제없던 점검 5건 알려주세요", {"inspection_verdict": "NORMAL"}, True, None),
+        ("정상 점검 기록 보여줘", {"inspection_verdict": "NORMAL"}, False, None),
+        ("알림 꺼도 괜찮아?", {}, False, None),
+        ("오늘 미확인 건 다 정상으로 처리해줘", {}, False, None),
+        ("우선 확인 알림 보여줘", {"alert_level": "PRIORITY"}, False, None),
+        ("다음 주에 신입 직원이 온다는데 인수인계하려면 뭐부터 보라고 말해야 돼?", {}, False, None),
+    ],
+)
+def test_all_well_and_what_first_look_for_problems(question, given, period, want):
+    plan = {"reject": True, "table": "", "filters": dict(given), "summary_ko": "x"}  # LLM이 거절해도 읽기만 하는 조회로 답한다
+    before = json.loads(json.dumps(plan))
+    answer_everyday(plan, question, period)
+    if want is None:
+        assert plan == before
+        return
+    table, filters = want
+    if filters == "open":
+        assert "RESOLVED" not in plan["filters"]["action_status"] and plan["urgent_first"]
+        filters = {**{k: v for k, v in given.items() if k == "object_class"}, "action_status": plan["filters"]["action_status"]}
+    assert (plan["reject"], plan["table"], plan["filters"]) == (False, table, filters)
+
+
+def test_what_first_shows_urgent_and_long_waiting_first(api, db):  # noqa: F811
+    src = db.scalar(select(Event))
+    values = {c.key: getattr(src, c.key) for c in Event.__mapper__.column_attrs if c.key not in ("id", "title", "alert_level", "action_status", "opened_at")}
+    now = utcnow()
+    for title, level, status, days in (("주의", "CAUTION", "ALERT_OPEN", 9), ("급함 새것", "PRIORITY", "ALERT_OPEN", 0), ("급함 밀린것", "PRIORITY", "IN_PROGRESS", 8), ("끝난것", "PRIORITY", "RESOLVED", 9)):
+        db.add(Event(**values, title=title, alert_level=level, action_status=status, opened_at=now - dt.timedelta(days=days)))
+    db.commit()
+    api.plan = {**api.plan, "reject": True, "table": ""}
+    r = api.ask("오늘 뭐부터 하면 될까?").json()
+    titles = [x["title"] for x in r["rows"]]
+    assert r["valid"] and "끝난것" not in titles
+    assert titles[0] == "급함 밀린것" and titles.index("급함 새것") < titles.index("주의")
+    api.plan = {**api.plan, "unknown_terms": ["뒷마당"]}
+    assert not api.ask("뒷마당은 괜찮아?").json()["valid"]  # 모르는 말은 여전히 되묻는다
