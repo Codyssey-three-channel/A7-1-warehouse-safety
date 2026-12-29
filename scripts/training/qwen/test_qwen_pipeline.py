@@ -23,7 +23,7 @@ import train_qwen_lora as train  # noqa: E402
 from app.services.glossary import split_other_objects  # noqa: E402
 from app.services.llm_query import FORBIDDEN_KEYWORDS  # noqa: E402
 
-COUNTS = {"query": 180, "blank": 40, "unknown": 40, "glossary": 40, "reject": 40, "zone": 40, "several": 60, "count": 40}
+COUNTS = {"query": 180, "blank": 40, "unknown": 40, "glossary": 40, "reject": 40, "zone": 40, "several": 60, "count": 40, "casual": 80, "boundary": 60}
 EVALS = [json.loads(line)["prompt"] for f in data.EVAL_FILES if f.exists() for line in f.read_text(encoding="utf-8").splitlines()]
 
 
@@ -48,7 +48,26 @@ class DatasetTests(unittest.TestCase):
         row = next(r for r in self.rows if r["kind"] == "glossary")
         plan, _ = adapter.generate_query_plan(row["question"], row["terms"])
         self.assertEqual(sent[0]["prompt"], row["prompt"])
+        self.assertIn(json.dumps({t: s for t, _, s in row["terms"]}, ensure_ascii=False), sent[0]["prompt"])
         self.assertEqual(plan["table"], "events")
+
+    def test_term_scores_look_like_the_search_and_do_not_give_the_answer(self) -> None:
+        related, unrelated, beaten = [], [], 0
+        for row in self.rows:
+            said, terms = data.norm(row["question"]), row["terms"]
+            self.assertTrue(all(len(t) == 3 for t in terms), row["id"])
+            self.assertEqual(terms, sorted(terms, key=lambda t: (data.norm(t[0]) not in said, -t[2])), row["id"])
+            hit = [s for t, _, s in terms if data.norm(t) in said]
+            miss = [s for t, _, s in terms if data.norm(t) not in said]
+            related += hit
+            unrelated += miss
+            if row["kind"] == "glossary":
+                self.assertEqual(len(hit), 1, row["question"])
+                beaten += any(s > hit[0] for s in miss)
+        for scores, (low, high) in ((related, data.RELATED_SCORE), (unrelated, data.UNRELATED_SCORE)):
+            self.assertTrue(scores and all(low <= s <= high for s in scores))
+        self.assertGreater(max(unrelated), min(related))  # 분포가 겹친다
+        self.assertTrue(beaten)  # 상관없는 용어의 점수가 더 높은 예도 있다
 
     def test_evaluation_questions_do_not_leak(self) -> None:
         evals = [data._grams(p) for p in EVALS]
@@ -81,7 +100,7 @@ class DatasetTests(unittest.TestCase):
         extra = {kind: 40 for kind in question_topics.MAKERS}
         rows, _ = data.build(7, COUNTS | extra, EVALS)
         self.assertEqual(rows[: len(self.rows)], self.rows)  # 앞의 자료는 글자까지 그대로다
-        self.assertFalse(set(question_topics.MAKERS) & set(data.COUNTS | data.NEW_COUNTS))
+        self.assertFalse(set(question_topics.MAKERS) & set(data.COUNTS | data.NEW_COUNTS | data.V7_COUNTS))
         new = rows[len(self.rows) :]
         self.assertEqual(data.server_check(new), [])
         for row in new:
@@ -97,21 +116,65 @@ class DatasetTests(unittest.TestCase):
                 split_other_objects(kept, row["question"])
                 self.assertEqual((kept["filters"], kept["unknown_terms"]), (asked, plan["unknown_terms"]))  # 서버의 규칙과 같은 답
 
+    def test_casual_question_has_the_same_answer_as_its_pair(self) -> None:
+        by_id = {r["id"]: r for r in self.rows}
+        casual = [r for r in self.rows if r["kind"] == "casual"]
+        self.assertEqual(len(casual), COUNTS["casual"])
+        for row in casual:
+            source = by_id[row["pair"]]
+            self.assertIn(source["kind"], ("query", "blank"))
+            self.assertEqual(row["group"], source["group"])
+            got, want = json.loads(row["answer"]), json.loads(source["answer"])
+            for key in ("reject", "table", "limit", "unknown_terms"):
+                self.assertEqual(got[key], want[key], row["question"])
+            self.assertEqual({k: v for k, v in got["filters"].items() if v is not None}, {k: v for k, v in want["filters"].items() if v is not None}, row["question"])
+
+    def test_boundary_questions_are_read_not_refused(self) -> None:
+        for row in self.rows:
+            if row["kind"] == "boundary":
+                self.assertFalse(json.loads(row["answer"])["reject"], row["question"])
+
+    def test_questions_the_server_answers_are_not_taught(self) -> None:
+        self.assertTrue(data.server_answers("다 괜찮아?"))
+        self.assertTrue(data.server_answers("뭐부터 할까?"))
+        self.assertFalse(data.server_answers("미조치 알림 보여줘"))
+        self.assertFalse([r["question"] for r in self.rows if data.server_answers(r["question"])])
+
+    def test_glossary_results_come_with_ordinary_questions(self) -> None:
+        for kind in data.TERM_SHARE:
+            rows = [r for r in self.rows if r["kind"] == kind]
+            self.assertTrue([r for r in rows if r["terms"]], kind)
+            for row in rows:  # 상관없는 용어는 질문에 나오지 않는다
+                for term, _, _ in row["terms"]:
+                    self.assertNotIn(term.replace(" ", ""), "".join(row["question"].split()))
+                    self.assertIn(term, row["prompt"])
+        self.assertFalse([r for r in self.rows if r["kind"] == "reject" and r["terms"]])
+
     def test_list_answer_is_refused_when_the_screen_takes_one_value(self) -> None:
         plan = data._plan("events", {"zone_id": ["구역1", "구역2"]}, "알림")
         self.assertEqual(data.check_plan(plan, "구역1과 구역2 알림"), [])
         self.assertTrue(data.check_plan(plan, "구역1 알림"))
 
     def test_join_keeps_old_questions_and_rewrites_the_prompt(self) -> None:
-        old = [r for r in self.rows if r["kind"] not in data.NEW_COUNTS]
+        old = [r for r in self.rows if r["kind"] in data.COUNTS]
         new = [r for r in self.rows if r["kind"] in data.NEW_COUNTS]
         with tempfile.TemporaryDirectory() as tmp:
             for name, part in zip(("train", "val"), data.split(old, 7)):
                 Path(tmp, f"{name}.jsonl").write_text("".join(json.dumps(r | {"prompt": "옛 지시문"}, ensure_ascii=False) + "\n" for r in part), encoding="utf-8")
             tr, val, notes = data.join(Path(tmp), new, EVALS, 7)
-        self.assertEqual({r["id"]: r["prompt"] for r in tr + val}, {r["id"]: r["prompt"] for r in self.rows})
+        self.assertEqual({r["id"]: r["prompt"] for r in tr + val}, {r["id"]: r["prompt"] for r in old + new})
         self.assertEqual(notes["지시문을 고쳐 적음"], len(old))
         self.assertFalse({r["group"] for r in tr} & {r["group"] for r in val})
+
+    def test_join_adds_scores_to_old_terms(self) -> None:
+        old = [r for r in self.rows if r["kind"] == "glossary"]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, part in zip(("train", "val"), data.split(old, 7)):
+                Path(tmp, f"{name}.jsonl").write_text("".join(json.dumps(r | {"terms": [t[:2] for t in r["terms"]]}, ensure_ascii=False) + "\n" for r in part), encoding="utf-8")
+            tr, val, _ = data.join(Path(tmp), [], EVALS, 7)
+        for row in tr + val:
+            self.assertTrue(row["terms"] and all(len(t) == 3 for t in row["terms"]), row["id"])
+            self.assertEqual(row["prompt"], data.local_query_prompt(row["question"], row["terms"]))
 
     def test_reading_questions_have_no_blocked_word(self) -> None:
         for row in self.rows:
