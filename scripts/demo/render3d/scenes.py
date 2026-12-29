@@ -38,6 +38,7 @@ class Set:
         self.events: list[tuple[float, str]] = []
         self.power: list[tuple[float, float]] = [(0, 1.0)]
         self.cover: tuple[float, float] | None = None
+        self.day = None  # 하루 시나리오의 시간표 (day_plan.Day). 평가 영상 16편은 비어 있다
 
     def worker(self, avatar, t, start, heading=0.0):
         w = Worker(self.stage, self.assets, avatar, self.names, self.clips, start, heading, t)

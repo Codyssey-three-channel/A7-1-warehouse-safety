@@ -214,3 +214,38 @@ DETECTOR_WEIGHTS_PATH=models/yolo26s_best_epoch67_run87.pt .venv/bin/python scri
 ```
 
 `data/demo_day/`에 영상별 결과(`day.json`)와 알림 목록(`alerts.csv`)이 생긴다. 실제 카메라를 연결하면 그다음 날 00:00부터 첫 하루치가 쌓이고, 그때 이 표를 실제 기록으로 다시 만든다.
+
+## 7. 하루 시나리오 영상 (이슈 39)
+
+> **아직 한 번도 그리거나 실행해 보지 않았다(2026-12-29).** 영상과 정답 JSON은 저장소에 없다. 아래 명령은 처음 돌릴 때 확인이 필요하다.
+
+구역마다 08:00~20:00 하루를 한 편으로 만든다. 카메라 구도, 인물, 동선은 16편과 같다. 줄거리는 `day_scenes.py`, 시간표와 기대 알림은 `day_plan.py`에 있다.
+
+| 영상 | 카메라 | 사건 (정상 통행, 가려짐 15분, 정전 3분은 모두에 있다) |
+|---|---|---|
+| `day-exit` | 비상구 | 잠깐 놓음, 상자를 두고 감, 치움 |
+| `day-extinguisher` | 소화기·말통 | 잠깐 듦, 1개 → 0개, 채움 |
+| `day-jerrycan` | 소화기·말통 | 잠깐 듦, 2개 → 0개, 보충 |
+| `day-cart` | 지정석 | 잠깐 뺌, 통로에 둠, 돌려놓음 |
+| `day-boxes` | 지정석 | 잠깐 뺌, 통로에 둠, 돌려놓음 |
+
+수량 감소·보충은 수량을 세는 두 구역에만 있다.
+
+**시간 압축.** 움직임이 있는 구간은 1배속, 화면이 그대로인 구간은 6~8초로 줄인다. 화면 시각은 시나리오 시각이고 줄인 구간에는 `>> x600`처럼 배속이 붙는다. JSON의 `timeline`이 영상 초와 시각의 대응이다. `events`에는 `clock`, `expect_alert`, `alert_at`이, `expected_alerts`에는 알림 시각(`clock`, `at_sec`)과 등급이 있다.
+
+4절의 준비를 마친 뒤:
+
+```bash
+.venv-render/bin/python scripts/demo/render3d/render.py --assets data/raw/render_assets --out data/raw/day_videos --scene day --check    # 그리지 않고 길이와 기대 알림
+.venv-render/bin/python scripts/demo/render3d/render.py --assets data/raw/render_assets --out data/raw/day_videos --scene day-exit --draft --stills 5,30   # 화면 확인
+.venv-render/bin/python scripts/demo/render3d/render.py --assets data/raw/render_assets --out data/raw/day_videos --scene day             # 전부
+.venv/bin/python -m pytest scripts/demo/render3d/test_day_plan.py
+```
+
+**한계**
+
+- 서버에 넣을 때는 영상을 그대로 틀면 안 된다. 줄인 구간에서는 30초 간격이 맞지 않는다. 시각 08:00부터 30초마다 `timeline`으로 영상 초를 구해 그 화면과 시각(`captured_at`)을 보낸다. 이렇게 넣는 도구는 아직 없다. `demo_day.py`, `virtual_nvr.py`, `score_model.py`는 이 영상에 맞지 않는다.
+- 기대 알림은 구역 하나를 30초마다 점검하고 아무도 확인하지 않는다고 본 값이다. 사건 시각은 줄거리의 시각이라 `alert_tolerance_sec`(30초)만큼 어긋날 수 있다. 재알림은 적지 않는다. 같은 카메라의 다른 구역이 내는 알림도 적지 않는다(예: `day-jerrycan`이 가려지면 소화기 구역은 알림이 난다).
+- 조명은 모두 저녁(`evening`)이다. 낮 조명의 높은 창은 정전에도 밝다.
+- 결과는 16편과 다른 폴더에 둔다. 섞으면 `judge_truth.py --write-catalog`가 하루 영상까지 시연 구역으로 등록한다.
+- 가려짐은 렌즈 전체가 막힌 경우만 있다. 합성 영상이라 실제 정확도를 재는 자료가 아니다.

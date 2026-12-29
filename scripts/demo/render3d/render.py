@@ -8,8 +8,10 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime as dt
 import json
+import math
 import subprocess
 import sys
 import time
@@ -22,6 +24,7 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from actors import apply_prop, load_clips  # noqa: E402
+from day_scenes import DAY_SCENES  # noqa: E402
 from scenes import CLOCKS, SCENES, Set  # noqa: E402
 from stage import ZONES, Stage  # noqa: E402
 
@@ -39,6 +42,8 @@ class Film:
         names, clips = load_clips(assets)
         self.set = Set(self.stage, assets, names, clips)
         scene.build(self.set)
+        if self.set.day:  # 하루 시나리오의 길이는 줄거리를 적어 봐야 정해진다
+            self.sc = dataclasses.replace(scene, seconds=math.ceil(self.set.day.v))
         self.set.events.sort()
         self.stage.setup_render(scene.camera, WIDTH, HEIGHT, threads)
         self.energy = [la.energy for la in self.stage.lamps]
@@ -207,7 +212,7 @@ class Film:
     def truth(self) -> dict:
         corners = ZONES[self.sc.zone]
         xs, ys = [p[0] for p in corners], [p[1] for p in corners]
-        return {
+        out = {
             "video": self.sc.key, "zone": self.sc.zone, "scenario": self.sc.scenario, "title": self.sc.title, "expect": self.sc.expect,
             "is_synthetic": True, "camera": self.sc.camera, "light": self.sc.light, "seconds": self.sc.seconds, "fps": FPS, "size": [WIDTH, HEIGHT],
             "zone_polygon": [[round(v, 1) for v in self.stage.pixel(p)] for p in corners],
@@ -215,15 +220,27 @@ class Film:
             "rule": self.sc.rule, "events": [{"at_sec": t, "what": w} for t, w in self.set.events],
             "objects_every_sec": [{"at_sec": s, "objects": self.boxes(float(s))} for s in range(0, self.sc.seconds)],
         }
+        if self.set.day:
+            out.update(self.set.day.report())
+        return out
+
+    def stamp(self, t: float, start: dt.datetime, label: str) -> tuple[dt.datetime, str]:
+        """화면에 적을 시각과 이름. 하루 시나리오는 시간표의 시각을 적고, 줄인 구간은 배속을 함께 적는다."""
+        day = self.set.day
+        if not day:
+            return start + dt.timedelta(seconds=t), label
+        rate = day.rate(t)
+        when = dt.datetime.combine(start.date(), dt.time()) + dt.timedelta(seconds=day.clock(t))
+        return when, f"{label}  >> x{rate:.0f}" if rate > 1.5 else label
 
 
-def finish(img, t: float, clock: dt.datetime, label: str, rng, power: float):
+def finish(img, when: dt.datetime, label: str, rng, power: float):
     """CCTV 느낌: 센서 잡음, 가장자리 어두움, 화면 글자."""
     out = img.astype(np.float32)
     noise = rng.normal(0, 1, (HEIGHT // 2, WIDTH // 2, 1)).astype(np.float32)
     noise = cv2.resize(noise, (WIDTH, HEIGHT))[..., None] * (2.0 if power > 0.2 else 5.0)
     out = np.clip((out * VIGNETTE + noise), 0, 255).astype(np.uint8)
-    for text, org in ((f"{clock + dt.timedelta(seconds=t):%Y-%m-%d %H:%M:%S}", (48, 70)), (label, (48, HEIGHT - 44))):
+    for text, org in ((f"{when:%Y-%m-%d %H:%M:%S}", (48, 70)), (label, (48, HEIGHT - 44))):
         (w, h), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 1.25, 2)
         strip = out[org[1] - h - 14 : org[1] + 16, org[0] - 14 : org[0] + w + 14]
         strip[:] = (strip * 0.45).astype(np.uint8)
@@ -240,7 +257,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--assets", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--scene", required=True, help="장면 이름. 여러 개는 쉼표로 잇는다")
+    ap.add_argument("--scene", required=True, help="장면 이름. 여러 개는 쉼표로 잇는다. all은 평가 영상 16편, day는 하루 시나리오 5편")
     ap.add_argument("--font", type=Path, default=Path("/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"))
     ap.add_argument("--threads", type=int, default=0)
     ap.add_argument("--check", action="store_true", help="그리지 않고 줄거리의 시각과 화면 밖 출입만 확인한다")
@@ -251,8 +268,10 @@ def main() -> int:
     if a.draft:
         global PLATE_SPP, MOVE_SPP
         PLATE_SPP, MOVE_SPP = 3, 3
-    for sc in SCENES if a.scene == "all" else [next(s for s in SCENES if s.key == k) for k in a.scene.split(",")]:
+    groups = {"all": SCENES, "day": DAY_SCENES}
+    for sc in groups.get(a.scene) or [next(s for s in SCENES + DAY_SCENES if s.key == k) for k in a.scene.split(",")]:
         film = Film(sc, a.assets, a.font, a.out / ("draft" if a.draft else "work") / sc.key, a.threads)
+        sc = film.sc
         truth = None if a.stills or a.check else film.truth()
         moving = sum(bool(film.moving(i / FPS)) for i in range(sc.seconds * FPS))
         bad = []
@@ -265,6 +284,9 @@ def main() -> int:
                     bad.append((round(t, 1), round(x), round(y)))
         late = [round(w.gone, 1) for w in film.set.workers if w.gone > sc.seconds]
         print("SCENE", sc.key, "움직이는 프레임", moving, "사건", film.set.events, "화면 안에서 나타남", bad, "끝난 뒤 퇴장", late, flush=True)
+        if film.set.day:
+            report = film.set.day.report()
+            print("길이", sc.seconds, "초", "기대 알림", [(x["clock"], x["at_sec"], x["level"], x["state"]) for x in report["expected_alerts"]], flush=True)
         if a.check:
             continue
         clock = dt.datetime.fromisoformat(f"2026-12-24T{CLOCKS[sc.light]}")
@@ -276,7 +298,7 @@ def main() -> int:
             (a.out / "stills").mkdir(parents=True, exist_ok=True)
             for s in a.stills.split(","):
                 img = film.frame(int(float(s) * FPS))
-                cv2.imwrite(str(a.out / "stills" / f"{sc.key}_{s}.jpg"), finish(img, float(s), clock, CAMERA_LABEL[sc.camera], rng, film.power(float(s))))
+                cv2.imwrite(str(a.out / "stills" / f"{sc.key}_{s}.jpg"), finish(img, *film.stamp(float(s), clock, CAMERA_LABEL[sc.camera]), rng, film.power(float(s))))
             continue
         (a.out / f"{sc.key}.json").write_text(json.dumps(truth, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp = a.out / f"{sc.key}.part.mp4"
@@ -286,7 +308,7 @@ def main() -> int:
         began = time.time()
         for i in range(sc.seconds * FPS):
             t = i / FPS
-            ff.stdin.write(finish(film.frame(i), t, clock, CAMERA_LABEL[sc.camera], rng, film.power(t)).tobytes())
+            ff.stdin.write(finish(film.frame(i), *film.stamp(t, clock, CAMERA_LABEL[sc.camera]), rng, film.power(t)).tobytes())
         ff.stdin.close()
         if ff.wait():
             return 1
