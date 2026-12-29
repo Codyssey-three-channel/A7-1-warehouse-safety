@@ -68,6 +68,22 @@ class KeeperTests(unittest.TestCase):
         self.assertIsNone(cq.Keeper(self.drive, self.out).restore())
 
 
+class DataCheckTests(unittest.TestCase):
+    def test_data_must_match_the_record_made_with_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cq, "DATA", Path(tmp)):
+            with self.assertRaises(SystemExit):  # 아직 만들지 않았다
+                cq.check_data()
+            files = {}
+            for name in ("train", "val"):
+                (Path(tmp) / f"{name}.jsonl").write_text(f"{name}\n", encoding="utf-8")
+                files[name] = {"sha256": cq.sha256(Path(tmp) / f"{name}.jsonl")}
+            (Path(tmp) / "manifest.json").write_text(json.dumps({"files": files}), encoding="utf-8")
+            cq.check_data()
+            (Path(tmp) / "val.jsonl").write_text("바뀜\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                cq.check_data()
+
+
 class StepTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -135,7 +151,7 @@ class StepTests(unittest.TestCase):
             cq.pack(self.drive)
         (out / "train_log.json").write_text(json.dumps({"losses": [1, 1], "total_steps": 2}))
         cq.pack(self.drive)
-        with zipfile.ZipFile(self.drive / "qwen4b_v6_result.zip") as z:
+        with zipfile.ZipFile(self.drive / "qwen4b_v7_result.zip") as z:
             self.assertEqual(set(z.namelist()), {"train_log.json", "best/adapter_model.safetensors"})
 
 

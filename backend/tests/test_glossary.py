@@ -325,3 +325,68 @@ def test_registered_drum_is_not_reported_as_an_unknown_word(api, db):  # noqa: F
 def test_name_that_was_never_registered_is_refused(api):  # noqa: F811
     api.plan = {**api.plan, "filters": {"object_class": OWN}}
     assert not api.ask("파란_공구함 알림").json()["valid"]
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("  안전 존 에서  구루마 를\n찾아줘 ", "우선 안전 구역에서 대차를 찾아줘"),
+    ("존 에서만 나무박스는 제외", "구역에서만 나무 상자는 제외"),
+    ("핸드 카트와 박스가 아닌 작업자", "대차와 종이 상자가 아닌 사람"),
+    ("기존 보존 생존자 존중 미존재 아마존", "기존 보존 생존자 존중 미존재 아마존"),
+    ("블랙박스와 작업자명, 드럼통 자키 팔레트", "블랙박스와 작업자명, 드럼통 자키 팔레트"),
+])
+def test_normalize_question(raw, expected):
+    result = glossary.normalize_question(raw)
+    assert result.original == raw
+    assert result.normalized == expected
+    assert glossary.normalize_question(expected).normalized == expected
+
+
+@pytest.mark.parametrize(("model", "repo"), [("bge-m3", "BAAI/bge-m3"), ("KURE-v1", "nlpai-lab/KURE-v1")])
+def test_local_embedding_is_lazy(monkeypatch, model, repo):
+    monkeypatch.setenv("EMBEDDING_BACKEND", "local")
+    monkeypatch.setenv("EMBEDDING_MODEL", model)
+    cfg_mod.get_settings.cache_clear()
+    calls = []
+
+    class Model:
+        def encode(self, texts, **kwargs):
+            return [[3, 4] for _ in texts]
+
+    def load(name):
+        calls.append(name)
+        return Model()
+
+    monkeypatch.setattr(glossary, "_local_model", load)
+    embedder = glossary.Embedder()
+    assert not calls
+    assert embedder.embed(["창고"]) == [[0.6, 0.8]]
+    assert calls == [repo]
+
+
+def test_scored_search_reindexes_on_dimension_change(api, db, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("EMBEDDING_BACKEND", "ollama")
+    cfg_mod.get_settings.cache_clear()
+    dimension = 2
+    calls = []
+
+    def post(url, payload):
+        texts = json.loads(payload)["input"]
+        calls.append(texts)
+        return {"embeddings": [[1.0] + [0.0] * (dimension - 1) for _ in texts]}
+
+    glossary.set_embedder_factory(lambda: glossary.Embedder(http_post_json=post))
+    _add(api, "운반구", "대차")
+    row = db.scalar(select(GlossaryTerm))
+    dimension = 3
+    calls.clear()
+    match, = glossary.search_terms(db, row.site_id, "구루마", glossary.get_embedder(), str)
+    assert calls == [["대차"], ["운반구: 대차"]]
+    assert row.embedding_tag == "v1:ollama:bge-m3:3"
+    assert len(row.embedding_json) == 3
+    assert match.score == 1 and not match.exact
+    db.commit()
+    calls.clear()
+    api.ask("운반구 알림")
+    assert calls == [["운반구 알림"]]
+    assert '"운반구": 1.0' in _system(api)
+    assert "Ignore unrelated entries" in _system(api)
