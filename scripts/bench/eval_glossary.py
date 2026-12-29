@@ -17,7 +17,7 @@ from pathlib import Path
 
 BENCH = Path(__file__).resolve().parent
 sys.path.insert(0, str(BENCH.parents[1] / "backend"))
-from app.services.glossary import Embedder, norm  # noqa: E402
+from app.services.glossary import Embedder, norm, normalize_question  # noqa: E402
 
 TOP_K = 10
 # 조건의 값 -> 용어집의 뜻. 용어집에 뜻이 없는 값(탐지됨, 탐지 안 됨, 수량 부족)과 이름은 재지 않는다
@@ -47,10 +47,17 @@ def load_questions(path: Path = BENCH / "llm_human_v1.jsonl") -> list[tuple[str,
     return out
 
 
-def nearest(terms: list[Term], vectors: list[list[float]], question: str, asked: list[float], skip: int | None = None) -> list[Term]:
-    """glossary.find_terms()와 같은 순서. DB 없이 용어 하나를 뺀 채 여러 번 재려고 따로 둔다."""
-    q = norm(question)
-    order = sorted((i for i in range(len(terms)) if i != skip), key=lambda i: (norm(terms[i][0]) not in q, -sum(a * b for a, b in zip(vectors[i], asked, strict=True))))
+def nearest(terms: list[Term], vectors: list[list[float]], question: str, asked: list[float], skip: int | None = None, embedder: Embedder | None = None) -> list[Term]:
+    """glossary.find_terms()와 같은 순서. DB 없이 용어 하나를 뺀 채 여러 번 재려고 따로 둔다.
+
+    asked는 question 원문의 벡터다. 서비스처럼 정리한 질문이 원문과 다르면 정리한 질문으로 다시 임베딩한다.
+    원문 일치는 서비스처럼 원문으로 본다. 점수가 같으면 서비스의 DB 정렬처럼 용어 순이다.
+    """
+    q, query = norm(question), normalize_question(question).normalized
+    rest = [i for i in range(len(terms)) if i != skip]
+    if query != question and len(rest) > 1:  # 후보가 하나면 순서를 매길 것이 없다
+        (asked,) = embed(embedder or Embedder(), [query])
+    order = sorted(rest, key=lambda i: (norm(terms[i][0]) not in q, -sum(a * b for a, b in zip(vectors[i], asked, strict=True)), terms[i][0]))
     return [terms[i] for i in order[:TOP_K]]
 
 
@@ -68,10 +75,10 @@ def main() -> int:
     vectors = embed(embedder, [f"{t}: {m}" for t, m in terms])
     hits = 0
     for i, asked in enumerate(embed(embedder, [f"{t} 보여줘" for t, _ in terms])):
-        hits += terms[i][1] in {m for _, m in nearest(terms, vectors, f"{terms[i][0]} 보여줘", asked, i)}
+        hits += terms[i][1] in {m for _, m in nearest(terms, vectors, f"{terms[i][0]} 보여줘", asked, i, embedder)}
     found = total = 0
     for (question, wanted), asked in zip(questions, embed(embedder, [q for q, _ in questions]), strict=True):
-        got = {m for _, m in nearest(terms, vectors, question, asked)}
+        got = {m for _, m in nearest(terms, vectors, question, asked, embedder=embedder)}
         total, found = total + len(wanted), found + len(wanted & got)
         if wanted - got:
             print(f"못 찾음: {question} -> {', '.join(sorted(wanted - got))}")
