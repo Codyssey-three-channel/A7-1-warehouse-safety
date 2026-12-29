@@ -8,8 +8,7 @@
 멈추거나 컴퓨터를 옮기면 같은 명령을 다시 실행한다. 올려 둔 저장본에서 이어서 한다.
 **한 번에 한 컴퓨터에서만 돌린다.** 둘이 함께 돌리면 저장본이 서로 섞인다.
 
-qwen    v7 자료로 Qwen3.5-4B를 학습한다. 전에 학습한 v3에서 시작한다(--start base면 처음 모델). 바탕 모델은 Hugging Face에서 받고 자료는 이 저장소의 프로그램이 만든다
-        저장 위치는 runs/qwen4b_v7, 릴리스 training-qwen4b-v7. v6(--version v6)은 끝났고 qwen_v6_github.ipynb(정해 둔 커밋)로만 한다
+qwen    v6 자료로 Qwen3.5-4B를 학습한다. 전에 학습한 v3에서 시작한다(--start base면 처음 모델). 바탕 모델은 Hugging Face에서 받고 자료는 이 저장소의 프로그램이 만든다
 rfdetr  창고 사진으로 배운 RF-DETR에 말통, 소화기, 나무상자, 손수레를 더 가르친다. 먼저 get_all_photos.py로 사진을 받는다
 yolo    지금 쓰는 YOLO26s에 말통, 소화기, 나무상자, 손수레를 더 가르친다. 공개 사진과 합성 사진만 써서 코랩에서도 된다. 사진은 A7-1-models에서 받는다
 
@@ -35,8 +34,6 @@ import gh_keeper  # noqa: E402
 RUNS = ROOT / "runs"
 # 창고 사진으로 배운 6번째 에폭. 검증 점수가 가장 높았다
 START = {"tag": "checkpoints-2026-12-25", "name": "1226-0239_rfdetr-checkpoint_best_ema.pth", "sha256": "5fee01bcb309355dd0107501d1d7e2f2e0eee257ee703b09c1a2e65660926eda"}
-# 시작점 -> (학습 폴더, 릴리스 태그, 에폭). v6의 저장본(training-qwen4b-v6*)과 섞이지 않게 이름을 나눈다
-QWEN_V7 = {"v3": ("qwen4b_v7", "training-qwen4b-v7", 2), "base": ("qwen4b_v7_base", "training-qwen4b-v7-base", 3)}
 # giyeop 작성자가 v6 자료를 v3에서 이어 가르치기로 했다 (2026-12-27, 이슈 65). 이어 가르칠 때는 전처럼 학습률을 반으로 낮춘다
 QWEN_V3 = {"tag": "qwen3.5-4b-v3-2026-12-26", "name": "adapter_model.safetensors", "sha256": "c5711a6eb8e60b2d3485c10d3bf159a264bb028d15472741a75e53c76ec19372"}
 SOURCE = "AI 허브(aihub.or.kr)의 '물류창고 내 작업 안전 데이터'로 학습한 모델이다. 한국지능정보사회진흥원의 사업 결과다."
@@ -60,15 +57,13 @@ def fetch(what: dict[str, str], target: Path) -> Path:
     return target
 
 
-def qwen(minutes: float, start: str, gpus: int = 1, version: str = "v7") -> int:
-    if version != "v7":
-        raise SystemExit("v6 학습은 끝났고 지금 코드는 v7 자료를 만든다. v6을 다시 해야 하면 qwen_v6_github.ipynb(정해 둔 커밋)를 쓴다")
+def qwen(minutes: float, start: str, gpus: int = 1) -> int:
     import colab_qwen
 
-    work = RUNS / "qwen_v7_work"
-    out, tag, epochs = QWEN_V7[start]
-    keeper = gh_keeper.GhKeeper(tag, f"Qwen3.5-4B v7 학습 저장본 ({'v3' if start == 'v3' else '처음 모델'}에서 시작)", NOTES, RUNS, f"{out}/resume.pt",
-                                [f"{out}/resume.pt", f"{out}/train_log.json", f"{out}/best/*", "qwen_v7_work/setting.json"], minutes, f"{out}/steps")
+    work = RUNS / "qwen_v6_work"
+    out, tag, epochs = ("qwen4b_v6_from_v3", "training-qwen4b-v6-from-v3", 2) if start == "v3" else ("qwen4b_v1", "training-qwen4b-v6", 3)
+    keeper = gh_keeper.GhKeeper(tag, f"Qwen3.5-4B v6 학습 저장본 ({'v3' if start == 'v3' else '처음 모델'}에서 시작)", NOTES, RUNS, f"{out}/resume.pt",
+                                [f"{out}/resume.pt", f"{out}/train_log.json", f"{out}/best/*", "qwen_v6_work/setting.json"], minutes, f"{out}/steps")
     if colab_qwen.run_qwen("prepare"):
         return 1
     colab_qwen.check_data()
@@ -214,7 +209,6 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=("qwen", "rfdetr", "yolo"))
     ap.add_argument("--minutes", type=float, default=40, help="몇 분마다 올릴지")
-    ap.add_argument("--version", choices=("v6", "v7"), default="v7", help="qwen: 학습 자료의 판. v6은 끝나서 안내만 한다")
     ap.add_argument("--start", choices=("v3", "base"), default="v3", help="qwen: 어디서 시작할지. base는 처음 모델")
     ap.add_argument("--gpus", type=int, default=1, help="qwen: 질문을 GPU 몇 개에 나눠 계산할지")
     ap.add_argument("--disk", type=Path, help="rfdetr: get_all_photos.py로 사진을 받은 디스크")
@@ -234,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit("NVIDIA GPU를 쓸 수 없다. CUDA용 PyTorch와 드라이버를 본다")
     gh_keeper.check_gh()
     if a.what == "qwen":
-        return qwen(a.minutes, a.start, a.gpus, a.version)
+        return qwen(a.minutes, a.start, a.gpus)
     if a.what == "yolo":
         return yolo(a.minutes, a.batch or 16, a.device)
     return rfdetr(a.disk.resolve(), a.minutes, a.epochs, a.batch or 4, a.workers, a.device)

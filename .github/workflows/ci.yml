@@ -92,6 +92,8 @@ jobs:
           python -m unittest scripts/bench/test_eval_covered_lens.py -v
           python -m unittest scripts/bench/test_q40_manifest.py -v
           python -m unittest scripts/bench/test_q40_boxes.py -v
+      - name: Alert replay & day scenario tests
+        run: python -m pytest -q scripts/bench/test_alert_replay.py scripts/demo/render3d/test_day_plan.py
       - name: Virtual NVR demo tests
         run: |
           python -m unittest scripts/demo/test_virtual_nvr.py -v

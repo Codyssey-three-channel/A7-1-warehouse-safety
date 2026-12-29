@@ -1,6 +1,6 @@
 # 파인튜닝 · 추가 학습 스크립트 (`scripts/training/`)
 
-상세 전략과 단계별 기준은 [`../../docs/fine_tuning_and_continual_learning_plan.md`](../../docs/fine_tuning_and_continual_learning_plan.md)를 참고하세요. Kaggle에서 학습하는 방법은 [Kaggle 학습 안내](../../docs/kaggle_training_guide.md)에 있습니다. Qwen v7을 캐글에서 학습할 때는 [`kaggle/qwen_v7_github.ipynb`](kaggle/qwen_v7_github.ipynb)를 Import해 씁니다.
+상세 전략과 단계별 기준은 [`../../docs/fine_tuning_and_continual_learning_plan.md`](../../docs/fine_tuning_and_continual_learning_plan.md)를 참고하세요. Kaggle에서 학습하는 방법은 [Kaggle 학습 안내](../../docs/kaggle_training_guide.md)에 있습니다.
 
 ```bash
 # 1) 학습 계획 드라이런 (GPU 불필요)

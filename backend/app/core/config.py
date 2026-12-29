@@ -94,7 +94,7 @@ class Settings(BaseSettings):
     ollama_temperature: float = 0.0
     llm_max_retries: int = 2
     # 용어 사전 임베딩 (통합 명세 5.9)
-    embedding_backend: str = "ngram"  # ngram | ollama | api | local
+    embedding_backend: str = "ngram"  # ngram | ollama | api
     embedding_model: str = "bge-m3"
     embedding_api_base_url: str = ""  # 비우면 LLM_API_BASE_URL
     embedding_api_key: str = ""  # 비우면 LLM_API_KEY

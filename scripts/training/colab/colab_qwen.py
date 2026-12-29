@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""무료 코랩에서 Qwen3.5-4B를 v7 자료로 학습한다 (docs/colab_training_guide.md).
-구글 드라이브 노트북(qwen_v6.ipynb)은 정해 둔 커밋의 코드를 쓴다. GitHub 노트북(qwen_v7_github.ipynb)은 gh_train.py가 이 파일을 부른다.
+"""무료 코랩에서 Qwen3.5-4B를 v6 자료로 학습한다. qwen_v6.ipynb가 이 파일을 차례로 부른다 (docs/colab_training_guide.md).
 
-  prepare  바탕 모델을 받고 학습 자료를 만든다. 만들 때 적어 둔 SHA-256(manifest.json)과 다르면 멈춘다
+  prepare  바탕 모델을 받고 학습 자료를 만든다. 정해 둔 v6 자료와 한 글자라도 다르면 멈춘다
   try      30단계만 돌려 이 GPU에서 되는 설정을 고르고 걸리는 시간을 잰다
   train    끝까지 학습한다. 드라이브에 저장한 것이 있으면 거기서 이어서 한다
   pack     끝난 결과를 드라이브에 zip 하나로 묶는다
@@ -26,8 +25,9 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
-DATA, RUNS = ROOT / "data/processed/llm_qwen_v7", ROOT / "runs"
+DATA, RUNS = ROOT / "data/processed/llm_qwen_v6", ROOT / "runs"
 RUN = ROOT / "scripts/training/qwen/run_qwen.py"
+V6 = {"train": "8e3f00bb2de60dc080369e28e1788ae1ce4db3d26d233563033b0a93faf24641", "val": "8e4f768a33aa9cc58b2d309abd3ad8375db6ce6e9787757bd236324df8aab16b"}
 SAVE_EVERY = 40 * 60  # 초. 드라이브가 옛 파일을 휴지통이나 버전으로 남길 수 있어 자주 적지 않는다
 
 
@@ -113,17 +113,9 @@ class Keeper:
 
 
 def check_data() -> None:
-    """자료를 만들 때 manifest.json에 적은 SHA-256과 견준다. 만든 뒤에 바뀌었거나 반만 적힌 자료로 학습하지 않는다.
-
-    다른 커밋에서 만든 자료로 이어 하는 것은 train_qwen_lora.py가 저장본의 SHA-256을 보고 막는다.
-    """
-    try:
-        files = json.loads((DATA / "manifest.json").read_text(encoding="utf-8"))["files"]
-        same = all(sha256(DATA / f"{name}.jsonl") == files[name]["sha256"] for name in ("train", "val"))
-    except (OSError, ValueError, KeyError, TypeError):
-        same = False
-    if not same:
-        raise SystemExit(f"{DATA.name}의 자료가 만들 때의 기록(manifest.json)과 다르거나 없다. 학습하지 않는다. prepare를 다시 한다")
+    for name, want in V6.items():
+        if sha256(DATA / f"{name}.jsonl") != want:
+            raise SystemExit(f"{name}.jsonl이 정해 둔 v6 자료와 다르다. 학습하지 않는다. 이 글을 그대로 알려 준다")
 
 
 def good_trial(log: dict[str, Any]) -> bool:
@@ -221,7 +213,7 @@ def pack(drive: Path) -> int:
         raise SystemExit("학습 결과가 없다") from None
     if len(log["losses"]) < log["total_steps"]:
         raise SystemExit(f"아직 끝나지 않았다 ({len(log['losses'])}/{log['total_steps']}단계). train을 다시 한다")
-    made = RUNS / "qwen4b_v7_result.zip"
+    made = RUNS / "qwen4b_v6_result.zip"
     with zipfile.ZipFile(made, "w") as z:
         for f in [out / "train_log.json", *sorted((out / "best").glob("*"))]:
             z.write(f, f.relative_to(out).as_posix())
@@ -241,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
         code = run_qwen("prepare")
         if code == 0:
             check_data()
-            print("v7 자료가 만들 때의 기록과 같다")
+            print("v6 자료가 맞다")
         return code
     return {"try": trial, "train": train, "pack": pack}[a.step](a.drive)
 

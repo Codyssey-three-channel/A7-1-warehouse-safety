@@ -756,7 +756,6 @@ class GlossaryTerm(Base):
     meaning: Mapped[str] = mapped_column(String(300), nullable=False)
     embedding_json: Mapped[list] = mapped_column(JSON, nullable=False)
     embedding_model: Mapped[str] = mapped_column(String(120), nullable=False)
-    embedding_tag: Mapped[str | None] = mapped_column(String(160))
     created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
