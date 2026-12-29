@@ -388,5 +388,4 @@ def test_scored_search_reindexes_on_dimension_change(api, db, monkeypatch):  # n
     calls.clear()
     api.ask("운반구 알림")
     assert calls == [["운반구 알림"]]
-    assert '"운반구": 1.0' in _system(api)
-    assert "Ignore unrelated entries" in _system(api)
+    assert '"운반구": 1.0' not in _system(api)  # GPT에는 점수를 주지 않는다
