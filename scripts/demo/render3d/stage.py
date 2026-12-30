@@ -372,7 +372,15 @@ class Stage:
         s.camera = self.cams[camera]
         s.render.engine = "CYCLES"
         c = s.cycles
-        c.device, c.use_denoising, c.denoiser = "CPU", True, "OPENIMAGEDENOISE"
+        import os
+        c.device = "GPU" if os.environ.get("RENDER_GPU") else "CPU"
+        if c.device == "GPU":
+            prefs = bpy.context.preferences.addons["cycles"].preferences
+            prefs.compute_device_type = "CUDA"
+            prefs.get_devices()
+            for d in prefs.devices:
+                d.use = d.type == "CUDA"
+        c.use_denoising, c.denoiser = True, "OPENIMAGEDENOISE"
         c.max_bounces, c.diffuse_bounces, c.glossy_bounces, c.transparent_max_bounces = 4, 2, 2, 4
         c.caustics_reflective = c.caustics_refractive = False
         c.sample_clamp_indirect, c.use_adaptive_sampling, c.adaptive_threshold = 4, True, 0.03

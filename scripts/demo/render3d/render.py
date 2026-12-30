@@ -267,7 +267,8 @@ def main() -> int:
     a = ap.parse_args(argv)
     if a.draft:
         global PLATE_SPP, MOVE_SPP
-        PLATE_SPP, MOVE_SPP = 3, 3
+        import os
+        PLATE_SPP = MOVE_SPP = int(os.environ.get('RENDER_SPP', '3'))
     groups = {"all": SCENES, "day": DAY_SCENES}
     for sc in groups.get(a.scene) or [next(s for s in SCENES + DAY_SCENES if s.key == k) for k in a.scene.split(",")]:
         film = Film(sc, a.assets, a.font, a.out / ("draft" if a.draft else "work") / sc.key, a.threads)
@@ -301,12 +302,18 @@ def main() -> int:
                 cv2.imwrite(str(a.out / "stills" / f"{sc.key}_{s}.jpg"), finish(img, *film.stamp(float(s), clock, CAMERA_LABEL[sc.camera]), rng, film.power(float(s))))
             continue
         (a.out / f"{sc.key}.json").write_text(json.dumps(truth, ensure_ascii=False, indent=1), encoding="utf-8")
+        if (a.out / f"{sc.key}.mp4").exists():
+            print("SKIP 이미 완성", sc.key, flush=True)
+            continue
         tmp = a.out / f"{sc.key}.part.mp4"
         ff = subprocess.Popen(
             ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{WIDTH}x{HEIGHT}", "-r", str(FPS), "-i", "-",
              "-c:v", "libx264", "-preset", "medium", "-crf", "33", "-pix_fmt", "yuv420p", "-g", str(FPS * 2), "-movflags", "+faststart", str(tmp)], stdin=subprocess.PIPE)
         began = time.time()
         for i in range(sc.seconds * FPS):
+            if i % (FPS * 10) == 0:
+                (film.work / "progress.txt").write_text(f"{i}/{sc.seconds * FPS}", encoding="utf-8")
+                print("진행", sc.key, i, "/", sc.seconds * FPS, flush=True)
             t = i / FPS
             ff.stdin.write(finish(film.frame(i), *film.stamp(t, clock, CAMERA_LABEL[sc.camera]), rng, film.power(t)).tobytes())
         ff.stdin.close()
