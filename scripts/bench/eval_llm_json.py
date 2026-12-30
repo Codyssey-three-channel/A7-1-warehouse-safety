@@ -295,8 +295,10 @@ def ask_service(prompt: str) -> dict[str, Any]:
     from app.services import glossary
     from app.services.adapters import LocalLLMAdapter, use_status_words
     from app.services.date_range import read_period
-    from app.services.llm_query import Aliases, answer_everyday, fix_never_stored
+    from app.services.llm_query import Aliases, answer_everyday, asks_to_change, fix_never_stored
 
+    if asks_to_change(prompt):  # 서버가 LLM에 묻지 않고 거절한다
+        return {"plan": {"reject": True, "reason": "READ_ONLY"}, "model": "server", "latency_ms": 0.0}
     aliases = Aliases(SERVICE_NAMES)
     began = time.perf_counter()
     try:

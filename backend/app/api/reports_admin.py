@@ -50,7 +50,7 @@ from app.services.pdf_builder import find_korean_ttf
 from app.services.record_retention import purge_old_records
 from app.services import glossary
 from app.services.pubsub import broker
-from app.services.llm_query import Aliases, OwnObjects, answer_everyday, fix_never_stored, validate_and_execute_plan
+from app.services.llm_query import CHANGE_REFUSED, Aliases, OwnObjects, answer_everyday, asks_to_change, fix_never_stored, validate_and_execute_plan
 
 router = APIRouter()
 KST = ZoneInfo("Asia/Seoul")
@@ -385,6 +385,17 @@ def llm_query(
     ro_db: Session = Depends(get_llm_ro_db),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    if asks_to_change(body.prompt):  # LLM에 보내지 않는다
+        db.add(LLMDraft(
+            site_id=ctx.site_id,
+            requested_by=ctx.user.id,
+            draft_type="QUERY_PLAN",
+            prompt_text=body.prompt,
+            proposed_json={"reject": True, "reason": "READ_ONLY"},
+            validation_result_json={"valid": False, "error": CHANGE_REFUSED},
+        ))
+        db.commit()
+        return {"model_used": "서버 규칙", "egress_bytes": 0, "valid": False, "read_only": True, "error": CHANGE_REFUSED, "applied_plan": None, "rows": [], "unknown_terms": [], "used_terms": []}
     adapter = get_llm_adapter()
     external = get_settings().llm_backend.lower() == "api"
     embedder = glossary.get_embedder()
