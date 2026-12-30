@@ -60,9 +60,26 @@ ROBOFLOW = {
 MADE_LISTS = ("dataset.yaml", "open_val.yaml", "train.txt", "val.txt", "open_val.txt")
 
 
-def gh_download(name: str, target: Path) -> bool:
-    """GitHub CLI에 로그인돼 있으면 비공개 저장소에서 바로 받는다."""
+def gh_ready() -> bool:
+    """비공개 저장소를 읽을 수 있는지 본다. 로그인하지 않았으면 여기서 8글자 코드로 로그인하게 한다."""
     if not shutil.which("gh"):
+        print("GitHub CLI(gh)가 없다. 깔고 창을 새로 연 뒤 다시 하면 여기서 로그인한다. 윈도우: winget install GitHub.cli, 맥: brew install gh")
+        return False
+    can_read = ["gh", "api", f"repos/{REPO}", "--silent"]
+    if subprocess.run(can_read, capture_output=True).returncode == 0:
+        return True
+    if subprocess.run(["gh", "auth", "token"], capture_output=True).returncode == 0:
+        print(f"GitHub에 로그인돼 있지만 {REPO}를 읽지 못했다. 이 저장소를 볼 수 있는 계정인지, 인터넷이 되는지 본다")
+        return False
+    print("GitHub에 로그인한다. 아래에 나오는 8글자 코드를 브라우저에 넣는다", flush=True)
+    if subprocess.run(["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"]).returncode:
+        return False
+    return subprocess.run(can_read, capture_output=True).returncode == 0
+
+
+def gh_download(name: str, target: Path) -> bool:
+    """비공개 저장소에서 바로 받는다."""
+    if not gh_ready():
         return False
     path, header = f"repos/{REPO}/zipball/main", []
     if name == SORDI_ZIP:

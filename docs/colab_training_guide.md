@@ -79,7 +79,7 @@ AI-Hub 사진으로 하던 원래 학습은 10번째 에폭의 중간에서 멈�
 - 국내 인터넷, AI-Hub 이용 승인(3개월)과 API 키, 디스크 여유 230GB(120GB쯤 받는다), 파이썬 3.11 이상
 - 학습 재현 자료 zip (팀 드라이브). 지난 학습과 같은 사진을 고르는 데 쓴다. 처음 한 번만 적는다
 - Roboflow 계정(무료)의 API 키. 없으면 물을 때 엔터를 눌러 건너뛰고, 나중에 다시 하거나 브라우저로 받아도 된다
-- 비공개 저장소: `gh auth login`으로 로그인해 두면 알아서 받는다. 아니면 [저장소](https://github.com/Codyssey-three-channel/A7-1-models)의 **Code → Download ZIP**과 [SORDI zip](https://github.com/Codyssey-three-channel/A7-1-models/releases/tag/synthetic-sordi-extinguisher-cart-2026-12-25)을 받아 다운로드 폴더에 둔다
+- 비공개 저장소: [GitHub CLI](https://cli.github.com)를 깔아 둔다(윈도우 `winget install GitHub.cli`, 맥 `brew install gh`). 로그인하지 않았으면 스크립트가 8글자 코드를 보여 준다. 아니면 [저장소](https://github.com/Codyssey-three-channel/A7-1-models)의 **Code → Download ZIP**과 [SORDI zip](https://github.com/Codyssey-three-channel/A7-1-models/releases/tag/synthetic-sordi-extinguisher-cart-2026-12-25)을 받아 다운로드 폴더에 둔다
 
 **맥** (저장소 폴더에서. `caffeinate`는 받는 동안 잠들지 않게 한다)
 

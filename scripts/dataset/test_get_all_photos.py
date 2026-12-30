@@ -178,6 +178,24 @@ class AllPhotosTests(unittest.TestCase):
             g.roboflow_api("w/a", "k-secret")
         self.assertNotIn("k-secret", " ".join(run.call_args.args[0]) + str(e.exception))
 
+    def test_device_code_login_is_asked_only_when_not_logged_in(self) -> None:
+        for logged_in, readable, asks, ready in ((True, True, 0, True), (True, False, 0, False), (False, False, 1, True)):
+            state, logins = {"readable": readable}, []
+
+            def gh(cmd, **kw):
+                if cmd[:3] == ["gh", "auth", "login"]:
+                    self.assertIn("--web", cmd)
+                    self.assertNotIn("capture_output", kw)  # 코드가 화면에 보여야 한다
+                    logins.append(cmd)
+                    state["readable"] = True
+                    return mock.Mock(returncode=0)
+                return mock.Mock(returncode=0 if (logged_in if cmd[1] == "auth" else state["readable"]) else 1)
+
+            with self.subTest(logged_in=logged_in, readable=readable), contextlib.redirect_stdout(io.StringIO()), \
+                    mock.patch.object(g.shutil, "which", return_value="gh"), mock.patch.object(g.subprocess, "run", side_effect=gh):
+                self.assertEqual(g.gh_ready(), ready)
+                self.assertEqual(len(logins), asks)
+
     def test_extra_zip_with_a_path_outside_is_refused(self) -> None:
         self.zip("bad.zip", {"../x.jpg": b"x"})
         with self.assertRaises(SystemExit):
