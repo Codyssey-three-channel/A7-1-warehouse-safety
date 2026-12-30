@@ -143,6 +143,41 @@ class AllPhotosTests(unittest.TestCase):
         self.assertEqual(self.extras({"roboflow": "kaggle:someone/some-photos"}), {"roboflow": 1})
         self.assertFalse((self.disk / "downloads/some-photos.zip").exists())
 
+    def roboflow(self, answers, key="k-secret") -> list[str]:
+        def curl(cmd, **kw):  # 링크를 받는 curl 흉내
+            self.assertNotIn(key, " ".join(cmd))
+            with zipfile.ZipFile(cmd[cmd.index("-o") + 1], "w") as z:
+                z.writestr("train/images/a.jpg", b"x")
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.dict(g.os.environ, {"ROBOFLOW_API_KEY": key}), \
+                mock.patch.object(g, "ROBOFLOW", {"roboflow-a": "w/a", "roboflow-b": "w/b"}), \
+                mock.patch.object(g, "roboflow_api", side_effect=answers), mock.patch.object(g.subprocess, "run", side_effect=curl), \
+                mock.patch.object(g.time, "sleep"):
+            return g.roboflow_photos(self.disk / "extra_photos", self.disk / "downloads")
+
+    def test_roboflow_takes_the_newest_version_and_one_failure_does_not_stop_the_rest(self) -> None:
+        asked = []
+
+        def answers(path, key):
+            asked.append(path)
+            if path == "w/a":
+                raise OSError("없는 자료")
+            if path == "w/b":
+                return {"versions": [{"id": "w/b/9"}, {"id": "w/b/10"}]}
+            return {"progress": 0.5} if len(asked) < 4 else {"export": {"link": "https://x/y"}}
+
+        missed = self.roboflow(answers)
+        self.assertEqual(asked, ["w/a", "w/b", "w/b/10/yolov8", "w/b/10/yolov8"])
+        self.assertEqual(len(missed), 1)
+        self.assertIn("roboflow-a", missed[0])
+        self.assertIn("판: 10", (self.disk / "extra_photos/roboflow-b/SOURCE.txt").read_text(encoding="utf-8"))
+        self.assertEqual(list((self.disk / "downloads").glob("roboflow*")), [])
+
+    def test_roboflow_key_is_not_on_the_command_line_or_in_errors(self) -> None:
+        reply = mock.Mock(stdout='{"error": {"message": "bad key k-secret"}}', stderr="")
+        with mock.patch.object(g.subprocess, "run", return_value=reply) as run, self.assertRaises(OSError) as e:
+            g.roboflow_api("w/a", "k-secret")
+        self.assertNotIn("k-secret", " ".join(run.call_args.args[0]) + str(e.exception))
+
     def test_extra_zip_with_a_path_outside_is_refused(self) -> None:
         self.zip("bad.zip", {"../x.jpg": b"x"})
         with self.assertRaises(SystemExit):

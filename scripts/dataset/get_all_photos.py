@@ -2,7 +2,8 @@
 """학습에 썼거나 쓰려고 모은 사진을 외장 SSD에 모두 받는다. 학습에 쓰기로 한 것은 자료 하나로 합친다.
 
   team_photos/       팀이 모은 사진(말통, 소화기, 나무상자, 손수레)
-  extra_photos/      받아만 두는 사진. 학습 목록에는 넣지 않는다 (0802222의 합성 1,500장, SORDI Scene04 48,501장, --add로 더한 것)
+  extra_photos/      받아만 두는 사진. 학습 목록에는 넣지 않는다 (0802222의 합성 1,500장, Roboflow 공개 자료 6개,
+                     SORDI Scene04 48,501장, --add로 더한 것)
   filtered_dataset/  AI-Hub 창고 사진
 
   python scripts/dataset/get_all_photos.py --disk /Volumes/A7 --selection <학습 재현 자료.zip>
@@ -11,9 +12,10 @@
 다른 컴퓨터에 꽂았을 때도 같은 명령을 한 번 실행한다. 사진을 확인하고 바뀐 경로를 고친다.
 
 --add 이름=어디  다른 사진도 extra_photos/에 담는다. 폴더, zip, kaggle:계정/자료 가운데 하나. 여러 번 적을 수 있다
-               예: --add roboflow=kaggle:<계정>/<자료>  --add my-photos=~/Pictures/warehouse
+               예: --add my-photos=~/Pictures/warehouse
 --skip-aihub   AI-Hub 사진은 받지 않는다
 --skip-scene04 SORDI Scene04(9.6GB)는 받지 않는다
+--skip-roboflow Roboflow 자료는 받지 않는다
 --old          전에 쓰던 filtered_dataset이 있으면 AI-Hub에서 다시 받지 않고 옮긴다
 --refresh      팀 사진을 새로 받는다 (저장소에 사진이 늘었을 때)
 
@@ -24,12 +26,15 @@ AI-Hub 사진은 국내의 컴퓨터에서만 쓴다. 이 디스크를 코랩, K
 from __future__ import annotations
 
 import argparse
+import getpass
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -43,6 +48,15 @@ SORDI = "synthetic-sordi-extinguisher-cart-2026-12-25"
 MODELS_ZIP, SORDI_ZIP = "A7-1-models-main.zip", f"{SORDI}.zip"
 WANTED = re.compile(r"photos-.+|synthetic-.+-(train|eval)-.+")  # 시험분(pilot)은 train과 겹쳐서 뺀다
 SCENE04 = "sordi-ai/industrial-scene-04-dataset"  # 공개 자료(MIT). 로그인하지 않아도 받는다
+# 0802222이 고른 공개 자료 (이슈 116). 모두 CC BY 4.0이라 쓸 때 출처를 적는다. 고르기 전의 원본이라 4,246장보다 많다
+ROBOFLOW = {
+    "roboflow-jerrycan": "vasanths-workspace-mdl7e/my-first-project-hfv3h",
+    "roboflow-barrel": "hx-hezqh/barrel-detection-watkb",
+    "roboflow-fire-extinguisher": "cv-projects-ab4ye/fire-extinguisher-8kk5k",
+    "roboflow-warehouse": "edi-thy2v/warehouse-management-fermm",
+    "roboflow-all-classes": "yolov8-kinetixpro-training/all-classes-aqwsn",
+    "roboflow-obstacles": "stairs-ttqqp/obstacles-x27hl",
+}
 MADE_LISTS = ("dataset.yaml", "open_val.yaml", "train.txt", "val.txt", "open_val.txt")
 
 
@@ -246,6 +260,70 @@ def kaggle_zip(slug: str, downloads: Path) -> Path:
     return done
 
 
+def roboflow_api(path: str, key: str) -> dict:
+    """키는 명령줄에 보이지 않게 표준 입력으로 넘긴다."""
+    done = subprocess.run(["curl", "-sS", "-m", "120", "-K", "-", f"https://api.roboflow.com/{path}"], input=f'header = "Authorization: Bearer {key}"\n', capture_output=True, encoding="utf-8")
+    try:
+        answer = json.loads(done.stdout)
+    except ValueError:
+        answer = {"error": {"message": done.stderr.strip() or "답을 읽지 못했다"}}
+    if "error" in answer:
+        error = answer["error"]
+        raise OSError(str(error.get("message") if isinstance(error, dict) else error).replace(key, "***"))
+    return answer
+
+
+def roboflow_zip(name: str, slug: str, downloads: Path, key: str) -> tuple[Path, str]:
+    """가장 새 판을 YOLO 라벨과 함께 받는다. (zip, 판 번호)"""
+    done = downloads / f"{name}.zip"
+    if zipfile.is_zipfile(done):  # 브라우저로 받아 둔 것
+        return done, "직접 받음"
+    if not key:
+        raise OSError("키를 적지 않았다")
+    numbers = [str(v["id"]).rsplit("/", 1)[-1] for v in roboflow_api(slug, key).get("versions", [])]
+    if not any(n.isdigit() for n in numbers):
+        raise OSError("받을 수 있는 판이 없다")
+    number = max(int(n) for n in numbers if n.isdigit())
+    for _ in range(60):  # 처음 받는 형식은 서버가 묶는 데 몇 분 걸린다
+        link = roboflow_api(f"{slug}/{number}/yolov8", key).get("export", {}).get("link")
+        if link:
+            break
+        time.sleep(10)
+    else:
+        raise OSError("서버가 아직 묶고 있다. 잠시 뒤 다시 한다")
+    downloads.mkdir(parents=True, exist_ok=True)
+    part = done.with_name(done.name + ".part")
+    subprocess.run(["curl", "-fL", "--retry", "5", "-o", str(part), link])
+    if not zipfile.is_zipfile(part):
+        part.unlink(missing_ok=True)
+        raise OSError("받다가 끊겼다")
+    part.replace(done)
+    return done, str(number)
+
+
+def roboflow_photos(extra: Path, downloads: Path) -> list[str]:
+    """Roboflow 자료를 담는다. 하나가 안 되어도 나머지는 받는다. 못 받은 것의 까닭을 돌려준다."""
+    todo = {n: s for n, s in ROBOFLOW.items() if not (extra / n).is_dir()}
+    if not todo:
+        return []
+    key = os.environ.get("ROBOFLOW_API_KEY", "").strip()
+    if not key and any(not zipfile.is_zipfile(downloads / f"{n}.zip") for n in todo):
+        key = getpass.getpass("Roboflow API 키 (화면에 보이지 않는다. 없으면 엔터를 눌러 건너뛴다) > ").strip()
+    missed = []
+    for name, slug in todo.items():
+        page = f"https://universe.roboflow.com/{slug}"
+        try:
+            print(f"{name}을 받는다", flush=True)
+            source, number = roboflow_zip(name, slug, downloads, key)
+        except OSError as e:
+            missed.append(f"{name}: {e}. 브라우저로 받으려면 YOLOv8 zip을 {downloads / (name + '.zip')}에 둔다\n    {page}")
+            continue
+        unpack_all(source, extra / name)
+        (extra / name / "SOURCE.txt").write_text(f"{page}\n판: {number}\n이용 조건: CC BY 4.0. 쓸 때 출처를 적는다\n", encoding="utf-8")
+        source.unlink()
+    return missed
+
+
 def extra_photos(disk: Path, adds: dict[str, str], scene04: bool, refresh: bool = False) -> dict[str, int]:
     """학습 목록에는 넣지 않고 받아만 두는 사진. {폴더: 사진 수}"""
     extra, downloads = disk / "extra_photos", disk / "downloads"
@@ -334,6 +412,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--old", type=Path, help="전에 쓰던 filtered_dataset 폴더")
     ap.add_argument("--skip-aihub", action="store_true")
     ap.add_argument("--skip-scene04", action="store_true")
+    ap.add_argument("--skip-roboflow", action="store_true")
     ap.add_argument("--add", action="append", default=[], metavar="이름=어디", help="함께 담을 다른 사진. 폴더, zip, kaggle:계정/자료")
     ap.add_argument("--refresh", action="store_true")
     ap.add_argument("--repeat", type=int, default=10, help="공개 사진을 몇 번씩 보여 줄지")
@@ -359,10 +438,12 @@ def main(argv: list[str] | None = None) -> int:
     for folder in folders:
         print(f"  {folder.name}: {verify(folder)}")
     print("2/4 받아만 두는 사진 (학습 목록에는 넣지 않는다)", flush=True)
+    (disk / "extra_photos").mkdir(exist_ok=True)
+    missed = [] if a.skip_roboflow else roboflow_photos(disk / "extra_photos", disk / "downloads")
     for name, n in extra_photos(disk, adds, not a.skip_scene04, a.refresh).items():
         print(f"  {name}: {n:,}장")
-    if not (disk / "extra_photos" / "roboflow").is_dir():
-        print("  빠진 것: 0802222의 Roboflow 사진. 받으면 --add roboflow=<폴더, zip, kaggle:계정/자료>를 붙여 다시 한다")
+    for why in missed:
+        print(f"  받지 못한 것: {why}")
     if a.skip_aihub:
         print(f"AI-Hub 사진은 받지 않았다. 받은 것: {disk / 'team_photos'}, {disk / 'extra_photos'}")
         return 0
