@@ -266,13 +266,62 @@ def asks_to_change(question: str) -> bool:
     return bool(_CHANGE.search(question)) and not _LOOK.search(question)
 
 
+# "제일 문제가 되는 물건이 뭐야?", "어디가 계속 말썽이지?"처럼 알림이 많은 물건이나 구역을 묻는 말.
+# "가장 최근 알림"은 순위가 아니고, "물건이 제일 많은 곳"은 재고를 묻는 말이라 뺀다
+_MOST = re.compile(r"(?:제일|가장|젤)\s*(?:많|자주|잦|문제|말썽|골치)|(?:많|잦)(?:은|이|아|나)|자주|계속|자꾸|되풀이|순위(?!\s*별)")
+_HOT_SPOT = re.compile(r"우범|상습|다발\s*(?:구역|지역|지점|장소)")
+_TROUBLE = re.compile(r"알림|알람|경고|이벤트|문제|말썽|골치|이탈|걸침|걸친|걸쳐|걸려|걸리|걸린|위반|사고|발생|울리|울려|울린|넘어|넘는|넘은|벗어|밖으로|나와\s*있|없어지|없어진|사라")
+_RANK_ZONE = re.compile(r"어디|곳|구역(?!\s*\d)|장소|자리|위치|지점|우범")  # "구역1"은 이름을 가린 별칭이다
+_RANK_OBJECT = re.compile(r"물건|물품|품목|뭐|뭘|뭔|무엇|무슨|어떤\s*(?:것|거|게)")
+_NOT_RANK = re.compile(r"누가|누구|담당|직원|언제|요일|시간|시각|시에|왜|이유|원인|까닭|비교|보다|카메라|점검|사진|기록|적(?:은|게|어)|덜\s|몇|순서|방법|어떻게|뭐\s*(?:부터|하|할|해)|종류별|구역별")
+_SAID = {  # 질문에 이런 말이 없으면 LLM이 지어낸 조건이다. 남겨 두면 일부만 세어 순위가 틀린다
+    "alert_level": re.compile(r"우선|중요|주의|확인\s*필요|급한|급하|심각|위험"),
+    "action_status": re.compile(r"처리|종결|해결|미결|남은|남아|조치|확인|오탐|치우|치운|치워|방치|안\s*끝|끝나|열린|열려"),
+    "inspection_verdict": re.compile(r"이탈|걸침|걸친|걸쳐|넘어|넘는|넘은|벗어|밖|없어|사라|비어|빠진|부재"),
+    "absence_subtype": re.compile(r"없어|사라|비어|빠진|부재"),
+}
+
+
+def _ranked_by(question: str) -> str | None:
+    """무엇의 순위를 묻는지. 순위를 묻는 말이 아니면 None."""
+    most = _HOT_SPOT.search(question) or _MOST.search(question)
+    if not most or _NOT_RANK.search(question) or len("".join(question.split())) > 40:
+        return None
+    if not _HOT_SPOT.search(question) and not _TROUBLE.search(question):
+        return None
+    # "말통이 제일 많이 넘는 곳"처럼 뒤에 오는 말이 답이다. 없으면 "어디가 제일 말썽이지"처럼 바로 앞의 말을 본다
+    found = [(m.start(), kind) for kind, p in (("zones", _RANK_ZONE), ("objects", _RANK_OBJECT)) for m in p.finditer(question)]
+    after, before = [f for f in found if f[0] >= most.start()], [f for f in found if f[0] < most.start()]
+    return min(after)[1] if after else max(before)[1] if before else None
+
+
+def answer_ranking(plan: dict[str, Any], question: str) -> bool:
+    """알림이 많은 순서를 묻는 말이면 알림 전체를 세게 한다. 사람이 말한 조건만 남기고, 세는 것은 _event_totals가 한다."""
+    by = _ranked_by(question)
+    if not by:
+        return False
+    given = plan.get("filters")
+    given = given if isinstance(given, dict) else {}
+    filters = {k: v for k, v in given.items() if k in ("zone_id", "object_class") or (k in _SAID and _SAID[k].search(question))}
+    summary = f"알림이 많이 난 {'구역' if by == 'zones' else '물건'} 순서"
+    if "action_status" not in filters:
+        filters["action_status"] = [*_NOT_DONE, "RESOLVED"]
+        summary += " (오탐으로 정한 알림은 뺌)"
+    plan.update(reject=False, table="events", filters=filters, limit=50, summary_ko=summary, rank_by=by)
+    if isinstance(plan.get("unknown_terms"), list):  # 서버가 알아들은 말은 되묻지 않는다
+        plan["unknown_terms"] = [t for t in plan["unknown_terms"] if not (isinstance(t, str) and _HOT_SPOT.search(t))]
+    return True
+
+
 def answer_everyday(plan: dict[str, Any], question: str, has_period: bool) -> None:
     """"다 괜찮아?"와 "뭐부터 할까?"는 LLM마다 답이 다르다. 문제가 있는 것과 급한 것을 찾도록 서버가 조건을 정한다 (이슈 82).
 
     조건을 서버가 정하고 읽기만 하므로 LLM이 거절했어도 조회한다. 구역, 카메라, 물건 조건과 모르는 말은 그대로 둔다.
     """
-    for key in ("urgent_first", "count_open_outside"):  # 서버만 정한다. LLM이 보내면 기간 조건이 사라질 수 있다
+    for key in ("urgent_first", "count_open_outside", "rank_by"):  # 서버만 정한다. LLM이 보내면 기간 조건이 사라질 수 있다
         plan.pop(key, None)
+    if answer_ranking(plan, question):
+        return
     if _OTHER_ASK.search(question) or len("".join(question.split())) > _SHORT:
         return
     well, first = _ALL_WELL.search(question), _WHAT_FIRST.search(question)
@@ -508,6 +557,7 @@ def validate_and_execute_plan(db: Session, site_id: str, prompt: str, plan: dict
             "period": applied_period,
             "limit": limit,
             "order": sort,
+            "rank_by": plan.get("rank_by") if table == "events" else None,
             "summary_ko": summary.strip(),
         },
         "row_count": len(rows),
