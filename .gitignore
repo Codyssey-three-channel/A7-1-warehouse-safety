@@ -1,3 +1,7 @@
+# download_all_images.py 출력물 (저장소 이미지 사본)
+/downloaded_images/
+/training_images.zip
+
 # 대용량 데이터셋 및 참고 이미지 (Git 커밋 금지 — Q7, Q42)
 data/raw/
 data/processed/

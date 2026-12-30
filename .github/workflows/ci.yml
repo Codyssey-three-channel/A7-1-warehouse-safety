@@ -81,6 +81,7 @@ jobs:
           python -m unittest scripts/training/colab/test_pack_new_items.py -v
           python -m unittest scripts/dataset/test_aihub_disk.py -v
           python -m unittest scripts/dataset/test_get_all_photos.py -v
+          python -m unittest scripts/dataset/test_download_all_images.py -v
       - name: Verify LLM gold evaluation set & scorer tests
         run: |
           python scripts/bench/eval_llm_json.py --validate-only

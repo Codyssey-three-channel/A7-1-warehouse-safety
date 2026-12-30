@@ -118,7 +118,44 @@ python3 scripts/dataset/validate_splits.py \
 
 ---
 
-## 3. 단위 테스트
+## 3. 저장소에 지금 있는 이미지 전부 한 번에 받기 (`download_all_images.py`)
+
+이 저장소에 들어 있는 이미지는 전부 GitHub에 있다. 하나씩 찾지 않고 스크립트 한 번이면 전부 받아 해시 목록(`manifest.json`)과 함께 묶는다. 파일 하나만 복사해 어디서든 실행해도 된다(표준 라이브러리만 쓴다).
+
+```bash
+# GitHub main에서 전부 받아 downloaded_images/에 저장
+python3 scripts/dataset/download_all_images.py
+
+# zip 파일 하나로
+python3 scripts/dataset/download_all_images.py --zip training_images.zip --no-output
+
+# 이미 클론한 저장소에서 지금 있는 파일을 복사(오프라인)
+python3 scripts/dataset/download_all_images.py --source local
+
+# 학습·데모·평가 장면 사진만 (화면 캡처 제외)
+python3 scripts/dataset/download_all_images.py --scope training
+
+# 목록만 본다(아무것도 쓰지 않는다)
+python3 scripts/dataset/download_all_images.py --list
+```
+
+| 범위 (`--scope`) | 내용 | 지금 장수 (2026-12-30 확인) |
+|---|---|---:|
+| `all` (기본) | 저장소의 이미지 전부 | 53장 · 6,217,733 bytes |
+| `training` | `demo_frames` 14 + `virtual_refs` 7 + 평가 영상 썸네일 17 | 38장 |
+| `demo` | `demo_frames` + `virtual_refs` | 21장 |
+| `eval` | 평가 영상 썸네일만 | 17장 |
+| `docs` | 용어집 예시 2 + 화면 캡처 13 | 15장 |
+
+- 받는 방식은 `api`(목록+사진만, 영상 80MB 제외) → `gh`(로그인됨) → `archive`(공개 zip) 순으로 자동 전환한다(`--method`로 고정 가능). 다시 실행하면 해시가 같은 파일은 건너뛴다.
+- `--source local --include-local-data`를 주면 Git에 없는 `data/` 아래 사진까지 복사한다. AI-Hub 원본은 재배포 금지이므로 남에게 넘기지 않는다.
+- **주의:** 이 스크립트는 *이 저장소에 있는* 이미지만 받는다. 대규모 학습셋(AI-Hub 510 선별본, Roboflow 공개셋, 비공개 `A7-1-models`의 팀 사진)은 저장소에 없으므로 위 Step 2~3과 `get_all_photos.py`를 쓴다.
+- 출력물 `downloaded_images/`, `training_images.zip`은 `.gitignore`에 넣어 두었다.
+
+---
+
+## 4. 단위 테스트
 ```bash
 python3 -m unittest scripts/dataset/test_dataset_pipeline.py -v
+python3 -m unittest scripts/dataset/test_download_all_images.py -v
 ```
