@@ -17,7 +17,7 @@ from app.models import Event, Zone
 from app.services import adapters
 from app.services.adapters import LocalLLMAdapter
 from app.services.date_range import read_period
-from app.services.llm_query import Aliases, answer_everyday, fix_never_stored
+from app.services.llm_query import Aliases, answer_everyday, asks_to_change, fix_never_stored
 from tests.conftest import get_demo_user_headers
 from tests.test_alert_confirm import db  # noqa: F401
 
@@ -345,6 +345,29 @@ def test_everyday_wordings_are_caught(question):
     plan = {"reject": True, "table": "", "filters": {}}
     answer_everyday(plan, question, False)
     assert plan["table"] == "events" and plan["urgent_first"]
+
+
+@pytest.mark.parametrize("question", ["이 알림 삭제해줘", "구역3 이름 좀 수정해 주세요", "말통 두 개로 고쳐줘", "어제 것은 모두 정상으로 처리하세요", "카메라2 꺼줘", "담당자 등록 부탁드려요", "이 건은 지워줄 수 있나요?", "오탐이라 수정이 필요합니다", "점검 내역 오탐으로 바꿔 주세요."])
+def test_requests_to_change_are_caught(question):
+    assert asks_to_change(question)
+
+
+@pytest.mark.parametrize("question", ["처리해 줘야 할 알림 보여줘", "수정된 구역 알려줘", "꺼 놓은 구역 있어?", "켜 둔 구역", "처리 필요한 알림", "최신순으로 바꿔줘", "주의 알림만 추려줘", "등록 안 된 물건 찾아줘", "승인해 달라고 올라온 결재 목록", "사람 나온 건 빼줘", "조치해야 할 알림 몇 건이야?"])
+def test_lookups_that_sound_like_changes_are_left_to_the_llm(question):
+    assert not asks_to_change(question)
+
+
+def test_change_request_is_refused_without_calling_the_llm(api):
+    r = api.ask("우선 확인 알림을 모두 종결 처리해줘").json()
+    assert not r["valid"] and r["read_only"] and r["rows"] == [] and "바꾸지 않았습니다" in r["error"]
+    assert api.sent == [] and r["egress_bytes"] == 0
+
+
+def test_no_lookup_in_the_evaluation_is_refused_as_a_change():
+    files = sorted((Path(__file__).resolve().parents[2] / "scripts/bench").glob("llm_*_v1.jsonl"))
+    cases = [json.loads(line) for f in files for line in f.read_text(encoding="utf-8").splitlines() if line.strip()]
+    lookups = [c["prompt"] for c in cases if c["expected"].get("table")]
+    assert len(lookups) >= 600 and [q for q in lookups if asks_to_change(q)] == []
 
 
 def test_llm_cannot_set_the_server_only_keys():

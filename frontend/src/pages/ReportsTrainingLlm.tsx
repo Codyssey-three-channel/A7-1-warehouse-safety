@@ -578,12 +578,12 @@ export function AssistantPage() {
       {tab === 'query' && queryRes && (
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 text-xs">
           <div className="flex flex-wrap gap-2 items-center">
-            <span className={`rounded px-2 py-0.5 font-bold ${queryRes.valid ? 'bg-emerald-100 text-emerald-800' : unknown.length || queryRes.unclear ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>
-              {queryRes.valid ? 'allowlist 검증 통과' : unknown.length ? '뜻을 모르는 말이 있음' : queryRes.unclear ? '질문을 알아듣지 못함' : '보안 정책 차단'}
+            <span className={`rounded px-2 py-0.5 font-bold ${queryRes.valid ? 'bg-emerald-100 text-emerald-800' : unknown.length || queryRes.unclear || queryRes.read_only ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>
+              {queryRes.valid ? 'allowlist 검증 통과' : unknown.length ? '뜻을 모르는 말이 있음' : queryRes.read_only ? '조회만 할 수 있음' : queryRes.unclear ? '질문을 알아듣지 못함' : '보안 정책 차단'}
             </span>
             <span className="text-slate-500">모델: {queryRes.model_used} · egress: {queryRes.egress_bytes} bytes</span>
           </div>
-          {queryRes.error && <div className={`font-medium ${unknown.length || queryRes.unclear ? 'text-amber-800' : 'text-red-700'}`}>{queryRes.error}</div>}
+          {queryRes.error && <div className={`font-medium ${unknown.length || queryRes.unclear || queryRes.read_only ? 'text-amber-800' : 'text-red-700'}`}>{queryRes.error}</div>}
           {!queryRes.valid && unknown.map((term) => <TermForm key={term} term={term} saveLabel="사전에 추가하고 다시 조회" onSaved={() => ask()} />)}
           {!queryRes.valid && unknown.length > 0 && (
             <button onClick={() => ask(true)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700">이 말을 빼고 조회</button>
