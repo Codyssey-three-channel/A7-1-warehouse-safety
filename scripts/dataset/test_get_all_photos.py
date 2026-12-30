@@ -98,6 +98,57 @@ class AllPhotosTests(unittest.TestCase):
         self.assertFalse([x for x in train if "-eval-" in x])
         self.assertEqual(len((self.disk / "all_photos/val.txt").read_text(encoding="utf-8").splitlines()), 2)
 
+    def with_split_dataset(self) -> None:
+        whole = io.BytesIO()
+        with zipfile.ZipFile(whole, "w") as z:
+            for i in range(3):
+                z.writestr(f"dataset/images/train/{i}.jpg", b"p" * 50)
+        data, parts = whole.getvalue(), {}
+        for i in range(3):
+            parts[f"datasets/made-3class/dataset.zip.part{i:02}"] = data[i * len(data) // 3:(i + 1) * len(data) // 3]
+        self.zip(g.MODELS_ZIP, {f"A7-1-models-main/{k}": v for k, v in {**self.models, **parts}.items()})
+
+    def extras(self, adds: dict[str, str], **more) -> dict[str, int]:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return g.extra_photos(self.disk, adds, scene04=False, **more)
+
+    def test_split_dataset_and_own_photos_are_kept_out_of_training(self) -> None:
+        self.with_split_dataset()
+        own = self.disk.parent / "내 사진"
+        own.mkdir()
+        for name in ("a.JPG", "b.heic", "._a.JPG"):
+            (own / name).write_bytes(b"x")
+        self.assertEqual(self.extras({"mine": str(own)}), {"made-3class": 3, "mine": 2})
+        self.assertFalse(list((self.disk / "extra_photos").glob("*.part")))
+        names = [f.name for f in g.team_photos(self.disk)]
+        self.assertFalse({"made-3class", "mine"} & set(names))
+        self.assertEqual(self.extras({}), {"made-3class": 3, "mine": 2})  # 다시 해도 그대로다
+
+    def test_dataset_added_to_the_repository_later_comes_with_refresh(self) -> None:
+        self.assertEqual(self.extras({}), {})
+        self.with_split_dataset()
+        self.assertEqual(self.extras({}), {})
+        self.assertEqual(self.extras({}, refresh=True), {"made-3class": 3})
+
+    def test_split_dataset_in_a_folder_opened_by_the_browser(self) -> None:
+        self.with_split_dataset()
+        zipped = self.disk / "downloads" / g.MODELS_ZIP
+        with zipfile.ZipFile(zipped) as z:
+            z.extractall(self.disk / "downloads")
+        zipped.unlink()
+        self.assertEqual(self.extras({}), {"made-3class": 3})
+
+    def test_kaggle_dataset_is_unpacked_and_the_zip_is_removed(self) -> None:
+        self.zip("some-photos.zip", {"train/a.jpg": b"x", "train/a.txt": b"0"})
+        self.assertEqual(self.extras({"roboflow": "kaggle:someone/some-photos"}), {"roboflow": 1})
+        self.assertFalse((self.disk / "downloads/some-photos.zip").exists())
+
+    def test_extra_zip_with_a_path_outside_is_refused(self) -> None:
+        self.zip("bad.zip", {"../x.jpg": b"x"})
+        with self.assertRaises(SystemExit):
+            self.extras({"bad": str(self.disk / "downloads/bad.zip")})
+        self.assertFalse((self.disk / "extra_photos/bad").exists())
+
     def test_selection_zip_is_kept_on_the_disk(self) -> None:
         kit = self.disk / "kit.zip"
         with zipfile.ZipFile(kit, "w") as z:
