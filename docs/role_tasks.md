@@ -27,7 +27,7 @@
 
 1번 일들은 서로 기다리지 않고 동시에 시작할 수 있다.
 
-학습은 모델별로 나눈다. RF-DETR은 cheol, Qwen은 giyeop이 맡는다. YOLO26s에 새 물건을 가르치는 일은 giyeop, 시연 뒤에 장소를 나눠 다시 학습하는 일은 cho가 맡는다(2026-12-27).
+학습은 모델별로 나눈다. RF-DETR은 cheol, Qwen은 giyeop이 맡는다. **2026-12-30에 RF-DETR만 쓰기로 해서** YOLO26s에 새 물건을 가르치는 일과 장소를 나눠 다시 학습하는 일은 하지 않는다.
 
 합성 사진과 라벨은 세 사람이 모두 만든다. [기준](synthetic_data_guide.md)에 장소, 카메라, 배치의 최소 수가 있다. 학습용과 평가용의 물건을 서로 바꿔 맡는다([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82)). 평가용 말통과 소화기([이슈 83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83))는 만들지 않기로 했다. 합성 평가용은 직접 찍은 `test`에 섞지 않는다.
 
@@ -39,8 +39,8 @@
 
 | 명세 | 할 일 | 상태 | 끝난 기준 |
 |---|---|---|---|
-| **A11** 학습 자료 | 말통, 소화기 학습 사진 더하기. 합성 사진은 만들었다. **실제 말통 사진이 41장뿐이다**. YOLO26s에 가르친다 | 자료 필요 | 말통이 "점검 불가"가 아니라 개수로 나온다 |
-| **A10** 판정 모델 | 평가 사진으로 YOLO26s, YOLOv8n, 기준 사진 비교 + RF-DETR을 구역 판정까지 비교한다. 신뢰도는 **평가 사진과 다른 사진**으로 맞춘다. YOLO 두 모델과 RF-DETR 실험 모델은 쟀다([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)) | 진행 중 | 같은 사진으로 잰 비교표가 있고, YOLO26s를 유지할지 정한다 |
+| **A11** 학습 자료 | 말통, 소화기 학습 사진 더하기. 합성 사진은 만들었다. **실제 말통 사진이 41장뿐이다**. RF-DETR에 가르쳤다 | 자료 필요 | 말통이 "점검 불가"가 아니라 개수로 나온다 |
+| **A10** 판정 모델 | 평가 사진으로 YOLO26s, YOLOv8n, 기준 사진 비교 + RF-DETR을 구역 판정까지 비교한다. 신뢰도는 **평가 사진과 다른 사진**으로 맞춘다. YOLO 두 모델과 RF-DETR 실험 모델은 쟀다([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)) | **RF-DETR로 정함** (2026-12-30) | 같은 사진으로 잰 비교표가 있다 |
 | **A14** 카메라 입력 | [핸드폰](phone_camera.md)을 카메라로 연결하고, 끊겼다가 다시 이어지는지 확인. 현장 NVR 대신이다(2026-12-25) | 됨 (2026-12-26) | 핸드폰 사진이 10초마다 들어오고, 앱을 껐다 켜도 이어진다 |
 | **A7** 알림 채널 | 메신저로 한 번 보내 보기([순서](notify_test.md), `scripts/ops/check_notify.py`). 메일은 시험 서버로 확인했고, 회사 메일 서버는 도입할 때 연결한다 | 됨 (2026-12-26, 디스코드) | 메신저 방에 글자만 온다 |
 | **B2** 얼굴 가리기 | 공개 사진으로 재고 고쳤다([결과](face_blur_check.md)). **현장 사진으로는 따로 재지 않고 통과로 정했다**(2026-12-24, giyeop 작성자) | 됨 | 사람이 있는 사진 여러 장에서 보이는 얼굴이 없다 |

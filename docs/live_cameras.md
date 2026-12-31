@@ -37,7 +37,7 @@
 **1번: 서버**
 
 ```bash
-DEMO_LIVE_CAMERAS=true DETECTOR_BACKEND=yolo26 DETECTOR_WEIGHTS_PATH=models/yolo26s_best_epoch67_run87.pt \
+DEMO_LIVE_CAMERAS=true DETECTOR_BACKEND=rfdetr DETECTOR_WEIGHTS_PATH=models/rfdetr_small_best_2026-12-29.pth \
 FACE_MODEL_PATH=models/face_detection_yunet_2023mar.onnx DATABASE_URL=sqlite:///./data/live_cameras.db \
 LOCAL_STORAGE_DIR=data/storage/live_cameras PYTHONPATH=backend .venv/bin/uvicorn app.main:app --port 8000
 ```

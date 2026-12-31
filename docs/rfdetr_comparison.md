@@ -1,7 +1,7 @@
 # YOLO26s와 RF-DETR 비교
 
 - **지금 상태:** **RF-DETR 학습이 10번째 에폭의 중간에서 멈췄고 학습 PC를 더 쓸 수 없다**(2026-12-27). 저장본으로 [어떻게 이어 가는지](colab_training_guide.md#2-rf-detr은-어떻게-하나)를 적었다. 학습에 없던 909장으로 채점했다: 사람은 두 모델 모두 거의 다 찾고, 손수레는 RF-DETR이 덜 놓친다. 새 물건을 더 가르친 RF-DETR은 초록색 상자를 거의 찾지 못하게 됐다. 표는 이슈에 있다([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)).
-- 쓸 모델은 아직 정하지 않았다. 그때까지 YOLO26s를 임시로 쓰고, 이 비교를 보고 정한다([학습 결과](training_results_2026-12-23.md)).
+- **2026-12-30에 RF-DETR만 쓰기로 했다**(giyeop 작성자). YOLO26s는 더 학습하지 않는다. 직접 찍은 핸드폰 사진 39장의 물건 134개 가운데 RF-DETR은 40개, YOLO26s는 0개를 찾았다([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)). **현장에서 충분하다는 뜻은 아니다.** 셋 중 둘은 놓친다. 아래 글은 비교할 때 쓴 것이라 그대로 둔다.
 
 ## 1. 구조가 다른데 비교해도 되나
 
@@ -118,7 +118,7 @@ py -3.12 -m venv .venv-compare
 - **소화기:** 학습에 없던 촬영분에 한 개도 없다.
 - **새 장소:** 909장도 학습에 있던 장소에서 찍혔다. 장소까지 나누려면 두 모델을 모두 다시 학습해야 한다([4-2절](training_results_2026-12-23.md#4-2-장소를-나눠-다시-학습한다)). ⑥에서 차이가 뚜렷하지 않으면 이 방법으로 한 번 더 본다.
 
-RF-DETR로 바꾸게 되면 `train_manifest.json`의 `model_card`를 `backend/app/model_cards.json`에 더하고, 서버 이미지에 `rfdetr`를 설치해야 한다. 지금 서버 이미지에는 YOLO만 들어 있다.
+2026-12-30에 RF-DETR로 바꾸면서 `backend/app/model_cards.json`에 학습 기록을 더하고 서버 이미지에 `rfdetr`를 넣었다. `ultralytics`는 물건을 등록할 때 윤곽을 찾는 MobileSAM 때문에 남겨 두었다.
 
 ## 5. 확인한 것과 못 한 것
 

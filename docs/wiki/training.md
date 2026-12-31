@@ -65,7 +65,7 @@
 | 손수레 | 823 | **126** / 22 | 129 / 21 |
 | 소화기 | 59 | 0 / 0 | 0 / 0 |
 
-사람을 가장 적게 놓친 YOLO26s 67번째를 **임시로** 쓴다.
+그때는 사람을 가장 적게 놓친 YOLO26s 67번째를 임시로 썼다. **2026-12-30부터는 RF-DETR만 쓴다**([비교](../rfdetr_comparison.md)).
 
 ## 4. 그대로 믿으면 안 되는 까닭
 
@@ -82,7 +82,7 @@
 | 현장에서 직접 찍은 사진으로 다시 재기 (도입할 때) | |
 | RF-DETR과 비교하기. AI-Hub 사진으로 하던 학습은 **10번째 에폭의 중간에서 멈췄고**, 새 물건을 더 가르친 실험 모델은 쟀다([결과](../change_gate_and_zone_accuracy.md#4-구역-판정-정확도)) | [이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44) |
 | 장소를 나눠 다시 학습하기 (시연 뒤) | [이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44) |
-| YOLO26s에 말통, 소화기, 나무상자 가르치기. 실제 말통 사진이 41장뿐이라 더 필요하다 | [이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44) |
+| YOLO26s에 말통, 소화기, 나무상자 가르치기. **하지 않는다**(2026-12-30, RF-DETR만 쓰기로 함) | [이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44) |
 | 나무 틀을 얹은 상자의 합성 사진 더하기 | [이슈 82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82) |
 
 ## 6. 질문 조회 LLM 비교

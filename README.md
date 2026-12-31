@@ -33,7 +33,7 @@
 
 | 축 | 역할 | 핵심 원칙 |
 |---|---|---|
-| **CV 안전선 점검** | `YOLO26s` · `MobileSAM` · 4점 Homography 접지점 판정 | **`'걸침'`(`BOUNDARY`)은 위반 제외**, 2단계 비동기 재확인(`AMBIGUOUS`) |
+| **CV 안전선 점검** | `RF-DETR Small` · `MobileSAM` · 4점 Homography 접지점 판정 | **`'걸침'`(`BOUNDARY`)은 위반 제외**, 2단계 비동기 재확인(`AMBIGUOUS`) |
 | **전자결재 · 거버넌스** | `F-15` 공통 전자결재(`4-eyes`), SHA-256 불변 스냅샷, 감사 로그 | 규칙/모델/LLM 설정 변경은 **직접 저장 불가, 승인 후 반영** |
 | **로컬 소형 LLM** | `Ollama` `qwen3:4b` (`think: false`, `temperature: 0`) | 엄격 JSON Schema + `v_llm_*` 읽기 전용 뷰 + **`reject` 이중 차단** |
 
@@ -78,7 +78,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
       │
       ├──► [변화 감지 게이트]  마지막 탐지 프레임과 같으면 추론 생략 (중요 구역은 매번 탐지)
       │
-      ├──► [CV 파이프라인]  YOLO26s ─► Homography 접지점 ─► 판정
+      ├──► [CV 파이프라인]  RF-DETR ─► Homography 접지점 ─► 판정
       │       ├─ NORMAL / BOUNDARY('걸침') / VIOLATION_CANDIDATE / ABSENCE_CANDIDATE
       │       └─ AMBIGUOUS(0.20~0.60) ─► worker-cv 2단계 비동기 재확인
       │
@@ -149,7 +149,7 @@ FastAPI 중앙 서버 (app_rw / llm_ro 분리 · JWT jti 폐기 · RBAC 5역할)
 </tr>
 </table>
 
-> **아직 미실측(외부 GPU·현장 장비 필요):** CV 모델의 현장 정확도(직접 찍은 평가 사진), 말통·나무상자 탐지(지금 쓰는 YOLO26s는 배우지 않았고, 배운 RF-DETR 실험 모델은 합성 사진과 적은 공개 사진으로만 쟀음), `gemma3:4b`의 정확도와 GPU에서의 로컬 LLM 속도, 실 RTSP 72시간 소크 테스트. → [외부 실행 런북](docs/external_execution_runbook.md)
+> **아직 미실측(외부 GPU·현장 장비 필요):** CV 모델의 현장 정확도(직접 찍은 평가 사진), 말통·나무상자 탐지(지금 쓰는 RF-DETR은 핸드폰 사진 39장의 물건 134개 가운데 40개만 찾음), `gemma3:4b`의 정확도와 GPU에서의 로컬 LLM 속도, 실 RTSP 72시간 소크 테스트. → [외부 실행 런북](docs/external_execution_runbook.md)
 
 <br>
 

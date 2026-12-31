@@ -27,7 +27,7 @@
 | **cho 작성자** | 연속 관측 뒤 알림 | `backend/app/services/alert_confirm.py` |
 | | 질문 조회와 외부 LLM API | `backend/app/services/llm_query.py`, `backend/app/services/adapters.py`의 LLM 부분 |
 | | 일간 보고서 | `backend/app/api/reports_admin.py` |
-| | YOLO26s 탐지기 | `backend/app/services/adapters.py`의 탐지 부분, `backend/app/model_cards.json` |
+| | 탐지기 연결부 (처음에는 YOLO26s, 2026-12-30부터 RF-DETR) | `backend/app/services/adapters.py`의 탐지 부분, `backend/app/model_cards.json` |
 | **cho 작성자** (cheol에서 가져온 부분) | 구역 판정기의 틀, 기준 사진 비교, 다른 물건과 수량 | `backend/app/services/zone_inspector.py`, `backend/app/services/geometry.py`의 수량·다른 물건 부분 |
 | **giyeop 작성자** (cheol에서 가져온 부분) | 재알림, 볼 수 없음 | `backend/app/services/reminders.py`, `backend/app/services/unseen.py` |
 | **giyeop 작성자** | 위치 판정과 걸침(A2, A3) (2026-12-27에 정함) | `backend/app/services/geometry.py`의 위치·걸침 부분 |
@@ -59,8 +59,8 @@
 | 개수(B7), 다른 물건(C4), Qwen 점수 재기 | cheol 작성자. 어느 모델을 쓸지는 팀이 정한다 |
 | 걸침 기준 | 다시 쟀다. 지금 기준을 그대로 둔다. giyeop 작성자가 맡고, 다른 의견은 cho 작성자가 [이슈 6](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/6)에 적는다 |
 | 합성 사진과 라벨 만들기 | 세 사람 모두. 물건을 나눠 맡고 [기준](synthetic_data_guide.md)을 따르고, 학습용과 평가용은 서로 바꿔 만든다([이슈 81](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/81), [82](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/82)). 평가용 말통과 소화기([이슈 83](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/83))는 만들지 않기로 했다 |
-| YOLO26s에 새 물건 가르치기([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)) | giyeop 작성자 (2026-12-27에 정함) |
-| YOLO26s를 장소로 나눠 다시 학습하기([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)의 5절, 시연 뒤) | cho 작성자 |
+| YOLO26s에 새 물건 가르치기([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)) | 하지 않는다 (2026-12-30에 RF-DETR만 쓰기로 함) |
+| YOLO26s를 장소로 나눠 다시 학습하기([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)의 5절, 시연 뒤) | 하지 않는다. RF-DETR로 할지는 다시 정한다 |
 | RF-DETR 학습([이슈 44](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/44)) | cheol 작성자. AI-Hub 사진으로 하던 학습은 giyeop 작성자가 했고 10번째 에폭의 중간에서 멈췄다(2026-12-27, [이어 가는 법](colab_training_guide.md#2-rf-detr은-어떻게-하나)) |
 | Qwen 학습([이슈 65](https://github.com/Codyssey-three-channel/A7-1-warehouse-safety/issues/65)) | giyeop 작성자 |
 | LLM(COPA) 키를 서버에 넣고 관리 | giyeop 작성자 |
