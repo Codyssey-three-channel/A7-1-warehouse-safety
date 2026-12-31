@@ -10,6 +10,23 @@ import { AlertBadge, AuthImage, StatusBadge } from '../components/Common';
 const MAX_PHOTOS = 6;
 const MAX_BOXES = 20;
 /** 질문 조회 결과가 무엇을 센 것인지. "몇 대"를 물어도 점검 기록이 나올 수 있다. */
+// 순위를 물으면(rank_by) 그 답을 맨 앞에 크게 보여 준다
+type Top = { name: string; count: number }[];
+function Totals({ totals, rankBy }: { totals?: { count: number; zones: Top; objects: Top }; rankBy?: string | null }) {
+  if (!totals || totals.count < (rankBy ? 1 : 2)) return null;
+  const lines: [string, string, string, Top][] = [['zones', '많이 난 구역', '알림이 가장 많이 난 구역', totals.zones], ['objects', '많이 나온 물건', '알림이 가장 많이 난 물건', totals.objects]];
+  lines.sort((a, b) => Number(b[0] === rankBy) - Number(a[0] === rankBy));
+  return (
+    <>
+      {lines.map(([key, label, asked, top]) => {
+        if (key !== rankBy) return top.length > 0 && <p key={key} className="text-slate-700">{label}: {top.map((t) => `${t.name} ${t.count}건`).join(', ')}</p>;
+        if (!top.length) return <p key={key} className="font-semibold text-amber-800">물건 이름이 적힌 알림이 없어 순위를 셀 수 없습니다.</p>;
+        return <p key={key} className="text-sm font-bold text-slate-900">{asked}: {top.map((t) => `${top.findIndex((x) => x.count === t.count) + 1}위 ${t.name} ${t.count}건`).join(', ')}</p>;
+      })}
+    </>
+  );
+}
+
 const FOUND: Record<string, (n: number, all?: number, order?: string) => string> = {
   events: (n, all, order) => (all && all > n ? `알림 모두 ${all}건 가운데 ${order === 'urgent' ? '급한 것부터' : '최근'} ${n}건을 보여 줍니다.` : `알림 ${n}건을 보여 줍니다.`),
   inspections: (n) => `점검 기록 ${n}건을 보여 줍니다. 점검할 때마다 한 건씩 쌓이므로 물건의 수가 아닙니다.`,
@@ -591,15 +608,14 @@ export function AssistantPage() {
           {queryRes.valid && unknown.length > 0 && <p className="text-amber-800">뜻을 몰라 빼고 조회한 말: {unknown.join(', ')}</p>}
           {queryRes.used_terms?.length > 0 && <p className="text-slate-500">사전에서 찾은 말: {queryRes.used_terms.join(', ')}</p>}
           {queryRes.applied_plan?.summary_ko && <p className="text-slate-700">LLM이 이해한 질문: {queryRes.applied_plan.summary_ko}</p>}
+          {queryRes.applied_plan?.rank_by && <Totals totals={queryRes.totals} rankBy={queryRes.applied_plan.rank_by} />}
           {queryRes.applied_plan && (
             <pre className="rounded bg-slate-900 text-slate-100 p-3 text-[11px] overflow-x-auto">{JSON.stringify(queryRes.applied_plan, null, 2)}</pre>
           )}
           {queryRes.rows?.length > 0 && FOUND[queryRes.applied_plan?.table] && <p className="font-semibold text-slate-800">{FOUND[queryRes.applied_plan.table](queryRes.rows.length, queryRes.totals?.count, queryRes.applied_plan.order)}</p>}
           {queryRes.valid && queryRes.rows?.length === 0 && <p className="font-semibold text-slate-800">{queryRes.open_outside_period > 0 ? '이 기간에 생긴 알림은 없습니다.' : '찾은 것이 없습니다.'} 카메라가 보지 못한 곳의 일은 알 수 없습니다.</p>}
           {queryRes.open_outside_period > 0 && <p className="font-semibold text-amber-800">이 기간 밖에 처리가 끝나지 않은 알림이 {queryRes.open_outside_period}건 있습니다.</p>}
-          {queryRes.totals?.count > 1 && ([['많이 난 구역', queryRes.totals.zones], ['많이 나온 물건', queryRes.totals.objects]] as [string, { name: string; count: number }[]][]).map(([label, top]) => top.length > 0 && (
-            <p key={label} className="text-slate-700">{label}: {top.map((t) => `${t.name} ${t.count}건`).join(', ')}</p>
-          ))}
+          {!queryRes.applied_plan?.rank_by && <Totals totals={queryRes.totals} />}
           {queryRes.rows?.length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-t border-slate-200">

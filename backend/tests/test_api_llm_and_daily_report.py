@@ -232,6 +232,55 @@ def test_totals_count_every_match_and_show_where_and_what(api, db):  # noqa: F81
     assert api.ask("구역 목록").json()["totals"] is None
 
 
+@pytest.mark.parametrize("question,by", [
+    ("지난 일주일 동안 제일 문제가 되는 물건이 뭐였지?", "objects"),
+    ("구역1에서 뭐가 제일 많이 걸려?", "objects"),
+    ("어디가 계속 말썽이지?", "zones"),
+    ("우범지대가 어디야?", "zones"),
+    ("말통 알림이 제일 많은 곳", "zones"),
+    ("물건이 어디서 제일 자주 넘어?", "zones"),
+    ("가장 최근 알림 보여줘", None),
+    ("물건이 제일 많은 곳이 어디야", None),  # 재고는 알림으로 세지 않는다
+    ("누가 제일 문제야?", None),
+    ("왜 치워도 계속 같은 자리에서 문제가 생기는지?", None),
+    ("지난달보다 문제가 많아졌나", None),
+    ("이제 뭐부터 하면 될까?", None),
+    ("알림이 제일 적은 구역", None),
+])
+def test_only_questions_about_the_most_alerts_are_ranked(question, by):
+    plan = {"reject": False, "table": "zones", "filters": {}, "rank_by": "zones"}  # LLM이 보낸 rank_by는 쓰지 않는다
+    answer_everyday(plan, question, False)
+    assert plan.get("rank_by") == by
+
+
+def test_ranking_drops_conditions_the_question_did_not_say():
+    made_up = {"alert_level": "PRIORITY", "inspection_verdict": "MISPLACED", "zone_id": "z-1", "object_class": "jerrycan", "observation_status": "AMBIGUOUS"}
+    plan = {"reject": True, "table": "inspections", "filters": dict(made_up), "unknown_terms": ["우범지대", "빠레트장"]}
+    answer_everyday(plan, "우범지대가 어디야?", False)
+    assert plan["table"] == "events" and plan["reject"] is False and plan["unknown_terms"] == ["빠레트장"]
+    assert set(plan["filters"]) == {"zone_id", "object_class", "action_status"} and "FALSE_POSITIVE" not in plan["filters"]["action_status"]
+    plan = {"reject": False, "table": "events", "filters": dict(made_up)}
+    answer_everyday(plan, "우선 확인 알림이 제일 많은 구역", False)
+    assert plan["filters"]["alert_level"] == "PRIORITY" and "inspection_verdict" not in plan["filters"]
+
+
+def test_ranking_counts_every_alert_but_false_alarms(api, db):  # noqa: F811
+    a, b = list(db.scalars(select(Zone).order_by(Zone.id)))[:2]
+    src = db.scalars(select(Event)).first()
+    skip = {"id", "zone_id", "object_classes", "action_status"}
+    values = {c.key: getattr(src, c.key) for c in Event.__mapper__.column_attrs if c.key not in skip}
+    for zone, status, n in ((a, "RESOLVED", 60), (b, "FALSE_POSITIVE", 90)):
+        db.add_all([Event(**values, zone_id=zone.id, object_classes=",wood_crate,", action_status=status) for _ in range(n)])
+    db.commit()
+    api.plan = {**api.plan, "table": "events", "filters": {"alert_level": "PRIORITY"}, "limit": 3}
+    r = api.ask("제일 문제가 되는 물건이 뭐야?").json()
+    assert r["valid"] and r["applied_plan"]["rank_by"] == "objects" and "alert_level" not in r["applied_plan"]["filters"]
+    assert r["totals"]["objects"][0]["count"] == 60  # 오탐 90건은 세지 않는다
+    r = api.ask("어디가 제일 말썽이야?").json()
+    assert r["totals"]["zones"][0]["name"] == a.name and r["applied_plan"]["rank_by"] == "zones"
+    assert "오탐" in r["applied_plan"]["summary_ko"]
+
+
 def test_question_without_a_target_is_explained_not_blocked(api):
     api.plan = {**api.plan, "table": ""}
     r = api.ask("인수인계는 어떻게 하면 돼?").json()

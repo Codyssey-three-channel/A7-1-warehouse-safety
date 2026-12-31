@@ -58,6 +58,21 @@ it('목록보다 많은 알림은 전체 건수와 많은 곳을 함께 보여 �
   expect(screen.getByText('많이 나온 물건: 말통 5건')).toBeTruthy();
 });
 
+it.each([
+  ['objects', { count: 14, zones: [{ name: '비상구', count: 9 }], objects: [{ name: '말통', count: 7 }, { name: '소화기', count: 7 }, { name: '손수레', count: 1 }] }, '알림이 가장 많이 난 물건: 1위 말통 7건, 1위 소화기 7건, 3위 손수레 1건', '많이 난 구역: 비상구 9건'],
+  ['zones', { count: 1, zones: [{ name: '비상구', count: 1 }], objects: [] }, '알림이 가장 많이 난 구역: 1위 비상구 1건', null],
+  ['objects', { count: 2, zones: [{ name: '비상구', count: 2 }], objects: [] }, '물건 이름이 적힌 알림이 없어 순위를 셀 수 없습니다.', '많이 난 구역: 비상구 2건'],
+])('순위를 물으면 그 답을 먼저 보여 준다 (%s)', async (rank_by, totals, first, second) => {
+  apiFetch.mockImplementation(async (path: string) => path === '/llm/query'
+    ? { valid: true, rows: [{ id: '1' }], unknown_terms: [], used_terms: [], applied_plan: { table: 'events', summary_ko: '알림', rank_by }, totals }
+    : { terms: [], gaps: [] });
+  render(<MemoryRouter><AssistantPage /></MemoryRouter>);
+  fireEvent.click(screen.getByText('실행'));
+  const answer = await screen.findByText(first);
+  expect(answer.compareDocumentPosition(document.querySelector('pre')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  if (second) expect(answer.compareDocumentPosition(screen.getByText(second)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 it('무엇을 찾을지 모르는 질문은 막은 것처럼 보이지 않는다', async () => {
   apiFetch.mockImplementation(async (path: string) => path === '/llm/query'
     ? { valid: false, unclear: true, error: '무엇을 찾을지 알아듣지 못했습니다.', rows: [], unknown_terms: [], applied_plan: null }
