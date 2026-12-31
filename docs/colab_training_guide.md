@@ -59,20 +59,27 @@ AI-Hub 사진으로 하던 원래 학습은 10번째 에폭의 중간에서 멈�
 
 ## 3. AI-Hub 사진을 외장 SSD에 담기
 
-**명령 하나로 팀이 모은 사진과 AI-Hub 사진을 모두 받아 자료 하나로 합친다.** 디스크는 **exFAT**으로 만들면 윈도우와 맥에서 모두 쓴다.
+**명령 하나로 학습에 썼거나 쓰려고 모은 사진을 모두 받고, 학습에 쓰기로 한 것은 자료 하나로 합친다.** 디스크는 **exFAT**으로 만들면 윈도우와 맥에서 모두 쓴다.
 
 | 받는 것 | 장수 | 어디서 |
 |---|---:|---|
 | 말통, 소화기, 나무상자, 팔레트 공개 사진 | 218 | 비공개 저장소 `A7-1-models` |
-| 학습용 합성 사진 (SORDI 553장 포함) | 1,633 | 같은 저장소 |
+| 학습용 합성 사진 (SORDI 553장 포함) | 1,993 | 같은 저장소 |
 | 평가용 합성 사진. **학습 목록에는 넣지 않는다** | 540 | 같은 저장소 |
 | AI-Hub 창고 사진. 지난 학습과 같은 사진만 고른다 | 16,880 | AI-Hub |
+| **받아만 두는 것:** 나무상자·말통·소화기 합성(`synthetic-3class-2026-12-30`). 학습에 쓸지 정하지 않았다 | 1,500 | `A7-1-models` |
+| **받아만 두는 것:** SORDI Scene04 전체(MIT, 9.6GB). 위의 합성 30% 규칙 때문에 다 넣지 않는다 | 48,501 | Kaggle 공개 자료 |
+| **받아만 두는 것:** Roboflow 공개 자료 6개(CC BY 4.0). 이슈 116에서 4,246장을 고르기 **전의 원본**이라 더 많고, 물건 번호도 자료마다 다르다 | 받아 봐야 안다 | Roboflow |
+| **받아만 두는 것:** 직접 찍은 사진. `--add`로 더한다 | - | 아래 |
+
+받아만 두는 것은 `<디스크>/extra_photos`에 담고 학습 목록에는 넣지 않는다.
 
 **준비**
 
-- 국내 인터넷, AI-Hub 이용 승인(3개월)과 API 키, 디스크 여유 200GB(109GB쯤 받는다), 파이썬 3.11 이상
+- 국내 인터넷, AI-Hub 이용 승인(3개월)과 API 키, 디스크 여유 230GB(120GB쯤 받는다), 파이썬 3.11 이상
 - 학습 재현 자료 zip (팀 드라이브). 지난 학습과 같은 사진을 고르는 데 쓴다. 처음 한 번만 적는다
-- 비공개 저장소: `gh auth login`으로 로그인해 두면 알아서 받는다. 아니면 [저장소](https://github.com/Codyssey-three-channel/A7-1-models)의 **Code → Download ZIP**과 [SORDI zip](https://github.com/Codyssey-three-channel/A7-1-models/releases/tag/synthetic-sordi-extinguisher-cart-2026-12-25)을 받아 다운로드 폴더에 둔다
+- Roboflow 계정(무료)의 API 키. 없으면 물을 때 엔터를 눌러 건너뛰고, 나중에 다시 하거나 브라우저로 받아도 된다
+- 비공개 저장소: [GitHub CLI](https://cli.github.com)를 깔아 둔다(윈도우 `winget install GitHub.cli`, 맥 `brew install gh`). 로그인하지 않았으면 스크립트가 8글자 코드를 보여 준다. 아니면 [저장소](https://github.com/Codyssey-three-channel/A7-1-models)의 **Code → Download ZIP**과 [SORDI zip](https://github.com/Codyssey-three-channel/A7-1-models/releases/tag/synthetic-sordi-extinguisher-cart-2026-12-25)을 받아 다운로드 폴더에 둔다
 
 **맥** (저장소 폴더에서. `caffeinate`는 받는 동안 잠들지 않게 한다)
 
@@ -98,10 +105,12 @@ python -m pip install pillow pyyaml
 python -X utf8 scripts/dataset/get_all_photos.py --disk E:\ --selection "$HOME\Downloads\<재현 자료>.zip"
 ```
 
-- AI-Hub API 키는 물을 때 붙여 넣는다. 화면과 파일에 남지 않는다.
+- AI-Hub와 Roboflow의 API 키는 물을 때 붙여 넣는다. 화면과 파일에 남지 않는다.
 - **멈추면 같은 명령을 다시 한다.** 다 받은 것은 건너뛴다. AI-Hub는 묶음 4개로 오는데, 받다가 끊긴 묶음은 처음부터 다시 받는다.
 - **다른 컴퓨터에 꽂았을 때도 같은 명령을 한 번 한다.** 사진을 확인하고 바뀐 경로를 고친다. 새로 받지 않는다.
-- 팀 사진만 먼저 받으려면 `--skip-aihub`, 저장소에 사진이 늘었으면 `--refresh`를 붙인다.
+- AI-Hub를 빼고 먼저 받으려면 `--skip-aihub`, Scene04나 Roboflow를 빼려면 `--skip-scene04`, `--skip-roboflow`, 저장소에 사진이 늘었으면 `--refresh`를 붙인다.
+- **다른 사진도 함께 담으려면** `--add 이름=어디`를 붙인다. 폴더, zip, `kaggle:계정/자료`를 쓸 수 있고 여러 번 적어도 된다. 예: `--add my-photos=~/Pictures/warehouse`. 비공개 Kaggle 자료는 [Kaggle CLI](https://github.com/Kaggle/kaggle-api)에 로그인해 두거나 zip으로 받아 적는다. 다시 담으려면 `extra_photos` 안의 그 폴더를 지운다.
+- 현장에서 직접 찍은 사진은 이 디스크에만 둔다. GitHub, Kaggle, 코랩에 올리지 않는다.
 - 전에 쓰던 윈도우 PC를 켤 수 있으면 `--old C:\A7-1\data\filtered_dataset`을 붙인다. AI-Hub에서 다시 받지 않는다.
 - 끝난 뒤 자리가 모자라면 `aihub510_index`와 `aihub510_full`을 지워도 된다. 학습에는 쓰지 않는다.
 
@@ -111,7 +120,7 @@ python -X utf8 scripts/dataset/get_all_photos.py --disk E:\ --selection "$HOME\D
 |---|---:|---:|
 | AI-Hub 창고 | 12,040장 | 4,840장 |
 | 공개 사진 | 167장을 10번씩 | 51장 (`open_val.yaml`로 따로 잰다) |
-| 합성 | 1,633장 (**11%**. 30%까지라는 규칙 안이다) | 없음 |
+| 합성 | 1,993장 (**13%**. 30%까지라는 규칙 안이다) | 없음 |
 
 YOLO는 `train_yolo.py --data`에 이 파일을 준다. RF-DETR은 먼저 바꾼다.
 
